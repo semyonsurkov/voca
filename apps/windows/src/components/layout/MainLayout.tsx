@@ -1,51 +1,93 @@
+import { useState } from 'react';
+import { Mic, History, Sparkles, BarChart3, Plug, Settings, MessageCircle, FileText, Mail, Keyboard, ChevronRight } from 'lucide-react';
+import type { TabId } from '@voca/shared';
+
 interface MainLayoutProps {
   children: React.ReactNode;
+  activeTab: TabId;
+  onTabChange: (tab: TabId) => void;
 }
 
-export function MainLayout({ children }: MainLayoutProps) {
+const SECTION_ICONS: Record<string, JSX.Element> = {
+  'Основное': <ChevronRight size={12} />,
+  'Интеграции': <ChevronRight size={12} />,
+  'Настройки': <ChevronRight size={12} />,
+};
+
+const TAB_ICONS: Record<TabId, React.ElementType> = {
+  dictation: Mic,
+  history: History,
+  'ai-commands': Sparkles,
+  stats: BarChart3,
+  integrations: Plug,
+  settings: Settings,
+};
+
+export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['Основное']));
+
+  const toggleSection = (section: string) => {
+    setExpandedSections(prev => {
+      const next = new Set(prev);
+      if (next.has(section)) {
+        next.delete(section);
+      } else {
+        next.add(section);
+      }
+      return next;
+    });
+  };
+
+  // Group tabs by section
+  const tabs = [
+    { id: 'dictation' as TabId, label: 'Диктовка', icon: Mic, section: 'Основное' },
+    { id: 'history' as TabId, label: 'История', icon: History, section: 'Основное', badge: '24' },
+    { id: 'ai-commands' as TabId, label: 'AI-команды', icon: Sparkles, section: 'Основное' },
+    { id: 'stats' as TabId, label: 'Статистика', icon: BarChart3, section: 'Основное' },
+    { id: 'integrations' as TabId, label: 'Интеграции', icon: Plug, section: 'Интеграции' },
+    { id: 'settings' as TabId, label: 'Настройки', icon: Settings, section: 'Настройки' },
+  ];
+
+  const sections = ['Основное', 'Интеграции', 'Настройки'];
+
   return (
     <div style={styles.container}>
       {/* Sidebar */}
       <aside style={styles.sidebar}>
-        <div style={styles.sectionLabel}>Основное</div>
-        <SidebarItem icon="🎙" label="Диктовка" active />
-        <SidebarItem icon="📋" label="История" badge="24" />
-        <SidebarItem icon="✨" label="AI-команды" />
-        <SidebarItem icon="📊" label="Статистика" />
+        {sections.map((section) => (
+          <div key={section}>
+            <div
+              style={{ ...styles.sectionLabel, cursor: 'pointer' }}
+              onClick={() => toggleSection(section)}
+            >
+              {section}
+              {SECTION_ICONS[section]}
+            </div>
 
-        <div style={styles.sectionLabel}>Интеграции</div>
-        <SidebarItem icon="💬" label="Telegram" />
-        <SidebarItem icon="📝" label="Notion" />
-        <SidebarItem icon="📧" label="Outlook" />
-        <SidebarItem icon="🔗" label="Все приложения" />
-
-        <div style={styles.sectionLabel}>Настройки</div>
-        <SidebarItem icon="🎛" label="Микрофон" />
-        <SidebarItem icon="🌐" label="Язык" />
-        <SidebarItem icon="🔑" label="Горячие клавиши" />
+            {expandedSections.has(section) && tabs
+              .filter(tab => tab.section === section)
+              .map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <div
+                    key={tab.id}
+                    style={{ ...styles.sidebarItem, ...(activeTab === tab.id && styles.sidebarItemActive) }}
+                    onClick={() => onTabChange(tab.id)}
+                  >
+                    <Icon size={15} style={styles.sidebarIcon} />
+                    <span>{tab.label}</span>
+                    {tab.badge && <span style={styles.badge}>{tab.badge}</span>}
+                  </div>
+                );
+              })}
+          </div>
+        ))}
       </aside>
 
       {/* Content */}
       <main style={styles.content}>
         {children}
       </main>
-    </div>
-  );
-}
-
-interface SidebarItemProps {
-  icon: string;
-  label: string;
-  active?: boolean;
-  badge?: string;
-}
-
-function SidebarItem({ icon, label, active, badge }: SidebarItemProps) {
-  return (
-    <div style={{ ...styles.sidebarItem, ...(active && styles.sidebarItemActive) }}>
-      <span style={styles.sidebarIcon}>{icon}</span>
-      <span>{label}</span>
-      {badge && <span style={styles.badge}>{badge}</span>}
     </div>
   );
 }
@@ -73,6 +115,11 @@ const styles = {
     color: 'var(--muted)',
     padding: '8px 16px 4px',
     marginTop: '8px',
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '4px',
+    cursor: 'pointer',
+    userSelect: 'none' as const,
   } as const,
 
   sidebarItem: {
@@ -94,9 +141,10 @@ const styles = {
   } as const,
 
   sidebarIcon: {
-    fontSize: '15px',
     width: '18px',
-    textAlign: 'center' as const,
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center',
   } as const,
 
   badge: {
