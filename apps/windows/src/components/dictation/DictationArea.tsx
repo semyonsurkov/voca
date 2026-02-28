@@ -43,8 +43,8 @@ export function DictationArea() {
             key={i}
             style={{
               ...styles.waveBar,
-              height: `${20 + Math.sin(i * 0.2) * 8}px`,
-              animationDelay: `${i * 0.03}s`,
+              height: `${15 + Math.sin(i * 0.15) * 10}px`,
+              animationDelay: `${i * 0.04}s`,
             }}
           />
         ))}

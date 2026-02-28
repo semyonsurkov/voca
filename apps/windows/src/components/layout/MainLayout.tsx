@@ -1,4 +1,5 @@
-import { Mic, History, Sparkles, BarChart3, Plug, Settings, MessageCircle, FileText, Mail, Keyboard } from 'lucide-react';
+import { useState } from 'react';
+import { Mic, History, Sparkles, BarChart3, Plug, Settings, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { TabId } from '@voca/shared';
 
 interface MainLayoutProps {
@@ -17,6 +18,8 @@ const TAB_ICONS: Record<TabId, React.ElementType> = {
 };
 
 export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
   const tabs = [
     { id: 'dictation' as TabId, label: 'Диктовка', icon: Mic, section: 'Основное' },
     { id: 'history' as TabId, label: 'История', icon: History, section: 'Основное', badge: '24' },
@@ -29,32 +32,56 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
   const sections = ['Основное', 'Интеграции', 'Настройки'];
 
   return (
-    <div style={styles.container}>
+    <div style={{ ...styles.container, gridTemplateColumns: isCollapsed ? '60px 1fr' : '220px 1fr' }}>
       <aside style={styles.sidebar}>
-        {sections.map((section) => (
-          <div key={section}>
-            <div style={styles.sectionLabel}>
-              {section}
-            </div>
+        <div style={styles.sidebarContent}>
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <div
+                key={tab.id}
+                style={{
+                  ...styles.sidebarItem,
+                  ...(activeTab === tab.id && styles.sidebarItemActive),
+                  ...(isCollapsed && styles.sidebarItemCollapsed),
+                }}
+                onClick={() => onTabChange(tab.id)}
+                onMouseEnter={(e) => {
+                  if (activeTab !== tab.id) {
+                    e.currentTarget.style.background = 'var(--surface2)';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (activeTab !== tab.id) {
+                    e.currentTarget.style.background = 'transparent';
+                  }
+                }}
+                title={tab.label}
+              >
+                <Icon size={20} style={styles.sidebarIcon} />
+                {!isCollapsed && <span>{tab.label}</span>}
+                {!isCollapsed && tab.badge && <span style={styles.badge}>{tab.badge}</span>}
+              </div>
+            );
+          })}
+        </div>
 
-            {tabs
-              .filter(tab => tab.section === section)
-              .map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <div
-                    key={tab.id}
-                    style={{ ...styles.sidebarItem, ...(activeTab === tab.id && styles.sidebarItemActive) }}
-                    onClick={() => onTabChange(tab.id)}
-                  >
-                    <Icon size={15} style={styles.sidebarIcon} />
-                    <span>{tab.label}</span>
-                    {tab.badge && <span style={styles.badge}>{tab.badge}</span>}
-                  </div>
-                );
-              })}
-          </div>
-        ))}
+        <button
+          style={{ ...styles.collapseBtn, justifyContent: isCollapsed ? 'center' : 'flex-start' }}
+          onClick={() => setIsCollapsed(!isCollapsed)}
+          onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface2)'}
+          onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+          aria-label={isCollapsed ? 'Развернуть меню' : 'Сворачивание меню'}
+        >
+          {isCollapsed ? (
+            <ChevronRight size={16} />
+          ) : (
+            <>
+              <ChevronLeft size={16} />
+              <span style={styles.collapseBtnText}>Свернуть панель</span>
+            </>
+          )}
+        </button>
       </aside>
 
       <main style={styles.content}>
@@ -74,19 +101,35 @@ const styles = {
 
   sidebar: {
     borderRight: '1px solid var(--border)',
-    padding: '20px 0',
     display: 'flex',
     flexDirection: 'column' as const,
-    gap: '4px',
+    justifyContent: 'space-between' as const,
   } as const,
 
-  sectionLabel: {
-    fontSize: '10px',
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase' as const,
+  sidebarContent: {
+    padding: '4px 0',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '2px',
+  } as const,
+
+  collapseBtn: {
+    margin: '8px',
+    padding: '8px',
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '6px',
+    background: 'transparent',
+    border: 'none',
     color: 'var(--muted)',
-    padding: '8px 16px 4px',
-    marginTop: '8px',
+    cursor: 'pointer',
+    borderRadius: '6px',
+    transition: 'all 0.15s',
+    fontSize: '12px',
+  } as const,
+
+  collapseBtnText: {
+    fontSize: '12px',
   } as const,
 
   sidebarItem: {
@@ -99,7 +142,11 @@ const styles = {
     cursor: 'pointer',
     borderRadius: 0,
     transition: 'all 0.15s',
-    position: 'relative' as const,
+  } as const,
+
+  sidebarItemCollapsed: {
+    justifyContent: 'center' as const,
+    padding: '8px 0',
   } as const,
 
   sidebarItemActive: {
@@ -108,10 +155,11 @@ const styles = {
   } as const,
 
   sidebarIcon: {
-    width: '18px',
+    width: '24px',
     display: 'flex',
     alignItems: 'center' as const,
     justifyContent: 'center',
+    flexShrink: 0,
   } as const,
 
   badge: {
@@ -120,7 +168,7 @@ const styles = {
     background: 'var(--accent)',
     color: 'white',
     borderRadius: '10px',
-    padding: '1px 6px',
+    padding: '2px 6px',
   } as const,
 
   content: {
