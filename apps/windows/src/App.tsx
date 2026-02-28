@@ -5,10 +5,13 @@ import { TranscriptBox } from './components/dictation/TranscriptBox';
 import { History } from './components/history/History';
 import { Stats } from './components/stats/Stats';
 import { Settings } from './components/settings/Settings';
+import { ThemeProvider } from './contexts/ThemeContext';
+import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { type TabId } from '@voca/shared';
 import './styles/global.css';
 
-function App() {
+function AppContent() {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
 
   const renderContent = () => {
@@ -37,8 +40,8 @@ function App() {
           <>
             <div style={headerStyles.container}>
               <div>
-                <div style={headerStyles.title}>История записей</div>
-                <div style={headerStyles.subtitle}>Все ваши голосовые записи в одном месте</div>
+                <div style={headerStyles.title}>{t.history.title}</div>
+                <div style={headerStyles.subtitle}>{t.history.subtitle}</div>
               </div>
             </div>
             <History />
@@ -50,14 +53,14 @@ function App() {
           <>
             <div style={headerStyles.container}>
               <div>
-                <div style={headerStyles.title}>Статистика</div>
-                <div style={headerStyles.subtitle}>Ваши показатели использования</div>
+                <div style={headerStyles.title}>{t.stats.title ?? t.stats.wordsToday}</div>
+                <div style={headerStyles.subtitle}>{t.stats.subtitle ?? 'Ваши показатели использования'}</div>
               </div>
             </div>
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>📊</div>
-              <div style={styles.placeholderTitle}>Статистика в разработке</div>
-              <div style={styles.placeholderText}>Здесь будет подробная статистика использования</div>
+              <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
+              <div style={styles.placeholderText}>{t.stats.totalWords ?? 'Здесь будет подробная статистика использования'}</div>
             </div>
           </>
         );
@@ -70,14 +73,14 @@ function App() {
           <>
             <div style={headerStyles.container}>
               <div>
-                <div style={headerStyles.title}>Интеграции</div>
-                <div style={headerStyles.subtitle}>Подключите внешние сервисы</div>
+                <div style={headerStyles.title}>{t.integrations.title}</div>
+                <div style={headerStyles.subtitle}>{t.integrations.subtitle}</div>
               </div>
             </div>
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>🔌</div>
-              <div style={styles.placeholderTitle}>Интеграции в разработке</div>
-              <div style={styles.placeholderText}>Здесь будут интеграции с Notion, Trello и другими сервисами</div>
+              <div style={styles.placeholderTitle}>{t.integrations.comingSoon}</div>
+              <div style={styles.placeholderText}>{t.integrations.comingSoonDesc}</div>
             </div>
           </>
         );
@@ -87,14 +90,14 @@ function App() {
           <>
             <div style={headerStyles.container}>
               <div>
-                <div style={headerStyles.title}>AI-команды</div>
-                <div style={headerStyles.subtitle}>Создавайте голосовые команды для AI</div>
+                <div style={headerStyles.title}>{t.aiCommands.title}</div>
+                <div style={headerStyles.subtitle}>{t.aiCommands.subtitle}</div>
               </div>
             </div>
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>✨</div>
-              <div style={styles.placeholderTitle}>AI-команды в разработке</div>
-              <div style={styles.placeholderText}>Здесь будут ваши персональные голосовые команды</div>
+              <div style={styles.placeholderTitle}>{t.aiCommands.comingSoon}</div>
+              <div style={styles.placeholderText}>{t.aiCommands.comingSoonDesc}</div>
             </div>
           </>
         );
@@ -103,9 +106,9 @@ function App() {
         return (
           <div style={styles.placeholder}>
             <div style={styles.placeholderIcon}>🚧</div>
-            <div style={styles.placeholderTitle}>Раздел в разработке</div>
+            <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
             <div style={styles.placeholderText}>
-              Раздел "<strong>{activeTab}</strong>" пока в разработке. Выберите другой раздел в меню слева.
+              {t.common.inDevelopmentDesc.replace('{{section}}', activeTab)}
             </div>
           </div>
         );
@@ -116,6 +119,16 @@ function App() {
     <MainLayout activeTab={activeTab} onTabChange={setActiveTab}>
       {renderContent()}
     </MainLayout>
+  );
+}
+
+function App() {
+  return (
+    <ThemeProvider>
+      <LanguageProvider>
+        <AppContent />
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }
 
@@ -131,11 +144,13 @@ const headerStyles = {
     fontSize: '20px',
     fontWeight: 600,
     letterSpacing: '-0.5px',
+    color: 'var(--text)',
   } as const,
 
   title: {
     fontSize: '15px',
     fontWeight: 500,
+    color: 'var(--text)',
   } as const,
 
   subtitle: {
@@ -164,6 +179,7 @@ const styles = {
     fontSize: '18px',
     fontWeight: 500,
     marginBottom: '8px',
+    color: 'var(--text)',
   } as const,
 
   placeholderText: {

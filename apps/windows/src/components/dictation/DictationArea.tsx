@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Mic } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 export function DictationArea() {
+  const { t } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
 
@@ -19,7 +21,7 @@ export function DictationArea() {
             ...(isRecording && styles.recordBtnRecording),
           }}
           onClick={toggleRecording}
-          aria-label={isRecording ? 'Остановить запись' : 'Начать запись'}
+          aria-label={isRecording ? t.dictation.stopRecording : t.dictation.startRecording}
         >
           <div style={styles.recordBtnInner}>
             <Mic size={20} style={styles.micIcon} />
@@ -28,7 +30,7 @@ export function DictationArea() {
         <div style={styles.recordInfo}>
           <div style={styles.recordStatus}>
             {isRecording && <div style={styles.recordDot} />}
-            {isRecording ? 'Идёт запись...' : 'Нажмите для записи'}
+            {isRecording ? t.dictation.recordingInProgress : t.dictation.pressToRecord}
           </div>
           <div style={styles.recordTime}>
             {Math.floor(recordingTime / 60)}:{(recordingTime % 60).toString().padStart(2, '0')}
@@ -43,7 +45,7 @@ export function DictationArea() {
             key={i}
             style={{
               ...styles.waveBar,
-              height: `${15 + Math.sin(i * 0.15) * 10}px`,
+              height: `${25 - Math.abs(i - 19.5) * 0.6}px`,
               animationDelay: `${i * 0.04}s`,
             }}
           />
@@ -52,7 +54,7 @@ export function DictationArea() {
 
       {/* Shortcut hint */}
       <div style={styles.shortcutHint}>
-        Удерживайте <kbd style={styles.kbd}>Alt</kbd> + <kbd style={styles.kbd}>Space</kbd> для записи
+        {t.dictation.shortcutHint} <kbd style={styles.kbd}>Alt</kbd> + <kbd style={styles.kbd}>Space</kbd> {t.dictation.forRecording}
       </div>
     </div>
   );
@@ -164,7 +166,7 @@ const styles = {
     borderRadius: '4px',
     padding: '3px 7px',
     fontSize: '11px',
-    color: '#aaa',
+    color: 'var(--muted)',
     fontFamily: 'inherit',
   } as const,
 };

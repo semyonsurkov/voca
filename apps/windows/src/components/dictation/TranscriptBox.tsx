@@ -1,3 +1,6 @@
+import { Copy, ClipboardEdit, Zap, FileText } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
+
 interface TranscriptBoxProps {
   text?: string;
   isLive?: boolean;
@@ -9,14 +12,19 @@ export function TranscriptBox({
   isLive = false,
   aiEnabled = true
 }: TranscriptBoxProps) {
+  const { t } = useLanguage();
+
   return (
     <div style={styles.container}>
       {/* Header */}
       <div style={styles.header}>
-        <span style={styles.headerTitle}>Транскрипция</span>
+        <div style={styles.headerTitle}>
+          <FileText size={18} style={styles.headerIcon} />
+          {t.transcript.title}
+        </div>
         <div style={styles.tags}>
           {isLive && <span style={styles.tagLive}>● Live</span>}
-          {aiEnabled && <span style={styles.tagAi}>AI-коррекция</span>}
+          {aiEnabled && <span style={styles.tagAi}>{t.transcript.aiProcessing}</span>}
         </div>
       </div>
 
@@ -28,9 +36,52 @@ export function TranscriptBox({
 
       {/* Actions */}
       <div style={styles.actions}>
-        <button style={styles.btnGhost}>📋 Копировать</button>
-        <button style={styles.btnGhost}>✏️ Вставить</button>
-        <button style={styles.btnPrimary}>⚡ Улучшить AI</button>
+        <button
+          style={styles.btnGhost}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = 'var(--surface2)';
+            e.currentTarget.style.color = 'var(--text)';
+            e.currentTarget.style.borderColor = 'var(--accent)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'transparent';
+            e.currentTarget.style.color = 'var(--muted)';
+            e.currentTarget.style.borderColor = 'var(--border2)';
+          }}
+        >
+          <Copy size={13} style={styles.btnIcon} />
+          {t.transcript.copy}
+        </button>
+        <button
+          style={styles.btnGhost}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = 'var(--surface2)';
+            e.currentTarget.style.color = 'var(--text)';
+            e.currentTarget.style.borderColor = 'var(--accent)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'transparent';
+            e.currentTarget.style.color = 'var(--muted)';
+            e.currentTarget.style.borderColor = 'var(--border2)';
+          }}
+        >
+          <ClipboardEdit size={13} style={styles.btnIcon} />
+          Вставить
+        </button>
+        <button
+          style={styles.btnPrimary}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = 'var(--accent2)';
+            e.currentTarget.style.transform = 'translateY(-1px)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'var(--accent)';
+            e.currentTarget.style.transform = 'translateY(0)';
+          }}
+        >
+          <Zap size={13} style={styles.btnIcon} />
+          Улучшить AI
+        </button>
       </div>
     </div>
   );
@@ -46,7 +97,7 @@ const styles = {
     minHeight: '90px',
     fontSize: '14px',
     lineHeight: 1.7,
-    color: '#d0d0e0',
+    color: 'var(--text)',
     position: 'relative' as const,
   } as const,
 
@@ -58,10 +109,16 @@ const styles = {
   } as const,
 
   headerTitle: {
-    fontSize: '11px',
-    color: 'var(--muted)',
-    textTransform: 'uppercase' as const,
-    letterSpacing: '0.1em',
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '10px',
+    fontSize: '14px',
+    fontWeight: 500,
+    color: 'var(--text)',
+  } as const,
+
+  headerIcon: {
+    color: 'var(--accent)',
   } as const,
 
   tags: {
@@ -90,7 +147,7 @@ const styles = {
   text: {
     fontSize: '14px',
     lineHeight: 1.7,
-    color: '#d0d0e0',
+    color: 'var(--text)',
   } as const,
 
   cursor: {
@@ -113,6 +170,9 @@ const styles = {
   } as const,
 
   btnGhost: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '6px',
     padding: '5px 12px',
     borderRadius: '7px',
     fontSize: '12px',
@@ -125,6 +185,9 @@ const styles = {
   } as const,
 
   btnPrimary: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '6px',
     padding: '5px 12px',
     borderRadius: '7px',
     fontSize: '12px',
@@ -134,5 +197,9 @@ const styles = {
     background: 'var(--accent)',
     color: 'white',
     transition: 'all 0.15s',
+  } as const,
+
+  btnIcon: {
+    flexShrink: 0,
   } as const,
 };

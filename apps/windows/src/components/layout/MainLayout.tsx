@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Mic, History, Sparkles, BarChart3, Plug, Settings, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { TabId } from '@voca/shared';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -18,18 +19,17 @@ const TAB_ICONS: Record<TabId, React.ElementType> = {
 };
 
 export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
+  const { t } = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   const tabs = [
-    { id: 'dictation' as TabId, label: 'Диктовка', icon: Mic, section: 'Основное' },
-    { id: 'history' as TabId, label: 'История', icon: History, section: 'Основное', badge: '24' },
-    { id: 'ai-commands' as TabId, label: 'AI-команды', icon: Sparkles, section: 'Основное' },
-    { id: 'stats' as TabId, label: 'Статистика', icon: BarChart3, section: 'Основное' },
-    { id: 'integrations' as TabId, label: 'Интеграции', icon: Plug, section: 'Интеграции' },
-    { id: 'settings' as TabId, label: 'Настройки', icon: Settings, section: 'Настройки' },
+    { id: 'dictation' as TabId, labelKey: 'dictation' as const, icon: Mic },
+    { id: 'history' as TabId, labelKey: 'history' as const, icon: History, badge: '24' },
+    { id: 'ai-commands' as TabId, labelKey: 'aiCommands' as const, icon: Sparkles },
+    { id: 'stats' as TabId, labelKey: 'stats' as const, icon: BarChart3 },
+    { id: 'integrations' as TabId, labelKey: 'integrations' as const, icon: Plug },
+    { id: 'settings' as TabId, labelKey: 'settings' as const, icon: Settings },
   ];
-
-  const sections = ['Основное', 'Интеграции', 'Настройки'];
 
   return (
     <div style={{ ...styles.container, gridTemplateColumns: isCollapsed ? '60px 1fr' : '220px 1fr' }}>
@@ -37,6 +37,7 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
         <div style={styles.sidebarContent}>
           {tabs.map((tab) => {
             const Icon = tab.icon;
+            const label = t.sidebar[tab.labelKey];
             return (
               <div
                 key={tab.id}
@@ -56,10 +57,10 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
                     e.currentTarget.style.background = 'transparent';
                   }
                 }}
-                title={tab.label}
+                title={label}
               >
                 <Icon size={20} style={styles.sidebarIcon} />
-                {!isCollapsed && <span>{tab.label}</span>}
+                {!isCollapsed && <span>{label}</span>}
                 {!isCollapsed && tab.badge && <span style={styles.badge}>{tab.badge}</span>}
               </div>
             );
@@ -71,14 +72,14 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
           onClick={() => setIsCollapsed(!isCollapsed)}
           onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface2)'}
           onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-          aria-label={isCollapsed ? 'Развернуть меню' : 'Сворачивание меню'}
+          aria-label={isCollapsed ? t.sidebar.expandPanel : t.sidebar.collapsePanel}
         >
           {isCollapsed ? (
             <ChevronRight size={16} />
           ) : (
             <>
               <ChevronLeft size={16} />
-              <span style={styles.collapseBtnText}>Свернуть панель</span>
+              <span style={styles.collapseBtnText}>{t.sidebar.collapsePanel}</span>
             </>
           )}
         </button>
@@ -138,7 +139,7 @@ const styles = {
     gap: '10px',
     padding: '8px 16px',
     fontSize: '13px',
-    color: '#8888a0',
+    color: 'var(--muted)',
     cursor: 'pointer',
     borderRadius: 0,
     transition: 'all 0.15s',
@@ -151,7 +152,7 @@ const styles = {
 
   sidebarItemActive: {
     color: 'var(--text)',
-    background: 'rgba(124,106,245,0.1)',
+    background: 'var(--accent-active, rgba(124,106,245,0.15))',
   } as const,
 
   sidebarIcon: {
@@ -160,6 +161,7 @@ const styles = {
     alignItems: 'center' as const,
     justifyContent: 'center',
     flexShrink: 0,
+    color: 'inherit',
   } as const,
 
   badge: {

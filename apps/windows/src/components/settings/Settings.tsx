@@ -1,34 +1,74 @@
 import { useState } from 'react';
-import { Languages, Mic, Keyboard, Bell, Palette } from 'lucide-react';
+import { Languages, Mic, Keyboard, Bell, Palette, Moon, Sun } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useTheme, Theme } from '../../contexts/ThemeContext';
+import { Language } from '../../i18n/translations';
 
 export function Settings() {
-  const [language, setLanguage] = useState('ru');
+  const { t, language, setLanguage } = useLanguage();
+  const { theme, setTheme } = useTheme();
+  const [recognitionLanguage, setRecognitionLanguage] = useState('ru');
   const [aiEnabled, setAiEnabled] = useState(true);
+
+  const handleLanguageChange = (newLang: Language) => {
+    setLanguage(newLang);
+  };
+
+  const handleThemeChange = (newTheme: Theme) => {
+    setTheme(newTheme);
+  };
 
   return (
     <div style={styles.container}>
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
           <Languages size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>Язык</span>
+          <span style={styles.sectionTitle}>{t.settings.language}</span>
         </div>
         <div style={styles.sectionContent}>
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>Язык распознавания</div>
-              <div style={styles.settingDesc}>Выберите язык для транскрипции</div>
+              <div style={styles.settingName}>{t.settings.interfaceLanguage}</div>
+              <div style={styles.settingDesc}>{t.settings.interfaceLanguageDesc}</div>
+            </div>
+            <div style={styles.buttonGroup}>
+              <button
+                style={{
+                  ...styles.segmentButton,
+                  ...(language === 'ru' && styles.segmentButtonActive),
+                }}
+                onClick={() => handleLanguageChange('ru')}
+              >
+                Русский
+              </button>
+              <button
+                style={{
+                  ...styles.segmentButton,
+                  ...(language === 'en' && styles.segmentButtonActive),
+                }}
+                onClick={() => handleLanguageChange('en')}
+              >
+                English
+              </button>
+            </div>
+          </div>
+
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.recognitionLanguage}</div>
+              <div style={styles.settingDesc}>{t.settings.recognitionLanguageDesc}</div>
             </div>
             <select
               style={styles.select}
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              value={recognitionLanguage}
+              onChange={(e) => setRecognitionLanguage(e.target.value)}
             >
-              <option value="auto">Автоопределение</option>
-              <option value="ru">🇷🇺 Русский</option>
-              <option value="en">🇬🇧 English</option>
-              <option value="de">🇩🇪 Deutsch</option>
-              <option value="fr">🇫🇷 Français</option>
-              <option value="es">🇪🇸 Español</option>
+              <option value="auto">{t.settings.autoDetect}</option>
+              <option value="ru">Русский</option>
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="fr">Français</option>
+              <option value="es">Español</option>
             </select>
           </div>
         </div>
@@ -36,14 +76,51 @@ export function Settings() {
 
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
-          <Mic size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>Диктовка</span>
+          <Palette size={18} style={styles.sectionIcon} />
+          <span style={styles.sectionTitle}>{t.settings.theme}</span>
         </div>
         <div style={styles.sectionContent}>
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>AI-коррекция</div>
-              <div style={styles.settingDesc}>Удалять слова-паразиты и улучшать текст</div>
+              <div style={styles.settingName}>{t.settings.theme}</div>
+              <div style={styles.settingDesc}>Выберите тему оформления</div>
+            </div>
+            <div style={styles.themeButtonGroup}>
+              <button
+                style={{
+                  ...styles.themeButton,
+                  ...(theme === 'dark' && styles.themeButtonActive),
+                }}
+                onClick={() => handleThemeChange('dark')}
+                title={t.settings.themeDark}
+              >
+                <Moon size={16} />
+              </button>
+              <button
+                style={{
+                  ...styles.themeButton,
+                  ...(theme === 'light' && styles.themeButtonActive),
+                }}
+                onClick={() => handleThemeChange('light')}
+                title={t.settings.themeLight}
+              >
+                <Sun size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <Mic size={18} style={styles.sectionIcon} />
+          <span style={styles.sectionTitle}>{t.settings.dictation}</span>
+        </div>
+        <div style={styles.sectionContent}>
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.aiCorrection}</div>
+              <div style={styles.settingDesc}>{t.settings.aiCorrectionDesc}</div>
             </div>
             <button
               style={{
@@ -61,8 +138,8 @@ export function Settings() {
 
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>Глобальная горячая клавиша</div>
-              <div style={styles.settingDesc}>Для записи в любом приложении</div>
+              <div style={styles.settingName}>{t.settings.globalHotkey}</div>
+              <div style={styles.settingDesc}>{t.settings.globalHotkeyDesc}</div>
             </div>
             <kbd style={styles.kbd}>Alt + Space</kbd>
           </div>
@@ -72,16 +149,16 @@ export function Settings() {
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
           <Keyboard size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>Горячие клавиши</span>
+          <span style={styles.sectionTitle}>{t.settings.hotkeys}</span>
         </div>
         <div style={styles.sectionContent}>
           <div style={styles.hotkeyList}>
             <div style={styles.hotkeyItem}>
-              <span style={styles.hotkeyAction}>Начать/остановить запись</span>
+              <span style={styles.hotkeyAction}>{t.settings.startStopRecording}</span>
               <kbd style={styles.kbd}>Alt + Space</kbd>
             </div>
             <div style={styles.hotkeyItem}>
-              <span style={styles.hotkeyAction}>Отменить последнюю транскрипцию</span>
+              <span style={styles.hotkeyAction}>{t.settings.undoLast}</span>
               <kbd style={styles.kbd}>Ctrl + Z</kbd>
             </div>
           </div>
@@ -151,6 +228,60 @@ const styles = {
   settingDesc: {
     fontSize: '12px',
     color: 'var(--muted)',
+  } as const,
+
+  buttonGroup: {
+    display: 'flex',
+    gap: '4px',
+    background: 'var(--surface)',
+    padding: '4px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+  } as const,
+
+  segmentButton: {
+    padding: '8px 14px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '6px',
+    fontSize: '13px',
+    color: 'var(--muted)',
+    cursor: 'pointer',
+    transition: 'all 0.15s',
+    fontFamily: 'inherit',
+  } as const,
+
+  segmentButtonActive: {
+    background: 'var(--accent)',
+    color: 'white',
+  } as const,
+
+  themeButtonGroup: {
+    display: 'flex',
+    gap: '4px',
+    background: 'var(--surface)',
+    padding: '4px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+  } as const,
+
+  themeButton: {
+    width: '40px',
+    height: '36px',
+    background: 'transparent',
+    border: 'none',
+    borderRadius: '6px',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center',
+    color: 'var(--muted)',
+    cursor: 'pointer',
+    transition: 'all 0.15s',
+  } as const,
+
+  themeButtonActive: {
+    background: 'var(--accent)',
+    color: 'white',
   } as const,
 
   select: {

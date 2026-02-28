@@ -141,7 +141,7 @@ const styles = {
 
   text: {
     fontSize: '12.5px',
-    color: '#c0c0d0',
+    color: 'var(--text)',
     whiteSpace: 'nowrap' as const,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
