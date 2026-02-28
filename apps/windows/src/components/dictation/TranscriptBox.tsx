@@ -38,7 +38,7 @@ export function TranscriptBox({
 
 const styles = {
   container: {
-    margin: '0 24px 20px',
+    margin: '20px 24px 20px',
     background: 'var(--surface2)',
     border: '1px solid var(--border2)',
     borderRadius: '10px',

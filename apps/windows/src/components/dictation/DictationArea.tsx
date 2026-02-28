@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Mic } from 'lucide-react';
 
 export function DictationArea() {
   const [isRecording, setIsRecording] = useState(false);
@@ -10,21 +11,6 @@ export function DictationArea() {
 
   return (
     <div style={styles.container}>
-      {/* Waveform visualization */}
-      <div style={styles.waveform}>
-        {[...Array(12)].map((_, i) => (
-          <div
-            key={i}
-            style={{
-              ...styles.waveBar,
-              ...(isRecording && styles.waveBarActive),
-              height: `${10 + (i % 5) * 10}px`,
-              animationDelay: `${i * 0.1}s`,
-            }}
-          />
-        ))}
-      </div>
-
       {/* Record controls */}
       <div style={styles.recordControls}>
         <button
@@ -33,8 +19,11 @@ export function DictationArea() {
             ...(isRecording && styles.recordBtnRecording),
           }}
           onClick={toggleRecording}
+          aria-label={isRecording ? 'Остановить запись' : 'Начать запись'}
         >
-          🎙
+          <div style={styles.recordBtnInner}>
+            <Mic size={20} style={styles.micIcon} />
+          </div>
         </button>
         <div style={styles.recordInfo}>
           <div style={styles.recordStatus}>
@@ -46,6 +35,22 @@ export function DictationArea() {
           </div>
         </div>
       </div>
+
+      {/* Waveform visualization - only show when recording */}
+      {isRecording && (
+        <div style={styles.waveform}>
+          {[...Array(20)].map((_, i) => (
+            <div
+              key={i}
+              style={{
+                ...styles.waveBar,
+                height: `${4 + Math.sin(i * 0.5) * 8 + Math.random() * 4}px`,
+                animationDelay: `${i * 0.05}s`,
+              }}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Shortcut hint */}
       <div style={styles.shortcutHint}>
@@ -61,31 +66,8 @@ const styles = {
     display: 'flex',
     flexDirection: 'column' as const,
     alignItems: 'center',
-    gap: '20px',
+    gap: '24px',
     borderBottom: '1px solid var(--border)',
-  } as const,
-
-  waveform: {
-    width: '100%',
-    height: '52px',
-    display: 'flex',
-    alignItems: 'center' as const,
-    justifyContent: 'center',
-    gap: '3px',
-    padding: '0 20px',
-  } as const,
-
-  waveBar: {
-    width: '3px',
-    borderRadius: '2px',
-    background: 'var(--accent)',
-    opacity: 0.5,
-    transition: 'all 0.2s',
-  } as const,
-
-  waveBarActive: {
-    opacity: 1,
-    animation: 'wave 1.2s ease-in-out infinite',
   } as const,
 
   recordControls: {
@@ -95,22 +77,33 @@ const styles = {
   } as const,
 
   recordBtn: {
-    width: '56px',
-    height: '56px',
+    width: '52px',
+    height: '52px',
     borderRadius: '50%',
-    border: 'none',
+    border: '2px solid var(--border2)',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center' as const,
     justifyContent: 'center',
-    fontSize: '22px',
-    background: 'linear-gradient(135deg, var(--accent), #a855f7)',
-    boxShadow: '0 0 30px rgba(124,106,245,0.4)',
-    transition: 'all 0.2s',
+    background: 'transparent',
+    transition: 'all 0.2s ease',
+    flexShrink: 0,
   } as const,
 
   recordBtnRecording: {
-    animation: 'pulse 2s ease-in-out infinite',
+    borderColor: 'var(--red)',
+    background: 'rgba(248,113,113,0.1)',
+  } as const,
+
+  recordBtnInner: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center',
+  } as const,
+
+  micIcon: {
+    color: 'var(--text)',
+    transition: 'color 0.2s ease',
   } as const,
 
   recordInfo: {
@@ -118,31 +111,48 @@ const styles = {
   } as const,
 
   recordStatus: {
-    fontSize: '13px',
+    fontSize: '14px',
     fontWeight: 500,
-    color: 'var(--accent2)',
+    color: 'var(--text)',
     display: 'flex',
     alignItems: 'center' as const,
-    gap: '6px',
+    gap: '8px',
   } as const,
 
   recordDot: {
-    width: '7px',
-    height: '7px',
+    width: '8px',
+    height: '8px',
     borderRadius: '50%',
     background: 'var(--red)',
     animation: 'blink 1s ease-in-out infinite',
   } as const,
 
   recordTime: {
-    fontSize: '12px',
+    fontSize: '13px',
     color: 'var(--muted)',
-    marginTop: '2px',
+    marginTop: '4px',
     fontVariantNumeric: 'tabular-nums' as const,
   } as const,
 
+  waveform: {
+    width: '100%',
+    height: '40px',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center',
+    gap: '3px',
+    padding: '0 40px',
+  } as const,
+
+  waveBar: {
+    width: '3px',
+    borderRadius: '2px',
+    background: 'var(--muted)',
+    animation: 'wave 0.8s ease-in-out infinite',
+  } as const,
+
   shortcutHint: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: 'var(--muted)',
     display: 'flex',
     alignItems: 'center' as const,
@@ -153,9 +163,10 @@ const styles = {
     background: 'var(--surface2)',
     border: '1px solid var(--border2)',
     borderRadius: '4px',
-    padding: '2px 6px',
-    fontSize: '10px',
+    padding: '3px 7px',
+    fontSize: '11px',
     color: '#aaa',
+    fontFamily: 'inherit',
   } as const,
 };
 
@@ -163,16 +174,18 @@ const styles = {
 const style = document.createElement('style');
 style.textContent = `
   @keyframes wave {
-    0%, 100% { transform: scaleY(1); }
-    50% { transform: scaleY(2.5); }
-  }
-  @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 30px rgba(124,106,245,0.4); }
-    50% { box-shadow: 0 0 50px rgba(124,106,245,0.7); }
+    0%, 100% {
+      transform: scaleY(1);
+      opacity: 0.4;
+    }
+    50% {
+      transform: scaleY(1.8);
+      opacity: 1;
+    }
   }
   @keyframes blink {
     0%, 100% { opacity: 1; }
-    50% { opacity: 0.2; }
+    50% { opacity: 0.3; }
   }
 `;
 if (!document.head.querySelector('style[data-animations]')) {
