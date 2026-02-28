@@ -1,5 +1,9 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+
+use rdev::{Event, EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
 };
@@ -95,22 +99,82 @@ async fn toggle_recording_window(app: AppHandle) -> Result<bool, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let alt_space = Shortcut::new(Some(Modifiers::ALT), Code::Space);
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, _shortcut, event| {
-                    match event.state() {
-                        ShortcutState::Pressed => { let _ = app.emit("recording-start", ()); }
-                        ShortcutState::Released => { let _ = app.emit("recording-stop", ()); }
-                    }
-                })
-                .build(),
-        )
         .setup(move |app| {
-            app.global_shortcut().register(alt_space)?;
+            // Инициализация глобального хука на Ctrl+Win
+            let app_handle = app.handle().clone();
+            let ctrl_pressed = Arc::new(AtomicBool::new(false));
+            let win_pressed = Arc::new(AtomicBool::new(false));
+            let recording_active = Arc::new(AtomicBool::new(false));
+
+            let ctrl_pressed_clone = ctrl_pressed.clone();
+            let win_pressed_clone = win_pressed.clone();
+            let recording_active_clone = recording_active.clone();
+
+            thread::spawn(move || {
+                if let Err(error) = listen(move |event| {
+                    match event.event_type {
+                        EventType::KeyPress(key) => {
+                            match key {
+                                Key::ControlLeft | Key::ControlRight => {
+                                    ctrl_pressed_clone.store(true, Ordering::SeqCst);
+                                    let win_is_pressed = win_pressed_clone.load(Ordering::SeqCst);
+                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
+
+                                    if win_is_pressed && !is_recording {
+                                        println!("Ctrl+Win PRESSED - starting recording");
+                                        recording_active_clone.store(true, Ordering::SeqCst);
+                                        let _ = app_handle.emit("recording-start", ());
+                                    }
+                                }
+                                Key::MetaLeft | Key::MetaRight => {
+                                    win_pressed_clone.store(true, Ordering::SeqCst);
+                                    let ctrl_is_pressed = ctrl_pressed_clone.load(Ordering::SeqCst);
+                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
+
+                                    if ctrl_is_pressed && !is_recording {
+                                        println!("Ctrl+Win PRESSED - starting recording");
+                                        recording_active_clone.store(true, Ordering::SeqCst);
+                                        let _ = app_handle.emit("recording-start", ());
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        EventType::KeyRelease(key) => {
+                            match key {
+                                Key::ControlLeft | Key::ControlRight => {
+                                    ctrl_pressed_clone.store(false, Ordering::SeqCst);
+                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
+                                    if is_recording {
+                                        println!("Ctrl RELEASED - stopping recording");
+                                        recording_active_clone.store(false, Ordering::SeqCst);
+                                        win_pressed_clone.store(false, Ordering::SeqCst);
+                                        let _ = app_handle.emit("recording-stop", ());
+                                    }
+                                }
+                                Key::MetaLeft | Key::MetaRight => {
+                                    win_pressed_clone.store(false, Ordering::SeqCst);
+                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
+                                    if is_recording {
+                                        println!("Win RELEASED - stopping recording");
+                                        recording_active_clone.store(false, Ordering::SeqCst);
+                                        ctrl_pressed_clone.store(false, Ordering::SeqCst);
+                                        let _ = app_handle.emit("recording-stop", ());
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                }) {
+                    eprintln!("Error: {:?}", error);
+                }
+            });
+
+            println!("Ctrl+Win global hook initialized!");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
