@@ -1,13 +1,29 @@
 import { useState } from 'react';
 import { Mic } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { invoke } from '@tauri-apps/api/core';
 
 export function DictationArea() {
   const { t } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
 
-  const toggleRecording = () => {
+  const toggleRecording = async () => {
+    if (!isRecording) {
+      // Открываем overlay окно для записи
+      try {
+        await invoke('open_recording_window');
+      } catch (error) {
+        console.error('Failed to open recording window:', error);
+      }
+    } else {
+      // Закрываем overlay окно
+      try {
+        await invoke('close_recording_window');
+      } catch (error) {
+        console.error('Failed to close recording window:', error);
+      }
+    }
     setIsRecording(!isRecording);
   };
 

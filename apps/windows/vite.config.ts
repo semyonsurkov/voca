@@ -16,6 +16,16 @@ export default defineConfig(async () => ({
     },
   },
 
+  // Build options for multiple entry points
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        recording: path.resolve(__dirname, "recording.html"),
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors
