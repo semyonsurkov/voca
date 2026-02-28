@@ -4,6 +4,7 @@ import { DictationArea } from './components/dictation/DictationArea';
 import { TranscriptBox } from './components/dictation/TranscriptBox';
 import { History } from './components/history/History';
 import { Stats } from './components/stats/Stats';
+import { Settings } from './components/settings/Settings';
 import { type TabId } from '@voca/shared';
 import './styles/global.css';
 
@@ -15,26 +16,18 @@ function App() {
       case 'dictation':
         return (
           <>
-            {/* Header */}
             <div style={headerStyles.container}>
               <div style={headerStyles.logo}>Voca</div>
-              <div style={headerStyles.actions}>
-                <button style={buttonStyles.btnGhost}>🌐 Русский</button>
-                <button style={buttonStyles.btnPrimary}>+ Новая запись</button>
-              </div>
             </div>
 
-            {/* Dictation Area */}
             <DictationArea />
 
-            {/* Transcript Box */}
             <TranscriptBox
               text="Нужно сделать редизайн главной страницы до конца недели. Попроси Лёшу проверить API-интеграцию..."
               isLive={true}
               aiEnabled={true}
             />
 
-            {/* Stats */}
             <Stats />
           </>
         );
@@ -69,6 +62,43 @@ function App() {
           </>
         );
 
+      case 'settings':
+        return <Settings />;
+
+      case 'integrations':
+        return (
+          <>
+            <div style={headerStyles.container}>
+              <div>
+                <div style={headerStyles.title}>Интеграции</div>
+                <div style={headerStyles.subtitle}>Подключите внешние сервисы</div>
+              </div>
+            </div>
+            <div style={styles.placeholder}>
+              <div style={styles.placeholderIcon}>🔌</div>
+              <div style={styles.placeholderTitle}>Интеграции в разработке</div>
+              <div style={styles.placeholderText}>Здесь будут интеграции с Notion, Trello и другими сервисами</div>
+            </div>
+          </>
+        );
+
+      case 'ai-commands':
+        return (
+          <>
+            <div style={headerStyles.container}>
+              <div>
+                <div style={headerStyles.title}>AI-команды</div>
+                <div style={headerStyles.subtitle}>Создавайте голосовые команды для AI</div>
+              </div>
+            </div>
+            <div style={styles.placeholder}>
+              <div style={styles.placeholderIcon}>✨</div>
+              <div style={styles.placeholderTitle}>AI-команды в разработке</div>
+              <div style={styles.placeholderText}>Здесь будут ваши персональные голосовые команды</div>
+            </div>
+          </>
+        );
+
       default:
         return (
           <div style={styles.placeholder}>
@@ -95,7 +125,6 @@ const headerStyles = {
     borderBottom: '1px solid var(--border)',
     display: 'flex',
     alignItems: 'center' as const,
-    justifyContent: 'space-between' as const,
   } as const,
 
   logo: {
@@ -113,39 +142,6 @@ const headerStyles = {
     fontSize: '12px',
     color: 'var(--muted)',
     marginTop: '2px',
-  } as const,
-
-  actions: {
-    display: 'flex',
-    gap: '8px',
-  } as const,
-};
-
-const buttonStyles = {
-  btnGhost: {
-    padding: '7px 14px',
-    borderRadius: '7px',
-    fontSize: '12px',
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-    transition: 'all 0.15s',
-    fontWeight: 500,
-    background: 'transparent',
-    color: 'var(--muted)',
-    border: '1px solid var(--border2)',
-  } as const,
-
-  btnPrimary: {
-    padding: '7px 14px',
-    borderRadius: '7px',
-    fontSize: '12px',
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-    border: 'none',
-    transition: 'all 0.15s',
-    fontWeight: 500,
-    background: 'var(--accent)',
-    color: 'white',
   } as const,
 };
 

@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Mic, History, Sparkles, BarChart3, Plug, Settings, MessageCircle, FileText, Mail, Keyboard, ChevronRight } from 'lucide-react';
+import { Mic, History, Sparkles, BarChart3, Plug, Settings, MessageCircle, FileText, Mail, Keyboard } from 'lucide-react';
 import type { TabId } from '@voca/shared';
 
 interface MainLayoutProps {
@@ -7,12 +6,6 @@ interface MainLayoutProps {
   activeTab: TabId;
   onTabChange: (tab: TabId) => void;
 }
-
-const SECTION_ICONS: Record<string, JSX.Element> = {
-  'Основное': <ChevronRight size={12} />,
-  'Интеграции': <ChevronRight size={12} />,
-  'Настройки': <ChevronRight size={12} />,
-};
 
 const TAB_ICONS: Record<TabId, React.ElementType> = {
   dictation: Mic,
@@ -24,21 +17,6 @@ const TAB_ICONS: Record<TabId, React.ElementType> = {
 };
 
 export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['Основное']));
-
-  const toggleSection = (section: string) => {
-    setExpandedSections(prev => {
-      const next = new Set(prev);
-      if (next.has(section)) {
-        next.delete(section);
-      } else {
-        next.add(section);
-      }
-      return next;
-    });
-  };
-
-  // Group tabs by section
   const tabs = [
     { id: 'dictation' as TabId, label: 'Диктовка', icon: Mic, section: 'Основное' },
     { id: 'history' as TabId, label: 'История', icon: History, section: 'Основное', badge: '24' },
@@ -52,19 +30,14 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
 
   return (
     <div style={styles.container}>
-      {/* Sidebar */}
       <aside style={styles.sidebar}>
         {sections.map((section) => (
           <div key={section}>
-            <div
-              style={{ ...styles.sectionLabel, cursor: 'pointer' }}
-              onClick={() => toggleSection(section)}
-            >
+            <div style={styles.sectionLabel}>
               {section}
-              {SECTION_ICONS[section]}
             </div>
 
-            {expandedSections.has(section) && tabs
+            {tabs
               .filter(tab => tab.section === section)
               .map((tab) => {
                 const Icon = tab.icon;
@@ -84,7 +57,6 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
         ))}
       </aside>
 
-      {/* Content */}
       <main style={styles.content}>
         {children}
       </main>
@@ -115,11 +87,6 @@ const styles = {
     color: 'var(--muted)',
     padding: '8px 16px 4px',
     marginTop: '8px',
-    display: 'flex',
-    alignItems: 'center' as const,
-    gap: '4px',
-    cursor: 'pointer',
-    userSelect: 'none' as const,
   } as const,
 
   sidebarItem: {

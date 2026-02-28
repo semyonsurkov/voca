@@ -6,9 +6,6 @@ interface StatItem {
 const stats: StatItem[] = [
   { value: '2 847', label: 'Слов сегодня' },
   { value: '38 мин', label: 'Время записи' },
-  { value: '98.4%', label: 'Точность' },
-  { value: '7 апп', label: 'Использовано' },
-  { value: '×3.2', label: 'Быстрее набора' },
 ];
 
 export function Stats() {

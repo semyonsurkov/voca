@@ -36,21 +36,19 @@ export function DictationArea() {
         </div>
       </div>
 
-      {/* Waveform visualization - only show when recording */}
-      {isRecording && (
-        <div style={styles.waveform}>
-          {[...Array(20)].map((_, i) => (
-            <div
-              key={i}
-              style={{
-                ...styles.waveBar,
-                height: `${4 + Math.sin(i * 0.5) * 8 + Math.random() * 4}px`,
-                animationDelay: `${i * 0.05}s`,
-              }}
-            />
-          ))}
-        </div>
-      )}
+      {/* Waveform visualization - always shown, but empty when not recording */}
+      <div style={styles.waveform}>
+        {isRecording && [...Array(40)].map((_, i) => (
+          <div
+            key={i}
+            style={{
+              ...styles.waveBar,
+              height: `${20 + Math.sin(i * 0.2) * 8}px`,
+              animationDelay: `${i * 0.03}s`,
+            }}
+          />
+        ))}
+      </div>
 
       {/* Shortcut hint */}
       <div style={styles.shortcutHint}>
@@ -117,6 +115,7 @@ const styles = {
     display: 'flex',
     alignItems: 'center' as const,
     gap: '8px',
+    minWidth: '140px',
   } as const,
 
   recordDot: {
@@ -136,16 +135,16 @@ const styles = {
 
   waveform: {
     width: '100%',
-    height: '40px',
+    height: '60px',
     display: 'flex',
     alignItems: 'center' as const,
     justifyContent: 'center',
-    gap: '3px',
-    padding: '0 40px',
+    gap: '2px',
+    padding: '0 20px',
   } as const,
 
   waveBar: {
-    width: '3px',
+    width: '4px',
     borderRadius: '2px',
     background: 'var(--muted)',
     animation: 'wave 0.8s ease-in-out infinite',
