@@ -17,10 +17,7 @@ function App() {
           <>
             {/* Header */}
             <div style={headerStyles.container}>
-              <div>
-                <div style={headerStyles.title}>Голосовая диктовка</div>
-                <div style={headerStyles.subtitle}>Нажмите и говорите — текст появится там, где вы работаете</div>
-              </div>
+              <div style={headerStyles.logo}>Voca</div>
               <div style={headerStyles.actions}>
                 <button style={buttonStyles.btnGhost}>🌐 Русский</button>
                 <button style={buttonStyles.btnPrimary}>+ Новая запись</button>
@@ -101,6 +98,12 @@ const headerStyles = {
     justifyContent: 'space-between' as const,
   } as const,
 
+  logo: {
+    fontSize: '20px',
+    fontWeight: 600,
+    letterSpacing: '-0.5px',
+  } as const,
+
   title: {
     fontSize: '15px',
     fontWeight: 500,
@@ -125,7 +128,6 @@ const buttonStyles = {
     fontSize: '12px',
     fontFamily: 'inherit',
     cursor: 'pointer',
-    border: 'none',
     transition: 'all 0.15s',
     fontWeight: 500,
     background: 'transparent',
