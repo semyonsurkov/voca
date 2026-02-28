@@ -53,8 +53,8 @@ export function RecordingOverlay({ isRecording, transcript = '' }: RecordingOver
           {/* Pulse rings */}
           <div style={{
             position: 'absolute' as const,
-            width: '28px',
-            height: '28px',
+            width: '36px',
+            height: '36px',
             borderRadius: '50%',
             border: '2px solid #7c6af5',
             opacity: 0,
@@ -63,8 +63,8 @@ export function RecordingOverlay({ isRecording, transcript = '' }: RecordingOver
           }} />
           <div style={{
             position: 'absolute' as const,
-            width: '28px',
-            height: '28px',
+            width: '36px',
+            height: '36px',
             borderRadius: '50%',
             border: '2px solid #7c6af5',
             opacity: 0,
@@ -75,8 +75,8 @@ export function RecordingOverlay({ isRecording, transcript = '' }: RecordingOver
 
           {/* Mic circle */}
           <div style={{
-            width: '24px',
-            height: '24px',
+            width: '32px',
+            height: '32px',
             borderRadius: '50%',
             background: '#7c6af5',
             display: 'flex',
@@ -84,7 +84,7 @@ export function RecordingOverlay({ isRecording, transcript = '' }: RecordingOver
             justifyContent: 'center' as const,
             position: 'relative' as const,
           }}>
-            <Mic size={13} style={{ color: 'white' }} />
+            <Mic size={16} style={{ color: 'white' }} />
           </div>
         </div>
 

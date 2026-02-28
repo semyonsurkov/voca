@@ -22,7 +22,7 @@
         "title": "Recording",
         "url": "/recording.html",
         "width": 400,
-        "height": 60,
+        "height": 70,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,
