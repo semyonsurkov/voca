@@ -2,17 +2,17 @@ import { useLanguage } from '../../contexts/LanguageContext';
 
 interface StatItem {
   value: string;
-  labelKey: keyof import('../../i18n/translations').Translations['ru']['stats'];
+  labelKey: 'wordsToday' | 'recordingTime';
 }
 
-const getStats = (t: import('../../i18n/translations').Translations): StatItem[] => [
-  { value: '2 847', labelKey: 'wordsToday' as const },
-  { value: '38 мин', labelKey: 'recordingTime' as const },
+const getStats = (): StatItem[] => [
+  { value: '2 847', labelKey: 'wordsToday' },
+  { value: '38 мин', labelKey: 'recordingTime' },
 ];
 
 export function Stats() {
   const { t } = useLanguage();
-  const stats = getStats(t);
+  const stats = getStats();
 
   return (
     <div style={styles.container}>

@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 export function DictationArea() {
   const { t } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
-  const [recordingTime, setRecordingTime] = useState(0);
+  const [recordingTime] = useState(0);
 
   const toggleRecording = async () => {
     if (!isRecording) {

@@ -9,15 +9,6 @@ interface MainLayoutProps {
   onTabChange: (tab: TabId) => void;
 }
 
-const TAB_ICONS: Record<TabId, React.ElementType> = {
-  dictation: Mic,
-  history: History,
-  'ai-commands': Sparkles,
-  stats: BarChart3,
-  integrations: Plug,
-  settings: Settings,
-};
-
 export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
   const { t } = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(false);

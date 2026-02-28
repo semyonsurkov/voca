@@ -98,7 +98,6 @@ const styles = {
     fontSize: '11px',
     fontFamily: 'inherit',
     cursor: 'pointer',
-    border: 'none',
     background: 'transparent',
     color: 'var(--muted)',
     border: '1px solid var(--border)',

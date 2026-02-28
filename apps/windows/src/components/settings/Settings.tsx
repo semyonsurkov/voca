@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Languages, Mic, Keyboard, Bell, Palette, Moon, Sun } from 'lucide-react';
+import { Languages, Mic, Keyboard, Palette, Moon, Sun } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { useTheme, Theme } from '../../contexts/ThemeContext';
+import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
 
 export function Settings() {

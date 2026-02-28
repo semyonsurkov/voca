@@ -7,7 +7,7 @@ interface RecordingOverlayProps {
   transcript?: string;
 }
 
-export function RecordingOverlay({ isRecording, transcript = '' }: RecordingOverlayProps) {
+export function RecordingOverlay({ isRecording: _isRecording, transcript = '' }: RecordingOverlayProps) {
   const [currentTime, setCurrentTime] = useState(transcript);
 
   useEffect(() => {
