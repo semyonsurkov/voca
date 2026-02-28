@@ -1,18 +1,37 @@
-import { Copy, ClipboardEdit, Zap, FileText } from 'lucide-react';
+import { Copy, ClipboardEdit, FileText, Check } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useState } from 'react';
 
 interface TranscriptBoxProps {
   text?: string;
+  placeholder?: string;
+  onChange?: (value: string) => void;
+  readOnly?: boolean;
   isLive?: boolean;
-  aiEnabled?: boolean;
 }
 
 export function TranscriptBox({
-  text = 'Начните говорить, и здесь появится текст...',
-  isLive = false,
-  aiEnabled = true
+  text = '',
+  placeholder = 'Нажмите в поле и начните диктовку...',
+  onChange,
+  readOnly = false,
+  isLive = false
 }: TranscriptBoxProps) {
   const { t } = useLanguage();
+  const [isEditing, setIsEditing] = useState(false);
+  const [showCopyToast, setShowCopyToast] = useState(false);
+
+  const handleCopy = async () => {
+    if (!text) return;
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setShowCopyToast(true);
+      setTimeout(() => setShowCopyToast(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy:', err);
+    }
+  };
 
   return (
     <div style={styles.container}>
@@ -24,20 +43,31 @@ export function TranscriptBox({
         </div>
         <div style={styles.tags}>
           {isLive && <span style={styles.tagLive}>● Live</span>}
-          {aiEnabled && <span style={styles.tagAi}>{t.transcript.aiProcessing}</span>}
         </div>
       </div>
 
       {/* Text */}
-      <div style={styles.text}>
-        {text}
-        <span style={styles.cursor}></span>
-      </div>
+      <textarea
+        value={text}
+        placeholder={placeholder}
+        readOnly={readOnly && !isEditing}
+        onChange={(e) => onChange?.(e.currentTarget.value)}
+        style={styles.textarea}
+      />
+
+      {/* Copy Toast */}
+      {showCopyToast && (
+        <div style={styles.toast}>
+          <Check size={14} style={styles.toastIcon} />
+          Скопировано
+        </div>
+      )}
 
       {/* Actions */}
       <div style={styles.actions}>
         <button
           style={styles.btnGhost}
+          onClick={handleCopy}
           onMouseEnter={(e) => {
             e.currentTarget.style.background = 'var(--surface2)';
             e.currentTarget.style.color = 'var(--text)';
@@ -52,36 +82,41 @@ export function TranscriptBox({
           <Copy size={13} style={styles.btnIcon} />
           {t.transcript.copy}
         </button>
-        <button
-          style={styles.btnGhost}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'var(--surface2)';
-            e.currentTarget.style.color = 'var(--text)';
-            e.currentTarget.style.borderColor = 'var(--accent)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = 'transparent';
-            e.currentTarget.style.color = 'var(--muted)';
-            e.currentTarget.style.borderColor = 'var(--border2)';
-          }}
-        >
-          <ClipboardEdit size={13} style={styles.btnIcon} />
-          Вставить
-        </button>
-        <button
-          style={styles.btnPrimary}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'var(--accent2)';
-            e.currentTarget.style.transform = 'translateY(-1px)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.background = 'var(--accent)';
-            e.currentTarget.style.transform = 'translateY(0)';
-          }}
-        >
-          <Zap size={13} style={styles.btnIcon} />
-          Улучшить AI
-        </button>
+        {text && text.trim().length > 0 && (
+          <button
+            style={styles.btnGhost}
+            onClick={() => {
+              setIsEditing(!isEditing);
+              if (isEditing) {
+                // При выходе из режима редактирования фокус на textarea
+                const textarea = document.querySelector('textarea');
+                if (textarea) textarea.blur();
+              }
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'var(--surface2)';
+              e.currentTarget.style.color = 'var(--text)';
+              e.currentTarget.style.borderColor = 'var(--accent)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.color = 'var(--muted)';
+              e.currentTarget.style.borderColor = 'var(--border2)';
+            }}
+          >
+            {isEditing ? (
+              <>
+                <Check size={13} style={styles.btnIcon} />
+                Готово
+              </>
+            ) : (
+              <>
+                <ClipboardEdit size={13} style={styles.btnIcon} />
+                Редактировать
+              </>
+            )}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -144,20 +179,18 @@ const styles = {
     color: 'var(--accent2)',
   } as const,
 
-  text: {
+  textarea: {
+    width: '100%',
+    minHeight: '120px',
+    resize: 'none' as const,
+    border: 'none',
+    outline: 'none',
+    background: 'transparent',
     fontSize: '14px',
     lineHeight: 1.7,
     color: 'var(--text)',
-  } as const,
-
-  cursor: {
-    display: 'inline-block',
-    width: '2px',
-    height: '1em',
-    background: 'var(--accent)',
-    marginLeft: '2px',
-    verticalAlign: 'text-bottom',
-    animation: 'blink 0.8s step-end infinite',
+    fontFamily: 'inherit',
+    padding: 0,
   } as const,
 
   actions: {
@@ -200,6 +233,29 @@ const styles = {
   } as const,
 
   btnIcon: {
+    flexShrink: 0,
+  } as const,
+
+  toast: {
+    position: 'fixed' as const,
+    bottom: '20px',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+    padding: '10px 16px',
+    background: 'var(--accent)',
+    color: 'white',
+    borderRadius: '8px',
+    fontSize: '13px',
+    fontWeight: 500,
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
+    zIndex: 1000,
+    animation: 'fadeInOut 2s ease-in-out',
+  } as const,
+
+  toastIcon: {
     flexShrink: 0,
   } as const,
 };

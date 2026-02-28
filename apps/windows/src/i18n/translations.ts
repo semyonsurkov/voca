@@ -22,7 +22,7 @@ export const translations = {
       forRecording: 'для записи',
     },
 
-    // Transcript Box
+    // Recognition Box
     transcript: {
       title: 'Последняя запись',
       placeholder: 'Ваш текст появится здесь...',
@@ -60,7 +60,7 @@ export const translations = {
       title: 'Настройки',
       language: 'Язык',
       recognitionLanguage: 'Язык распознавания',
-      recognitionLanguageDesc: 'Выберите язык для транскрипции',
+      recognitionLanguageDesc: 'Выберите язык для распознавания',
       autoDetect: 'Автоопределение',
       theme: 'Тема',
       themeDark: 'Тёмная',
@@ -73,7 +73,7 @@ export const translations = {
       globalHotkeyDesc: 'Для записи в любом приложении',
       hotkeys: 'Горячие клавиши',
       startStopRecording: 'Начать/остановить запись',
-      undoLast: 'Отменить последнюю транскрипцию',
+      undoLast: 'Отменить последнее распознавание',
       interfaceLanguage: 'Язык интерфейса',
       interfaceLanguageDesc: 'Язык приложения',
     },
@@ -124,7 +124,7 @@ export const translations = {
       forRecording: 'to record',
     },
 
-    // Transcript Box
+    // Recognition Box
     transcript: {
       title: 'Latest Recording',
       placeholder: 'Your text will appear here...',
@@ -162,7 +162,7 @@ export const translations = {
       title: 'Settings',
       language: 'Language',
       recognitionLanguage: 'Recognition language',
-      recognitionLanguageDesc: 'Select language for transcription',
+      recognitionLanguageDesc: 'Select language for recognition',
       autoDetect: 'Auto detect',
       theme: 'Theme',
       themeDark: 'Dark',
@@ -175,7 +175,7 @@ export const translations = {
       globalHotkeyDesc: 'For recording in any app',
       hotkeys: 'Hotkeys',
       startStopRecording: 'Start/stop recording',
-      undoLast: 'Undo last transcription',
+      undoLast: 'Undo last recognition',
       interfaceLanguage: 'Interface language',
       interfaceLanguageDesc: 'App language',
     },

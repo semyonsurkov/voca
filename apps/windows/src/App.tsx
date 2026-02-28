@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { MainLayout } from './components/layout/MainLayout';
 import { DictationArea } from './components/dictation/DictationArea';
 import { TranscriptBox } from './components/dictation/TranscriptBox';
@@ -7,12 +8,54 @@ import { Stats } from './components/stats/Stats';
 import { Settings } from './components/settings/Settings';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
+import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
 import { type TabId } from '@voca/shared';
 import './styles/global.css';
 
 function AppContent() {
   const { t } = useLanguage();
+  const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
+
+  // Рефы на актуальные функции — без перерегистрации слушателей при каждом рендере
+  const startRef = useRef(startRecording);
+  const stopRef = useRef(stopRecording);
+  useEffect(() => { startRef.current = startRecording; }, [startRecording]);
+  useEffect(() => { stopRef.current = stopRecording; }, [stopRecording]);
+
+  // Push-to-talk: Pressed → старт, Released → стоп
+  useEffect(() => {
+    let unlistenStart: (() => void) | undefined;
+    let unlistenStop: (() => void) | undefined;
+    let disposed = false;
+
+    listen('recording-start', () => startRef.current()).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenStart = fn;
+      }
+    });
+    listen('recording-stop', () => stopRef.current()).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenStop = fn;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      unlistenStart?.();
+      unlistenStop?.();
+    };
+  }, []);
+
+  const placeholderText = isLoading
+    ? 'Распознаю...'
+    : error
+    ? error
+    : 'Нажмите в поле ниже и начните диктовку...';
 
   const renderContent = () => {
     switch (activeTab) {
@@ -26,9 +69,11 @@ function AppContent() {
             <DictationArea />
 
             <TranscriptBox
-              text="Нужно сделать редизайн главной страницы до конца недели. Попроси Лёшу проверить API-интеграцию..."
-              isLive={true}
-              aiEnabled={true}
+              text={transcript}
+              placeholder={placeholderText}
+              onChange={setTranscript}
+              readOnly={isLoading}
+              isLive={isRecording}
             />
 
             <Stats />
@@ -126,7 +171,9 @@ function App() {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <AppContent />
+        <RecordingProvider>
+          <AppContent />
+        </RecordingProvider>
       </LanguageProvider>
     </ThemeProvider>
   );
@@ -134,27 +181,27 @@ function App() {
 
 const headerStyles = {
   container: {
-    padding: '20px 24px 16px',
+    padding: '16px 20px 12px',
     borderBottom: '1px solid var(--border)',
     display: 'flex',
     alignItems: 'center' as const,
   } as const,
 
   logo: {
-    fontSize: '20px',
+    fontSize: '18px',
     fontWeight: 600,
     letterSpacing: '-0.5px',
     color: 'var(--text)',
   } as const,
 
   title: {
-    fontSize: '15px',
+    fontSize: '14px',
     fontWeight: 500,
     color: 'var(--text)',
   } as const,
 
   subtitle: {
-    fontSize: '12px',
+    fontSize: '11px',
     color: 'var(--muted)',
     marginTop: '2px',
   } as const,

@@ -46,6 +46,8 @@ body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
+  min-width: 400px;
+  min-height: 450px;
 }
 
 /* Pulse animation for recording indicator */
@@ -56,6 +58,17 @@ body {
   }
   100% {
     transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes mic-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.45);
     opacity: 0;
   }
 }
@@ -89,4 +102,64 @@ body {
   100% {
     transform: translateX(150%);
   }
+}
+
+/* Fade in/out animation for toast notification */
+@keyframes fadeInOut {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  90% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+}
+
+/* Custom scrollbar - WebKit (Chrome, Edge, Safari) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border2);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(124, 106, 245, 0.5);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--accent);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Firefox scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border2) transparent;
+}
+
+/* Scrollbar hover state for Firefox */
+*:hover {
+  scrollbar-color: rgba(124, 106, 245, 0.5) transparent;
 }

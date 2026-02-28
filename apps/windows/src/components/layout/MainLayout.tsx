@@ -23,7 +23,7 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
   ];
 
   return (
-    <div style={{ ...styles.container, gridTemplateColumns: isCollapsed ? '60px 1fr' : '220px 1fr' }}>
+    <div style={{ ...styles.container, gridTemplateColumns: isCollapsed ? '60px 1fr' : 'minmax(180px, 220px) 1fr' }}>
       <aside style={styles.sidebar}>
         <div style={styles.sidebarContent}>
           {tabs.map((tab) => {
@@ -51,7 +51,7 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
                 title={label}
               >
                 <Icon size={20} style={styles.sidebarIcon} />
-                {!isCollapsed && <span>{label}</span>}
+                {!isCollapsed && <span style={styles.sidebarLabel}>{label}</span>}
                 {!isCollapsed && tab.badge && <span style={styles.badge}>{tab.badge}</span>}
               </div>
             );
@@ -128,12 +128,20 @@ const styles = {
     display: 'flex',
     alignItems: 'center' as const,
     gap: '10px',
-    padding: '8px 16px',
+    padding: '8px 12px',
     fontSize: '13px',
     color: 'var(--muted)',
     cursor: 'pointer',
     borderRadius: 0,
     transition: 'all 0.15s',
+    whiteSpace: 'nowrap' as const,
+    overflow: 'hidden' as const,
+  } as const,
+
+  sidebarLabel: {
+    overflow: 'hidden' as const,
+    textOverflow: 'ellipsis' as const,
+    flex: 1,
   } as const,
 
   sidebarItemCollapsed: {

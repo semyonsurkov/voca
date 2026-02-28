@@ -1,31 +1,10 @@
-import { useState } from 'react';
 import { Mic } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { invoke } from '@tauri-apps/api/core';
+import { useRecordingContext } from '../../contexts/RecordingContext';
 
 export function DictationArea() {
   const { t } = useLanguage();
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingTime] = useState(0);
-
-  const toggleRecording = async () => {
-    if (!isRecording) {
-      // Открываем overlay окно для записи
-      try {
-        await invoke('open_recording_window');
-      } catch (error) {
-        console.error('Failed to open recording window:', error);
-      }
-    } else {
-      // Закрываем overlay окно
-      try {
-        await invoke('close_recording_window');
-      } catch (error) {
-        console.error('Failed to close recording window:', error);
-      }
-    }
-    setIsRecording(!isRecording);
-  };
+  const { isRecording, isLoading, duration, toggle } = useRecordingContext();
 
   return (
     <div style={styles.container}>
@@ -36,7 +15,8 @@ export function DictationArea() {
             ...styles.recordBtn,
             ...(isRecording && styles.recordBtnRecording),
           }}
-          onClick={toggleRecording}
+          onClick={toggle}
+          disabled={isLoading}
           aria-label={isRecording ? t.dictation.stopRecording : t.dictation.startRecording}
         >
           <div style={styles.recordBtnInner}>
@@ -46,15 +26,19 @@ export function DictationArea() {
         <div style={styles.recordInfo}>
           <div style={styles.recordStatus}>
             {isRecording && <div style={styles.recordDot} />}
-            {isRecording ? t.dictation.recordingInProgress : t.dictation.pressToRecord}
+            {isLoading
+              ? 'Распознаю...'
+              : isRecording
+              ? t.dictation.recordingInProgress
+              : t.dictation.pressToRecord}
           </div>
           <div style={styles.recordTime}>
-            {Math.floor(recordingTime / 60)}:{(recordingTime % 60).toString().padStart(2, '0')}
+            {Math.floor(duration / 60)}:{(duration % 60).toString().padStart(2, '0')}
           </div>
         </div>
       </div>
 
-      {/* Waveform visualization - always shown, but empty when not recording */}
+      {/* Waveform visualization — shown during recording */}
       <div style={styles.waveform}>
         {isRecording && [...Array(40)].map((_, i) => (
           <div

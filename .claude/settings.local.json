@@ -16,7 +16,13 @@
       "Bash(taskkill:*)",
       "Bash(pnpm remove:*)",
       "Bash(pnpm dlx shadcn@latest init:*)",
-      "Bash(pnpm dlx shadcn@latest add:*)"
+      "Bash(pnpm dlx shadcn@latest add:*)",
+      "Bash(npx --yes sharp-cli@2.5.0:*)",
+      "Bash(node:*)",
+      "Bash(npm run tauri build:*)",
+      "Bash(npm run build:*)",
+      "Bash(npx tsc --noEmit)",
+      "Bash(cargo check)"
     ]
   }
 }

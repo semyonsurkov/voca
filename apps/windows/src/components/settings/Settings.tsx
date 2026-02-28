@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Languages, Mic, Keyboard, Palette, Moon, Sun } from 'lucide-react';
+import { Languages, Mic, Keyboard, Palette, Moon, Sun, Key } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
@@ -9,6 +9,14 @@ export function Settings() {
   const { theme, setTheme } = useTheme();
   const [recognitionLanguage, setRecognitionLanguage] = useState('ru');
   const [aiEnabled, setAiEnabled] = useState(true);
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('openai_api_key') ?? '');
+  const [apiKeySaved, setApiKeySaved] = useState(false);
+
+  const handleSaveApiKey = () => {
+    localStorage.setItem('openai_api_key', apiKey.trim());
+    setApiKeySaved(true);
+    setTimeout(() => setApiKeySaved(false), 2000);
+  };
 
   const handleLanguageChange = (newLang: Language) => {
     setLanguage(newLang);
@@ -161,6 +169,44 @@ export function Settings() {
               <span style={styles.hotkeyAction}>{t.settings.undoLast}</span>
               <kbd style={styles.kbd}>Ctrl + Z</kbd>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <Key size={18} style={styles.sectionIcon} />
+          <span style={styles.sectionTitle}>OpenAI API</span>
+        </div>
+        <div style={styles.sectionContent}>
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>API ключ</div>
+              <div style={styles.settingDesc}>Используется для транскрибации через Whisper</div>
+            </div>
+          </div>
+          <div style={apiStyles.inputRow}>
+            <input
+              type="password"
+              placeholder="sk-..."
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              style={apiStyles.input}
+              onKeyDown={(e) => e.key === 'Enter' && handleSaveApiKey()}
+            />
+            <button
+              style={{
+                ...apiStyles.saveBtn,
+                ...(apiKeySaved && apiStyles.saveBtnSaved),
+              }}
+              onClick={handleSaveApiKey}
+            >
+              {apiKeySaved ? '✓ Сохранено' : 'Сохранить'}
+            </button>
+          </div>
+          <div style={apiStyles.hint}>
+            Получить ключ можно на{' '}
+            <span style={apiStyles.link}>platform.openai.com/api-keys</span>
           </div>
         </div>
       </div>
@@ -355,5 +401,50 @@ const styles = {
 
   hotkeyAction: {
     color: 'var(--text)',
+  } as const,
+};
+
+const apiStyles = {
+  inputRow: {
+    display: 'flex',
+    gap: '8px',
+  } as const,
+
+  input: {
+    flex: 1,
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+    borderRadius: '7px',
+    padding: '8px 12px',
+    fontSize: '13px',
+    color: 'var(--text)',
+    fontFamily: 'inherit',
+    outline: 'none',
+  } as const,
+
+  saveBtn: {
+    padding: '8px 16px',
+    borderRadius: '7px',
+    fontSize: '13px',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    border: 'none',
+    background: 'var(--accent)',
+    color: 'white',
+    transition: 'all 0.15s',
+    flexShrink: 0,
+  } as const,
+
+  saveBtnSaved: {
+    background: '#22c55e',
+  } as const,
+
+  hint: {
+    fontSize: '11px',
+    color: 'var(--muted)',
+  } as const,
+
+  link: {
+    color: 'var(--accent)',
   } as const,
 };
