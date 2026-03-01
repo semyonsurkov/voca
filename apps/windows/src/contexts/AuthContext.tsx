@@ -6,10 +6,12 @@ import {
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { getAuthRedirectUrl, getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
+import { getCurrent, onOpenUrl, register } from '@tauri-apps/plugin-deep-link';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { getAuthRedirectUrl, getSupabaseClient, isSupabaseConfigured, isTauriApp } from '../lib/supabase';
 import { syncLocalHistoryToCloud } from '../lib/transcriptHistory';
 
-type OAuthProvider = 'google' | 'apple';
+type OAuthProvider = 'google' | 'github';
 type AuthMode = 'account' | 'local';
 
 const AUTH_MODE_STORAGE_KEY = 'voca_auth_mode';
@@ -112,6 +114,95 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isTauriApp()) {
+      return;
+    }
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    const consumeAuthCallbackUrl = async (url: string) => {
+      if (!url.startsWith('voca://auth-callback')) {
+        return;
+      }
+
+      try {
+        const parsed = new URL(url);
+        const callbackError =
+          parsed.searchParams.get('error_description') ??
+          parsed.searchParams.get('error');
+
+        if (callbackError) {
+          setError(callbackError);
+          return;
+        }
+
+        const code = parsed.searchParams.get('code');
+
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) {
+            setError(error.message);
+          }
+          return;
+        }
+
+        const hashParams = new URLSearchParams(parsed.hash.startsWith('#') ? parsed.hash.slice(1) : parsed.hash);
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
+
+        if (accessToken && refreshToken) {
+          const { error } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+
+          if (error) {
+            setError(error.message);
+          }
+        }
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
+      }
+    };
+
+    register('voca').catch((error) => {
+      console.error('Failed to register deep link handler:', error);
+      setError(error instanceof Error ? error.message : String(error));
+    });
+
+    getCurrent()
+      .then((urls) => Promise.all((urls ?? []).map(consumeAuthCallbackUrl)))
+      .catch(() => {
+        // Ignore if the app was not opened by a deep link.
+      });
+
+    onOpenUrl((urls) => {
+      if (disposed) {
+        return;
+      }
+
+      void Promise.all(urls.map(consumeAuthCallbackUrl));
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // On some runtimes this needs single-instance support; ignore if unavailable.
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   const signInWithProvider = async (provider: OAuthProvider) => {
     const supabase = getSupabaseClient();
     if (!supabase) {
@@ -122,17 +213,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     persistAuthMode('account');
     setError(null);
 
-    const { error: authError } = await supabase.auth.signInWithOAuth({
+    const signInPayload = {
       provider,
       options: {
         redirectTo: getAuthRedirectUrl(),
         queryParams: provider === 'google' ? { prompt: 'select_account' } : undefined,
+        skipBrowserRedirect: isTauriApp(),
       },
-    });
+    } as any;
+
+    const { data, error: authError } = await supabase.auth.signInWithOAuth(signInPayload);
 
     if (authError) {
       setError(authError.message);
       return false;
+    }
+
+    if (isTauriApp() && data?.url) {
+      try {
+        await openUrl(data.url);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
+        return false;
+      }
     }
 
     return true;

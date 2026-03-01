@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { HardDrive, KeyRound, Mail } from 'lucide-react';
+import { FaGithub, FaGoogle } from 'react-icons/fa';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 
 type AuthView = 'sign-in' | 'sign-up';
+type AuthMethod = 'provider' | 'email';
 
 export function AuthScreen() {
   const { t, language, setLanguage } = useLanguage();
@@ -11,11 +14,11 @@ export function AuthScreen() {
     clearError,
     continueLocally,
     signInWithProvider,
-    signInWithEmail,
     signInWithPassword,
     signUpWithPassword,
   } = useAuth();
   const [view, setView] = useState<AuthView>('sign-in');
+  const [method, setMethod] = useState<AuthMethod>('provider');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -34,7 +37,14 @@ export function AuthScreen() {
     clearError();
   };
 
-  const handleProviderSignIn = async (provider: 'google' | 'apple') => {
+  const openEmailForm = () => {
+    setMethod('email');
+    setMessage(null);
+    clearError();
+  };
+
+  const handleProviderSignIn = async (provider: 'google' | 'github') => {
+    setMethod('provider');
     setMessage(null);
     clearError();
     setIsSubmitting(true);
@@ -66,23 +76,6 @@ export function AuthScreen() {
     }
 
     setIsSubmitting(false);
-  };
-
-  const handleMagicLink = async () => {
-    const normalizedEmail = email.trim();
-    if (!normalizedEmail) {
-      return;
-    }
-
-    setMessage(null);
-    clearError();
-    setIsSubmitting(true);
-    const success = await signInWithEmail(normalizedEmail);
-    setIsSubmitting(false);
-
-    if (success) {
-      setMessage(t.auth.magicLinkSent);
-    }
   };
 
   return (
@@ -126,10 +119,6 @@ export function AuthScreen() {
           <div style={styles.brand}>Voca</div>
           <div style={styles.heroTitle}>{t.auth.authRequiredTitle}</div>
           <div style={styles.heroText}>{t.auth.authRequiredDesc}</div>
-          <div style={styles.heroMeta}>
-            <span style={styles.heroMetaLabel}>{t.auth.continueWith}</span>
-            <span style={styles.heroMetaValue}>{t.auth.google}</span>
-          </div>
         </div>
 
         <div style={styles.card}>
@@ -170,6 +159,7 @@ export function AuthScreen() {
               onClick={() => handleProviderSignIn('google')}
               disabled={isSubmitting}
             >
+              <FaGoogle size={16} style={styles.googleBrandIcon} />
               {t.auth.google}
             </button>
           </div>
@@ -179,70 +169,61 @@ export function AuthScreen() {
             <button
               type="button"
               style={styles.secondaryButton}
-              onClick={() => handleProviderSignIn('apple')}
+              onClick={() => handleProviderSignIn('github')}
               disabled={isSubmitting}
             >
-              {t.auth.apple}
+              <FaGithub size={16} style={styles.brandIcon} />
+              {t.auth.github}
             </button>
-            {language === 'ru' && (
-              <button
-                type="button"
-                style={styles.secondaryButton}
-                onClick={() => {
-                  setMessage(t.auth.yandexNotice);
-                  clearError();
-                }}
-              >
-                {t.auth.yandex}
-              </button>
-            )}
-          </div>
-
-          <form style={styles.form} onSubmit={handlePasswordSubmit}>
-            <label style={styles.field}>
-              <span style={styles.fieldLabel}>{t.auth.email}</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.currentTarget.value)}
-                placeholder={t.auth.emailPlaceholder}
-                style={styles.input}
-                autoComplete="email"
-              />
-            </label>
-
-            <label style={styles.field}>
-              <span style={styles.fieldLabel}>{t.auth.password}</span>
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.currentTarget.value)}
-                placeholder={t.auth.passwordPlaceholder}
-                style={styles.input}
-                autoComplete={view === 'sign-in' ? 'current-password' : 'new-password'}
-              />
-            </label>
-
-            <button type="submit" style={styles.submitButton} disabled={isSubmitting}>
-              {isSubmitting
-                ? '...'
-                : view === 'sign-in'
-                ? t.auth.signInWithPassword
-                : t.auth.signUpWithPassword}
-            </button>
-          </form>
-
-          <div style={styles.magicLinkRow}>
-            <span style={styles.magicLinkHint}>{t.auth.magicLinkHint}</span>
             <button
               type="button"
-              style={styles.linkButton}
-              onClick={handleMagicLink}
-              disabled={isSubmitting}
+              style={{
+                ...styles.secondaryButton,
+                ...(method === 'email' ? styles.secondaryButtonActive : {}),
+              }}
+              onClick={openEmailForm}
             >
-              {t.auth.sendMagicLink}
+              <Mail size={15} style={styles.buttonIcon} />
+              {t.auth.email}
             </button>
           </div>
+
+          {method === 'email' && (
+            <form style={styles.form} onSubmit={handlePasswordSubmit}>
+              <label style={styles.field}>
+                <span style={styles.fieldLabel}>{t.auth.email}</span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.currentTarget.value)}
+                  placeholder={t.auth.emailPlaceholder}
+                  style={styles.input}
+                  autoComplete="email"
+                />
+              </label>
+
+              <label style={styles.field}>
+                <span style={styles.fieldLabel}>{t.auth.password}</span>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.currentTarget.value)}
+                  placeholder={t.auth.passwordPlaceholder}
+                  style={styles.input}
+                  autoComplete={view === 'sign-in' ? 'current-password' : 'new-password'}
+                />
+              </label>
+
+              <button type="submit" style={styles.submitButton} disabled={isSubmitting}>
+                <KeyRound size={16} style={styles.buttonIcon} />
+                {isSubmitting
+                  ? '...'
+                  : view === 'sign-in'
+                  ? t.auth.signInWithPassword
+                  : t.auth.signUpWithPassword}
+              </button>
+            </form>
+          )}
 
           <button
             type="button"
@@ -253,6 +234,7 @@ export function AuthScreen() {
               continueLocally();
             }}
           >
+            <HardDrive size={16} style={styles.buttonIcon} />
             {t.auth.continueLocal}
           </button>
           <div style={styles.localHint}>{t.auth.continueLocalDesc}</div>
@@ -376,31 +358,6 @@ const styles = {
     maxWidth: '460px',
   } as const,
 
-  heroMeta: {
-    marginTop: 'auto',
-    display: 'inline-flex',
-    alignItems: 'center' as const,
-    gap: '10px',
-    padding: '10px 12px',
-    borderRadius: '12px',
-    background: 'rgba(30,41,59,0.72)',
-    border: '1px solid rgba(148,163,184,0.16)',
-    width: 'fit-content',
-  } as const,
-
-  heroMetaLabel: {
-    fontSize: '11px',
-    textTransform: 'uppercase' as const,
-    letterSpacing: '0.08em',
-    color: '#94a3b8',
-  } as const,
-
-  heroMetaValue: {
-    fontSize: '13px',
-    fontWeight: 600,
-    color: '#f8fafc',
-  } as const,
-
   card: {
     padding: '24px',
     borderRadius: '24px',
@@ -467,6 +424,10 @@ const styles = {
     fontWeight: 700,
     cursor: 'pointer',
     fontFamily: 'inherit',
+    display: 'inline-flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: '8px',
   } as const,
 
   secondaryLabel: {
@@ -484,7 +445,7 @@ const styles = {
 
   secondaryButton: {
     flex: 1,
-    minWidth: '120px',
+    minWidth: '100px',
     padding: '11px 12px',
     borderRadius: '12px',
     border: '1px solid #cbd5e1',
@@ -494,6 +455,16 @@ const styles = {
     fontWeight: 600,
     cursor: 'pointer',
     fontFamily: 'inherit',
+    display: 'inline-flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: '8px',
+  } as const,
+
+  secondaryButtonActive: {
+    borderColor: '#2563eb',
+    background: '#eff6ff',
+    color: '#1d4ed8',
   } as const,
 
   form: {
@@ -539,32 +510,10 @@ const styles = {
     fontWeight: 700,
     cursor: 'pointer',
     fontFamily: 'inherit',
-  } as const,
-
-  magicLinkRow: {
-    display: 'flex',
+    display: 'inline-flex',
     alignItems: 'center' as const,
-    justifyContent: 'space-between' as const,
-    gap: '12px',
-    flexWrap: 'wrap' as const,
-    paddingTop: '4px',
-  } as const,
-
-  magicLinkHint: {
-    fontSize: '12px',
-    color: '#64748b',
-    lineHeight: 1.5,
-  } as const,
-
-  linkButton: {
-    border: 'none',
-    background: 'transparent',
-    color: '#2563eb',
-    fontSize: '12px',
-    fontWeight: 700,
-    cursor: 'pointer',
-    fontFamily: 'inherit',
-    padding: 0,
+    justifyContent: 'center' as const,
+    gap: '8px',
   } as const,
 
   localButton: {
@@ -578,6 +527,10 @@ const styles = {
     fontWeight: 700,
     cursor: 'pointer',
     fontFamily: 'inherit',
+    display: 'inline-flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: '8px',
   } as const,
 
   localHint: {
@@ -603,5 +556,18 @@ const styles = {
     color: '#b91c1c',
     fontSize: '12px',
     lineHeight: 1.6,
+  } as const,
+
+  buttonIcon: {
+    flexShrink: 0,
+  } as const,
+
+  brandIcon: {
+    flexShrink: 0,
+  } as const,
+
+  googleBrandIcon: {
+    flexShrink: 0,
+    color: 'white',
   } as const,
 };

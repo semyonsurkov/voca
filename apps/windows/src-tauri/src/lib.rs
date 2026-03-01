@@ -1,3 +1,5 @@
+mod database;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -184,29 +186,38 @@ async fn toggle_recording_window(app: AppHandle) -> Result<bool, String> {
     }
 }
 
-/// Получить путь к директории с моделями
-fn get_models_dir() -> Result<PathBuf, String> {
+/// Получить путь к директории данных приложения
+pub fn get_data_dir() -> Result<PathBuf, String> {
     let data_dir = dirs::data_local_dir()
         .ok_or("Failed to get data directory")?;
     let voca_dir = data_dir.join("voca");
+
+    // Создаем директорию если её нет
+    std::fs::create_dir_all(&voca_dir)
+        .map_err(|e| format!("Failed to create voca directory: {}", e))?;
+
+    Ok(voca_dir)
+}
+
+/// Получить путь к директории с моделями
+fn get_models_dir() -> Result<PathBuf, String> {
+    let voca_dir = get_data_dir()?;
     let models_dir = voca_dir.join("models");
 
     // Создаем директорию если её нет
-    std::fs::create_dir_all(&voca_dir).map_err(|e| format!("Failed to create voca directory: {}", e))?;
-    std::fs::create_dir_all(&models_dir).map_err(|e| format!("Failed to create models directory: {}", e))?;
+    std::fs::create_dir_all(&models_dir)
+        .map_err(|e| format!("Failed to create models directory: {}", e))?;
 
     Ok(models_dir)
 }
 
 /// Получить путь к директории с транскрипциями
 fn get_transcripts_dir() -> Result<PathBuf, String> {
-    let data_dir = dirs::data_local_dir()
-        .ok_or("Failed to get data directory")?;
-    let voca_dir = data_dir.join("voca");
+    let voca_dir = get_data_dir()?;
     let transcripts_dir = voca_dir.join("transcripts");
 
-    std::fs::create_dir_all(&voca_dir).map_err(|e| format!("Failed to create voca directory: {}", e))?;
-    std::fs::create_dir_all(&transcripts_dir).map_err(|e| format!("Failed to create transcripts directory: {}", e))?;
+    std::fs::create_dir_all(&transcripts_dir)
+        .map_err(|e| format!("Failed to create transcripts directory: {}", e))?;
 
     Ok(transcripts_dir)
 }
@@ -1073,11 +1084,96 @@ async fn download_whisper() -> Result<String, String> {
     Ok(format!("whisper runtime installed at: {:?}", installed_path))
 }
 
+// ---------------------------------------------------------------------------
+// SQLite Database Commands
+// ---------------------------------------------------------------------------
+
+/// Инициализировать базу данных
+#[tauri::command]
+fn db_init() -> Result<(), String> {
+    database::init_database()
+}
+
+/// Сохранить транскрипцию в базу данных
+#[tauri::command]
+fn db_save_transcript(
+    id: String,
+    transcript: String,
+    word_count: u32,
+    character_count: u32,
+    duration_seconds: f64,
+    transcription_mode: String,
+    recognition_language: Option<String>,
+    target_app: Option<String>,
+    created_at: String,
+) -> Result<(), String> {
+    database::save_transcript(
+        id,
+        transcript,
+        word_count,
+        character_count,
+        duration_seconds,
+        transcription_mode,
+        recognition_language,
+        target_app,
+        created_at,
+    )
+}
+
+/// Получить все транскрипции из локальной базы
+#[tauri::command]
+fn db_get_transcripts(limit: Option<usize>, offset: Option<usize>) -> Result<Vec<database::TranscriptRecord>, String> {
+    database::get_transcripts(limit, offset)
+}
+
+/// Получить транскрипцию по ID
+#[tauri::command]
+fn db_get_transcript(id: String) -> Result<Option<database::TranscriptRecord>, String> {
+    database::get_transcript(&id)
+}
+
+/// Удалить транскрипцию из локальной базы
+#[tauri::command]
+fn db_delete_transcript(id: String) -> Result<bool, String> {
+    database::delete_transcript(&id)
+}
+
+/// Получить несинхронизированные транскрипции
+#[tauri::command]
+fn db_get_pending_sync() -> Result<Vec<database::TranscriptRecord>, String> {
+    database::get_pending_sync()
+}
+
+/// Отметить транскрипцию как синхронизированную
+#[tauri::command]
+fn db_mark_as_synced(id: String) -> Result<(), String> {
+    database::mark_as_synced(&id)
+}
+
+/// Получить статистику из локальной базы
+#[tauri::command]
+fn db_get_stats() -> Result<database::StatsRecord, String> {
+    database::get_stats()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .setup(move |app| {
+            // Инициализируем локальную базу данных
+            if let Err(e) = database::init_database() {
+                eprintln!("Failed to initialize database: {}", e);
+            }
+
             // Инициализация глобального хука на Ctrl+Win
             let app_handle = app.handle().clone();
             let ctrl_pressed = Arc::new(AtomicBool::new(false));
@@ -1174,7 +1270,16 @@ pub fn run() {
             open_transcripts_folder,
             open_transcript_folder,
             check_transcript_folder_exists,
-            get_existing_transcript_ids
+            get_existing_transcript_ids,
+            // Database commands
+            db_init,
+            db_save_transcript,
+            db_get_transcripts,
+            db_get_transcript,
+            db_delete_transcript,
+            db_get_pending_sync,
+            db_mark_as_synced,
+            db_get_stats
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

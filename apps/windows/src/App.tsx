@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { LogOut, SlidersHorizontal } from 'lucide-react';
 import { MainLayout } from './components/layout/MainLayout';
 import { DictationArea } from './components/dictation/DictationArea';
 import { TranscriptBox } from './components/dictation/TranscriptBox';
@@ -18,11 +19,29 @@ import { useRecordingIndicator } from './hooks/useRecordingIndicator';
 import { type TabId } from '@voca/shared';
 import './styles/global.css';
 
+function readIdentityAvatar(user: NonNullable<ReturnType<typeof useAuth>['user']>) {
+  for (const identity of user.identities ?? []) {
+    const identityData = identity.identity_data as Record<string, unknown> | null;
+    const avatarUrl =
+      (typeof identityData?.avatar_url === 'string' && identityData.avatar_url) ||
+      (typeof identityData?.picture === 'string' && identityData.picture);
+
+    if (avatarUrl) {
+      return avatarUrl;
+    }
+  }
+
+  return null;
+}
+
 function AppContent() {
   const { t } = useLanguage();
-  const { isConfigured, isReady, mode, user } = useAuth();
+  const { isConfigured, isReady, mode, user, signOut } = useAuth();
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [hasAvatarLoadError, setHasAvatarLoadError] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const uiText = t.sidebar.dictation === 'Dictation'
     ? {
         transcribing: 'Recognizing...',
@@ -39,6 +58,21 @@ function AppContent() {
 
   // Показываем индикатор записи при старте
   useRecordingIndicator(isRecording);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (!accountMenuRef.current) {
+        return;
+      }
+
+      if (!accountMenuRef.current.contains(event.target as Node)) {
+        setIsAccountMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('mousedown', handleClickOutside);
+    return () => window.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Рефы на актуальные функции — без перерегистрации слушателей при каждом рендере
   const startRef = useRef(startRecording);
@@ -176,11 +210,170 @@ function AppContent() {
 
   const placeholderText = uiText.transcriptPlaceholder;
 
+  const userName =
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    user?.email ||
+    'User';
+  const userMetadataAvatarUrl =
+    typeof user?.user_metadata?.avatar_url === 'string'
+      ? user.user_metadata.avatar_url
+      : null;
+  const userMetadataPicture =
+    typeof user?.user_metadata?.picture === 'string'
+      ? user.user_metadata.picture
+      : null;
+  const identityAvatarUrl = user ? readIdentityAvatar(user) : null;
+  const userAvatarUrl =
+    userMetadataAvatarUrl ||
+    userMetadataPicture ||
+    identityAvatarUrl ||
+    null;
+  const userInitials = userName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part: string) => part[0]?.toUpperCase() ?? '')
+    .join('') || 'U';
+
+  useEffect(() => {
+    setHasAvatarLoadError(false);
+  }, [userAvatarUrl]);
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    console.log('Supabase auth user payload:', user);
+    console.log('Avatar candidates:', {
+      userMetadataAvatarUrl,
+      userMetadataPicture,
+      identityAvatarUrl,
+      selectedAvatarUrl: userAvatarUrl,
+      identities: user.identities?.map((identity) => ({
+        provider: identity.provider,
+        identityData: identity.identity_data,
+      })),
+    });
+  }, [identityAvatarUrl, user, userAvatarUrl, userMetadataAvatarUrl, userMetadataPicture]);
+
+  const renderAvatar = (
+    size: { width: string; height: string },
+    fallbackStyle: Record<string, unknown>,
+  ) => {
+    if (userAvatarUrl && !hasAvatarLoadError) {
+      return (
+        <img
+          src={userAvatarUrl}
+          alt={userName}
+          style={{ ...accountStyles.avatarImageBase, ...size }}
+          referrerPolicy="no-referrer"
+          onLoad={() => {
+            console.log('Avatar loaded successfully:', userAvatarUrl);
+          }}
+          onError={() => {
+            console.error('Failed to load avatar image:', userAvatarUrl);
+            setHasAvatarLoadError(true);
+          }}
+        />
+      );
+    }
+
+    return <div style={fallbackStyle}>{userInitials}</div>;
+  };
+
+  const renderAccountPanel = () => {
+    if (!user || mode !== 'account') {
+      return null;
+    }
+
+    return (
+      <div ref={accountMenuRef} style={accountStyles.wrapper}>
+        <button
+          type="button"
+          style={accountStyles.trigger}
+          onClick={() => setIsAccountMenuOpen((value) => !value)}
+          aria-label={t.auth.accountMenuLabel}
+        >
+          {renderAvatar(
+            { width: '36px', height: '36px' },
+            accountStyles.avatarFallback,
+          )}
+        </button>
+
+        {isAccountMenuOpen && (
+          <div style={accountStyles.menu}>
+            <div style={accountStyles.menuProfile}>
+              {renderAvatar(
+                { width: '40px', height: '40px' },
+                accountStyles.menuAvatarFallback,
+              )}
+              <div style={accountStyles.meta}>
+                <div style={accountStyles.name}>{userName}</div>
+                <div style={accountStyles.email}>{user.email}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              style={accountStyles.menuButton}
+              onMouseEnter={(event) => {
+                event.currentTarget.style.background = 'var(--surface2)';
+              }}
+              onMouseLeave={(event) => {
+                event.currentTarget.style.background = 'transparent';
+              }}
+              onClick={() => {
+                setActiveTab('settings');
+                setIsAccountMenuOpen(false);
+              }}
+            >
+              <SlidersHorizontal size={15} style={accountStyles.menuIcon} />
+              {t.auth.accountSettings}
+            </button>
+            <button
+              type="button"
+              style={accountStyles.menuButton}
+              onMouseEnter={(event) => {
+                event.currentTarget.style.background = 'var(--surface2)';
+              }}
+              onMouseLeave={(event) => {
+                event.currentTarget.style.background = 'transparent';
+              }}
+              onClick={() => {
+                setIsAccountMenuOpen(false);
+                void signOut();
+              }}
+            >
+              <LogOut size={15} style={accountStyles.menuIcon} />
+              {t.auth.signOut}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderPageHeader = (title?: string, subtitle?: string) => (
+    <div style={headerStyles.container}>
+      {title ? (
+        <div>
+          <div style={headerStyles.title}>{title}</div>
+          {subtitle ? <div style={headerStyles.subtitle}>{subtitle}</div> : null}
+        </div>
+      ) : (
+        <div />
+      )}
+      {renderAccountPanel()}
+    </div>
+  );
+
   const renderContent = () => {
     switch (activeTab) {
       case 'dictation':
         return (
           <div style={pageStyles.container}>
+            {renderPageHeader()}
             <DictationArea />
 
             <TranscriptBox
@@ -200,12 +393,7 @@ function AppContent() {
       case 'history':
         return (
           <div style={pageStyles.container}>
-            <div style={headerStyles.container}>
-              <div>
-                <div style={headerStyles.title}>{t.history.title}</div>
-                <div style={headerStyles.subtitle}>{t.history.subtitle}</div>
-              </div>
-            </div>
+            {renderPageHeader(t.history.title, t.history.subtitle)}
             <History />
           </div>
         );
@@ -213,28 +401,23 @@ function AppContent() {
       case 'stats':
         return (
           <div style={pageStyles.container}>
-            <div style={headerStyles.container}>
-              <div>
-                <div style={headerStyles.title}>{t.stats.title}</div>
-                <div style={headerStyles.subtitle}>{t.stats.subtitle ?? uiText.statsSubtitle}</div>
-              </div>
-            </div>
+            {renderPageHeader(t.stats.title, t.stats.subtitle ?? uiText.statsSubtitle)}
             <Stats />
           </div>
         );
 
       case 'settings':
-        return <Settings />;
+        return (
+          <div style={pageStyles.container}>
+            {renderPageHeader()}
+            <Settings />
+          </div>
+        );
 
       case 'integrations':
         return (
           <div style={pageStyles.container}>
-            <div style={headerStyles.container}>
-              <div>
-                <div style={headerStyles.title}>{t.integrations.title}</div>
-                <div style={headerStyles.subtitle}>{t.integrations.subtitle}</div>
-              </div>
-            </div>
+            {renderPageHeader(t.integrations.title, t.integrations.subtitle)}
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>🔌</div>
               <div style={styles.placeholderTitle}>{t.integrations.comingSoon}</div>
@@ -246,12 +429,7 @@ function AppContent() {
       case 'ai-commands':
         return (
           <div style={pageStyles.container}>
-            <div style={headerStyles.container}>
-              <div>
-                <div style={headerStyles.title}>{t.aiCommands.title}</div>
-                <div style={headerStyles.subtitle}>{t.aiCommands.subtitle}</div>
-              </div>
-            </div>
+            {renderPageHeader(t.aiCommands.title, t.aiCommands.subtitle)}
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>✨</div>
               <div style={styles.placeholderTitle}>{t.aiCommands.comingSoon}</div>
@@ -263,6 +441,7 @@ function AppContent() {
       default:
         return (
           <div style={pageStyles.container}>
+            {renderPageHeader()}
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>🚧</div>
               <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
@@ -315,6 +494,8 @@ const headerStyles = {
     padding: '16px 20px 12px',
     display: 'flex',
     alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: '16px',
   } as const,
 
   logo: {
@@ -334,6 +515,140 @@ const headerStyles = {
     fontSize: '11px',
     color: 'var(--muted)',
     marginTop: '2px',
+  } as const,
+};
+
+const accountStyles = {
+  wrapper: {
+    position: 'relative' as const,
+    display: 'flex',
+    justifyContent: 'flex-end' as const,
+  } as const,
+
+  trigger: {
+    width: '38px',
+    height: '38px',
+    padding: 0,
+    borderRadius: '999px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.22)',
+  } as const,
+
+  avatarImageBase: {
+    borderRadius: '50%',
+    objectFit: 'cover' as const,
+    flexShrink: 0,
+  } as const,
+
+  avatarFallback: {
+    width: '100%',
+    height: '100%',
+    borderRadius: '50%',
+    background: 'linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%)',
+    color: 'white',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    fontSize: '11px',
+    fontWeight: 700,
+    flexShrink: 0,
+  } as const,
+
+  menuAvatarImage: {
+    width: '40px',
+    height: '40px',
+    borderRadius: '50%',
+    objectFit: 'cover' as const,
+    flexShrink: 0,
+  } as const,
+
+  menuAvatarFallback: {
+    width: '40px',
+    height: '40px',
+    borderRadius: '50%',
+    background: 'linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%)',
+    color: 'white',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    fontSize: '13px',
+    fontWeight: 700,
+    flexShrink: 0,
+  } as const,
+
+  meta: {
+    minWidth: 0,
+    flex: 1,
+    textAlign: 'left' as const,
+  } as const,
+
+  name: {
+    fontSize: '13px',
+    fontWeight: 700,
+    color: 'var(--text)',
+    overflow: 'hidden' as const,
+    textOverflow: 'ellipsis' as const,
+    whiteSpace: 'nowrap' as const,
+  } as const,
+
+  email: {
+    marginTop: '2px',
+    fontSize: '11px',
+    color: 'var(--muted)',
+    overflow: 'hidden' as const,
+    textOverflow: 'ellipsis' as const,
+    whiteSpace: 'nowrap' as const,
+  } as const,
+
+  menu: {
+    position: 'absolute' as const,
+    top: 'calc(100% + 10px)',
+    right: 0,
+    width: '280px',
+    padding: '10px',
+    borderRadius: '16px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    boxShadow: '0 16px 40px rgba(0, 0, 0, 0.14)',
+    zIndex: 20,
+  } as const,
+
+  menuProfile: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '10px',
+    padding: '8px 10px 12px',
+    marginBottom: '6px',
+    borderBottom: '1px solid var(--border)',
+  } as const,
+
+  menuButton: {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: '10px',
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--text)',
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    fontSize: '13px',
+    fontWeight: 600,
+    textAlign: 'left' as const,
+    transition: 'background 0.15s ease',
+  } as const,
+
+  menuIcon: {
+    flexShrink: 0,
+    color: 'var(--muted)',
   } as const,
 };
 

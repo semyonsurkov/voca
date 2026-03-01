@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { Mic, History, Sparkles, BarChart3, Plug, Settings, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { TabId } from '@voca/shared';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { AuthButton } from '../auth/AuthButton';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -120,6 +121,8 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
             )}
           </button>
         )}
+        {/* Auth button */}
+        <AuthButton />
       </aside>
 
       <main style={styles.content}>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voca Sign-In</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background:
+          radial-gradient(circle at top left, rgba(59, 130, 246, 0.22), transparent 36%),
+          radial-gradient(circle at bottom right, rgba(16, 185, 129, 0.18), transparent 30%),
+          linear-gradient(135deg, #0f172a 0%, #111827 100%);
+        color: #f8fafc;
+      }
+      .card {
+        width: min(100%, 460px);
+        padding: 28px;
+        border-radius: 24px;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        background: rgba(15, 23, 42, 0.82);
+        backdrop-filter: blur(18px);
+        box-shadow: 0 24px 80px rgba(2, 8, 23, 0.32);
+      }
+      .brand {
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #93c5fd;
+      }
+      h1 {
+        margin: 16px 0 8px;
+        font-size: 28px;
+        line-height: 1.1;
+      }
+      p {
+        margin: 0;
+        color: #cbd5e1;
+        line-height: 1.6;
+        font-size: 14px;
+      }
+      .actions {
+        margin-top: 18px;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 160px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        border: none;
+        background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+        color: white;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .button.secondary {
+        background: rgba(248, 250, 252, 0.08);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+      }
+      .hint {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">Voca</div>
+      <h1 id="title">Возвращаем вас в приложение...</h1>
+      <p id="description">Вход завершён. Если Voca не открылась автоматически, нажмите кнопку ниже.</p>
+      <div class="actions">
+        <a id="open-app" class="button" href="#">Открыть Voca</a>
+        <button id="close-tab" class="button secondary" type="button">Закрыть вкладку</button>
+      </div>
+      <div class="hint">После открытия Voca эту вкладку можно спокойно закрыть.</div>
+    </main>
+    <script>
+      (function () {
+        var title = document.getElementById('title');
+        var description = document.getElementById('description');
+        var openAppLink = document.getElementById('open-app');
+        var closeTabButton = document.getElementById('close-tab');
+        var target = 'voca://auth-callback' + window.location.search + window.location.hash;
+        if (openAppLink) {
+          openAppLink.setAttribute('href', target);
+        }
+        if (closeTabButton) {
+          closeTabButton.addEventListener('click', function () {
+            window.close();
+          });
+        }
+        if (window.location.search.indexOf('error=') !== -1) {
+          title.textContent = 'Не удалось завершить вход';
+          description.textContent = 'Voca получила ошибку авторизации. Вернитесь в приложение и повторите попытку.';
+          return;
+        }
+        setTimeout(function () {
+          window.location.replace(target);
+        }, 120);
+        setTimeout(function () {
+          title.textContent = 'Вход выполнен';
+          description.textContent = 'Voca уже должна открываться. Если ничего не произошло, нажмите "Открыть Voca".';
+        }, 1200);
+      })();
+    </script>
+  </body>
+</html>
