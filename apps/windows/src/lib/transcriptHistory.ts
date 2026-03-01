@@ -456,3 +456,73 @@ export async function deleteTranscriptEntry(id: string): Promise<boolean> {
   emitHistoryUpdated();
   return true;
 }
+
+// Синхронизировать историю с файловой системой - удалить записи, папки которых не существуют
+export async function syncHistoryWithFileSystem(): Promise<number> {
+  const auth = await getAuthenticatedClient();
+
+  // Получаем список реально существующих папок
+  let existingIds: string[] = [];
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    existingIds = await invoke<string[]>('get_existing_transcript_ids');
+  } catch (error) {
+    console.error('Failed to get existing transcript IDs:', error);
+    return 0;
+  }
+
+  if (!auth) {
+    // Локальная синхронизация
+    const entries = readLocalHistory();
+    const entriesToDelete = entries.filter((entry) => !existingIds.includes(entry.id));
+
+    if (entriesToDelete.length === 0) {
+      return 0;
+    }
+
+    const idsToDelete = new Set(entriesToDelete.map((e) => e.id));
+    const filteredEntries = entries.filter((entry) => !idsToDelete.has(entry.id));
+
+    writeLocalHistory(filteredEntries);
+
+    if (entriesToDelete.length > 0) {
+      console.log(`🗑️ Removed ${entriesToDelete.length} deleted transcripts from history`);
+      emitHistoryUpdated();
+    }
+
+    return entriesToDelete.length;
+  }
+
+  // Для Supabase - получаем все записи и удаляем те, папок которых нет
+  const { data: allEntries, error } = await auth.supabase
+    .from('transcript_requests')
+    .select('id')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Failed to fetch entries for sync:', error);
+    return 0;
+  }
+
+  const entriesToDelete = (allEntries ?? []).filter((entry) => !existingIds.includes(entry.id));
+
+  if (entriesToDelete.length === 0) {
+    return 0;
+  }
+
+  // Удаляем из Supabase
+  const idsToDelete = entriesToDelete.map((e) => e.id);
+  const { error: deleteError } = await auth.supabase
+    .from('transcript_requests')
+    .delete()
+    .in('id', idsToDelete);
+
+  if (deleteError) {
+    console.error('Failed to delete orphaned entries:', deleteError);
+    return 0;
+  }
+
+  console.log(`🗑️ Removed ${entriesToDelete.length} deleted transcripts from cloud`);
+  emitHistoryUpdated();
+  return entriesToDelete.length;
+}

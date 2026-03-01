@@ -1,16 +1,21 @@
-import { Mic } from 'lucide-react';
+import { Mic, Loader2 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useRecordingContext } from '../../contexts/RecordingContext';
+import { useQueue } from '../../contexts/QueueContext';
 import { HOTKEYS } from '../../constants/hotkeys';
 import { useState, useEffect } from 'react';
 
 export function DictationArea() {
   const { t } = useLanguage();
-  const { isRecording, isLoading, duration, toggle } = useRecordingContext();
+  const { isRecording, isLoading, duration, toggle, queueLength } = useRecordingContext();
+  const { queue } = useQueue();
   const [isCompact, setIsCompact] = useState(false);
   const transcribingText = t.dictation.startRecording === 'Start recording'
     ? 'Recognizing...'
     : 'Распознаю...';
+  const processingText = t.dictation.startRecording === 'Start recording'
+    ? 'Processing...'
+    : 'Обработка...';
 
   useEffect(() => {
     const checkSize = () => {
@@ -56,6 +61,22 @@ export function DictationArea() {
             {Math.floor(duration / 60)}:{(duration % 60).toString().padStart(2, '0')}
           </div>
         </div>
+
+        {/* Queue status indicator */}
+        {queueLength > 0 && (
+          <div style={styles.queueStatus}>
+            {queue.isProcessing ? (
+              <Loader2 size={12} style={styles.queueSpinner} />
+            ) : (
+              <div style={styles.queueDot} />
+            )}
+            <span style={styles.queueText}>
+              {queueLength === 1
+                ? (queue.isProcessing ? processingText : '1 в очереди')
+                : `${queueLength} в очереди`}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Waveform visualization — shown during recording */}
@@ -184,6 +205,7 @@ const styles = {
   waveform: {
     width: '100%',
     height: '60px',
+    minHeight: '60px',
     display: 'flex',
     alignItems: 'center' as const,
     justifyContent: 'center',
@@ -220,6 +242,40 @@ const styles = {
     color: 'var(--muted)',
     fontFamily: 'inherit',
   } as const,
+
+  queueStatus: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '6px',
+    padding: '4px 10px',
+    borderRadius: '12px',
+    background: 'var(--surface2)',
+    border: '1px solid var(--border2)',
+    fontSize: '12px',
+    color: 'var(--muted)',
+  } as const,
+
+  queueDot: {
+    width: '6px',
+    height: '6px',
+    borderRadius: '50%',
+    background: 'var(--muted)',
+  } as const,
+
+  queueDotProcessing: {
+    background: 'var(--blue)',
+    animation: 'blink 1s ease-in-out infinite',
+  } as const,
+
+  queueText: {
+    fontSize: '11px',
+    color: 'var(--muted)',
+  } as const,
+
+  queueSpinner: {
+    color: 'var(--blue)',
+    animation: 'spin 1s linear infinite',
+  } as const,
 };
 
 // Add animations to global CSS
@@ -238,6 +294,10 @@ style.textContent = `
   @keyframes blink {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.3; }
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
   }
 `;
 if (!document.head.querySelector('style[data-animations]')) {

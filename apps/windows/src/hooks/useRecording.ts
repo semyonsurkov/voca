@@ -1,8 +1,9 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, emitTo } from '@tauri-apps/api/event';
 import { playStartSound, playStopSound } from '../utils/soundEffects';
 import { saveTranscriptRequest } from '../lib/transcriptHistory';
+import { getQueueManager } from '../lib/queueManager';
 
 // ---------------------------------------------------------------------------
 // WAV encoder — записываем PCM напрямую, без зависимости от MediaRecorder
@@ -331,7 +332,66 @@ export function useRecording() {
   const isLoadingRef = useRef(false);
   const lifecycleTokenRef = useRef(0);
 
+  const queueManager = getQueueManager();
+  const [queueLength, setQueueLength] = useState(0);
+
   isLoadingRef.current = isLoading;
+
+  // Подписываемся на изменения очереди
+  useEffect(() => {
+    const unsubscribe = queueManager.onChange((queue) => {
+      setQueueLength(queue.items.filter((i) => i.status !== 'completed').length);
+    });
+    return unsubscribe;
+  }, [queueManager]);
+
+  // Обработка событий очереди
+  useEffect(() => {
+    const handleQueueItemCompleted = (e: Event) => {
+      const event = e as CustomEvent<{
+        id: string;
+        transcript: string;
+        resultId: string;
+        durationSeconds: number;
+        transcriptionMode: string;
+        recognitionLanguage: string | null;
+        targetApp: string | null;
+      }>;
+
+      const { transcript, resultId, durationSeconds, transcriptionMode, recognitionLanguage, targetApp } = event.detail;
+
+      // Сохраняем в историю
+      saveTranscriptRequest({
+        transcript,
+        durationSeconds,
+        transcriptionMode: transcriptionMode as 'online' | 'offline',
+        recognitionLanguage,
+        targetApp,
+        id: resultId,
+      });
+
+      // Если это последняя запись — вставляем в активное поле
+      // (только если это последняя добавленная в очередь)
+      const queue = queueManager.getQueue();
+      const allCompleted = queue.items.every((i) => i.status === 'completed');
+      if (allCompleted) {
+        pasteIntoActiveInput(transcript).catch(console.error);
+      }
+    };
+
+    const handleQueueItemFailed = (e: Event) => {
+      const event = e as CustomEvent<{ id: string; error: string }>;
+      console.error('Queue item failed:', event.detail);
+    };
+
+    window.addEventListener('queue-item-completed', handleQueueItemCompleted as EventListener);
+    window.addEventListener('queue-item-failed', handleQueueItemFailed as EventListener);
+
+    return () => {
+      window.removeEventListener('queue-item-completed', handleQueueItemCompleted as EventListener);
+      window.removeEventListener('queue-item-failed', handleQueueItemFailed as EventListener);
+    };
+  }, [queueManager]);
 
   const pasteIntoActiveInput = useCallback(async (text: string) => {
     if (!text.trim() || text === SILENCE_MESSAGE) {
@@ -525,8 +585,8 @@ export function useRecording() {
   const startRecording = useCallback(async () => {
     // Guard: не запускаем повторно если уже идёт запись
     // (OS auto-repeat шлёт много Pressed событий пока клавиша зажата)
-    // Также не даём начинать новую запись, пока предыдущая ещё распознаётся.
-    if (isLoadingRef.current || audioCtxRef.current || isStartingRef.current || isStoppingRef.current) return;
+    // УБРАЛИ isLoadingRef.current - теперь можно начинать новую запись сразу после остановки
+    if (audioCtxRef.current || isStartingRef.current || isStoppingRef.current) return;
 
     isStartingRef.current = true;
     const startToken = ++lifecycleTokenRef.current;
@@ -735,7 +795,20 @@ export function useRecording() {
 
         const wav = encodeWAV(merged, sampleRate);
         if (offlineMode) {
-          await transcribeAudioOfflineBytes(new Uint8Array(wav), durationInSeconds);
+          // Добавляем в очередь вместо прямого вызова транскрипции
+          const audioData = new Uint8Array(wav);
+          const recognitionLanguage = getRecognitionLanguage();
+
+          getQueueManager().add({
+            audioData,
+            durationSeconds: Math.round(durationInSeconds),
+            transcriptionMode: 'offline',
+            recognitionLanguage,
+            targetApp: await invoke<string | null>('get_active_window_info').catch(() => null),
+          });
+
+          // Сразу очищаем transcript чтобы пользователь мог начать новую запись
+          setTranscript('');
           return;
         }
 
@@ -764,5 +837,6 @@ export function useRecording() {
     toggle,
     startRecording,
     stopRecording,
+    queueLength,
   };
 }

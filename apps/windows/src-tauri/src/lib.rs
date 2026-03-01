@@ -5,7 +5,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::io::Write;
-use std::time::UNIX_EPOCH;
 
 use rdev::{EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager};
@@ -195,46 +194,15 @@ fn get_transcripts_dir() -> Result<PathBuf, String> {
 }
 
 /// Форматировать timestamp в читаемую дату для имени папки
+/// Использует московское время (UTC+3)
 fn format_timestamp_for_folder(timestamp_ms: u128) -> String {
-    use std::time::Duration;
+    use chrono::DateTime;
+    use chrono_tz::Europe::Moscow;
 
-    let duration = Duration::from_millis(timestamp_ms as u64);
-    if let Some(datetime) = UNIX_EPOCH.checked_add(duration) {
-        let secs_since_epoch = datetime.duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-
-        // Используем time crate для форматирования, или ручной расчёт
-        // Для простоты используем стандартный формат через chrono-подобный расчёт
-        let total_secs = secs_since_epoch;
-        let days_since_epoch = total_secs / 86400;
-        let seconds_in_day = total_secs % 86400;
-
-        // Расчёт даты (приближённый, но достаточный для имен папок)
-        // Учитываем високосные годы примерно
-        let year = 1970 + (days_since_epoch / 365) as u32;
-        let mut remaining_days = (days_since_epoch % 365) as u32;
-
-        // Корректировка на високосные годы (приближённо)
-        let leap_years = ((year - 1972) / 4).max(0) - ((year - 2000) / 100).max(0) + ((year - 2000) / 400).max(0);
-        remaining_days = remaining_days.saturating_sub(leap_years as u32);
-
-        let month_days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-        let mut month = 1;
-        for (i, &days) in month_days.iter().enumerate() {
-            if remaining_days < days as u32 + 1 {
-                month = (i + 1) as u32;
-                break;
-            }
-            remaining_days -= days as u32 + 1;
-        }
-
-        let day = remaining_days + 1;
-        let hour = (seconds_in_day / 3600) as u32;
-        let minute = ((seconds_in_day % 3600) / 60) as u32;
-        let second = (seconds_in_day % 60) as u32;
-
-        return format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", year, month, day, hour, minute, second);
+    let timestamp_secs = timestamp_ms as i64 / 1000;
+    if let Some(datetime) = DateTime::from_timestamp(timestamp_secs, 0) {
+        let moscow_time: DateTime<chrono_tz::Tz> = datetime.with_timezone(&Moscow);
+        return moscow_time.format("%Y-%m-%d_%H-%M-%S").to_string();
     }
     // Fallback: просто timestamp
     format!("{}", timestamp_ms)
@@ -362,6 +330,25 @@ async fn check_transcript_folder_exists(id: String) -> Result<bool, String> {
     let transcript_dir = transcripts_dir.join(&id);
 
     Ok(transcript_dir.exists())
+}
+
+/// Получить список ID всех существующих папок транскрипций
+#[tauri::command]
+async fn get_existing_transcript_ids() -> Result<Vec<String>, String> {
+    let transcripts_dir = get_transcripts_dir()?;
+    let mut ids = Vec::new();
+
+    if let Ok(entries) = std::fs::read_dir(&transcripts_dir) {
+        for entry in entries.flatten() {
+            if let Ok(name) = entry.file_name().into_string() {
+                if entry.path().is_dir() {
+                    ids.push(name);
+                }
+            }
+        }
+    }
+
+    Ok(ids)
 }
 
 /// Получить путь к файлу модели
@@ -1168,7 +1155,8 @@ pub fn run() {
             delete_transcript,
             open_transcripts_folder,
             open_transcript_folder,
-            check_transcript_folder_exists
+            check_transcript_folder_exists,
+            get_existing_transcript_ids
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

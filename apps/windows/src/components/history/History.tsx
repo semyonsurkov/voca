@@ -7,6 +7,7 @@ import {
   listTranscriptHistory,
   searchTranscriptHistory,
   deleteTranscriptEntry,
+  syncHistoryWithFileSystem,
   TRANSCRIPT_HISTORY_UPDATED_EVENT,
   type TranscriptHistoryEntry,
 } from '../../lib/transcriptHistory';
@@ -326,6 +327,9 @@ export function History() {
 
     const loadHistory = async () => {
       try {
+        // Сначала синхронизируем с файловой системой - удалим записи, папки которых удалены из проводника
+        await syncHistoryWithFileSystem();
+
         let history: TranscriptHistoryEntry[];
         if (search.trim()) {
           history = await searchTranscriptHistory(search);

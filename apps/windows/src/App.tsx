@@ -11,6 +11,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
+import { QueueProvider } from './contexts/QueueContext';
 import { initAudioContext } from './utils/soundEffects';
 import { invoke } from '@tauri-apps/api/core';
 import { useRecordingIndicator } from './hooks/useRecordingIndicator';
@@ -299,7 +300,9 @@ function App() {
       <LanguageProvider>
         <AuthProvider>
           <RecordingProvider>
-            <AppContent />
+            <QueueProvider>
+              <AppContent />
+            </QueueProvider>
           </RecordingProvider>
         </AuthProvider>
       </LanguageProvider>
