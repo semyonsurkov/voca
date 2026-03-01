@@ -1,0 +1,1 @@
+-- Intentionally empty. Keep this file so `supabase db reset` succeeds.

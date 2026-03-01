@@ -5,7 +5,10 @@
   "scripts": {
     "dev": "pnpm --filter @voca/windows dev",
     "build": "pnpm --filter @voca/windows build",
-    "tauri": "pnpm --filter @voca/windows tauri"
+    "tauri": "pnpm --filter @voca/windows tauri",
+    "supabase:start": "npx --yes supabase start",
+    "supabase:stop": "npx --yes supabase stop",
+    "supabase:reset": "npx --yes supabase db reset"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

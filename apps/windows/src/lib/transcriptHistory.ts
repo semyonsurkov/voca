@@ -1,0 +1,264 @@
+import { getSupabaseClient } from './supabase';
+import { getTranscriptMetrics } from './transcriptMetrics';
+
+export type TranscriptionMode = 'online' | 'offline';
+export const TRANSCRIPT_HISTORY_UPDATED_EVENT = 'voca:history-updated';
+const LOCAL_HISTORY_STORAGE_KEY = 'voca_local_transcript_history';
+
+export interface TranscriptHistoryEntry {
+  id: string;
+  transcript: string;
+  wordCount: number;
+  characterCount: number;
+  durationSeconds: number;
+  transcriptionMode: TranscriptionMode;
+  recognitionLanguage: string | null;
+  createdAt: string;
+}
+
+export interface UserUsageStats {
+  totalRequests: number;
+  totalWords: number;
+  totalCharacters: number;
+  totalRecordingSeconds: number;
+  requestsToday: number;
+  wordsToday: number;
+  lastRequestAt: string | null;
+}
+
+export const EMPTY_USAGE_STATS: UserUsageStats = {
+  totalRequests: 0,
+  totalWords: 0,
+  totalCharacters: 0,
+  totalRecordingSeconds: 0,
+  requestsToday: 0,
+  wordsToday: 0,
+  lastRequestAt: null,
+};
+
+interface SaveTranscriptRequestInput {
+  transcript: string;
+  durationSeconds: number;
+  transcriptionMode: TranscriptionMode;
+  recognitionLanguage: string | null;
+}
+
+function emitHistoryUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TRANSCRIPT_HISTORY_UPDATED_EVENT));
+  }
+}
+
+function createLocalHistoryId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function readLocalHistory(): TranscriptHistoryEntry[] {
+  if (typeof window === 'undefined') {
+    return [];
+  }
+
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LOCAL_HISTORY_STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed
+      .filter((entry): entry is TranscriptHistoryEntry => Boolean(entry && typeof entry === 'object'))
+      .map((entry) => {
+        const transcriptionMode: TranscriptionMode =
+          entry.transcriptionMode === 'offline' ? 'offline' : 'online';
+
+        return {
+          id: String(entry.id ?? createLocalHistoryId()),
+          transcript: String(entry.transcript ?? ''),
+          wordCount: Number(entry.wordCount ?? 0),
+          characterCount: Number(entry.characterCount ?? 0),
+          durationSeconds: Number(entry.durationSeconds ?? 0),
+          transcriptionMode,
+          recognitionLanguage:
+            typeof entry.recognitionLanguage === 'string' ? entry.recognitionLanguage : null,
+          createdAt:
+            typeof entry.createdAt === 'string' ? entry.createdAt : new Date().toISOString(),
+        };
+      })
+      .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
+  } catch (error) {
+    console.error('Failed to read local transcript history:', error);
+    return [];
+  }
+}
+
+function writeLocalHistory(entries: TranscriptHistoryEntry[]) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  localStorage.setItem(LOCAL_HISTORY_STORAGE_KEY, JSON.stringify(entries));
+}
+
+function isSameLocalDay(left: Date, right: Date) {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+function buildLocalUsageStats(entries: TranscriptHistoryEntry[]): UserUsageStats {
+  if (entries.length === 0) {
+    return EMPTY_USAGE_STATS;
+  }
+
+  const now = new Date();
+  let totalWords = 0;
+  let totalCharacters = 0;
+  let totalRecordingSeconds = 0;
+  let requestsToday = 0;
+  let wordsToday = 0;
+
+  for (const entry of entries) {
+    totalWords += entry.wordCount;
+    totalCharacters += entry.characterCount;
+    totalRecordingSeconds += entry.durationSeconds;
+
+    if (isSameLocalDay(new Date(entry.createdAt), now)) {
+      requestsToday += 1;
+      wordsToday += entry.wordCount;
+    }
+  }
+
+  return {
+    totalRequests: entries.length,
+    totalWords,
+    totalCharacters,
+    totalRecordingSeconds,
+    requestsToday,
+    wordsToday,
+    lastRequestAt: entries[0]?.createdAt ?? null,
+  };
+}
+
+async function getAuthenticatedClient() {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return null;
+  }
+
+  const {
+    data: { session },
+    error,
+  } = await supabase.auth.getSession();
+
+  const user = session?.user ?? null;
+  if (error || !user) {
+    return null;
+  }
+
+  return { supabase, user };
+}
+
+export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): Promise<boolean> {
+  const transcript = input.transcript.trim();
+  const metrics = getTranscriptMetrics(transcript);
+  const auth = await getAuthenticatedClient();
+
+  if (!auth) {
+    const nextEntry: TranscriptHistoryEntry = {
+      id: createLocalHistoryId(),
+      transcript,
+      wordCount: metrics.wordCount,
+      characterCount: metrics.characterCount,
+      durationSeconds: Math.max(0, Math.round(input.durationSeconds)),
+      transcriptionMode: input.transcriptionMode,
+      recognitionLanguage: input.recognitionLanguage,
+      createdAt: new Date().toISOString(),
+    };
+
+    const currentEntries = readLocalHistory();
+    writeLocalHistory([nextEntry, ...currentEntries]);
+    emitHistoryUpdated();
+    return true;
+  }
+
+  const { error } = await auth.supabase.from('transcript_requests').insert({
+    user_id: auth.user.id,
+    transcript,
+    word_count: metrics.wordCount,
+    character_count: metrics.characterCount,
+    duration_seconds: Math.max(0, Math.round(input.durationSeconds)),
+    transcription_mode: input.transcriptionMode,
+    recognition_language: input.recognitionLanguage,
+  });
+
+  if (error) {
+    console.error('Failed to store transcript history:', error.message);
+    return false;
+  }
+
+  emitHistoryUpdated();
+
+  return true;
+}
+
+export async function listTranscriptHistory(): Promise<TranscriptHistoryEntry[]> {
+  const auth = await getAuthenticatedClient();
+  if (!auth) {
+    return readLocalHistory();
+  }
+
+  const { data, error } = await auth.supabase
+    .from('transcript_requests')
+    .select('id, transcript, word_count, character_count, duration_seconds, transcription_mode, recognition_language, created_at')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((entry) => ({
+    id: entry.id,
+    transcript: entry.transcript,
+    wordCount: entry.word_count,
+    characterCount: entry.character_count,
+    durationSeconds: entry.duration_seconds,
+    transcriptionMode: entry.transcription_mode,
+    recognitionLanguage: entry.recognition_language,
+    createdAt: entry.created_at,
+  }));
+}
+
+export async function getUserUsageStats(): Promise<UserUsageStats | null> {
+  const auth = await getAuthenticatedClient();
+  if (!auth) {
+    return buildLocalUsageStats(readLocalHistory());
+  }
+
+  const { data, error } = await auth.supabase
+    .from('user_usage_stats')
+    .select('total_requests, total_words, total_characters, total_recording_seconds, requests_today, words_today, last_request_at')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (!data) {
+    return EMPTY_USAGE_STATS;
+  }
+
+  return {
+    totalRequests: data.total_requests,
+    totalWords: data.total_words,
+    totalCharacters: data.total_characters,
+    totalRecordingSeconds: data.total_recording_seconds,
+    requestsToday: data.requests_today,
+    wordsToday: data.words_today,
+    lastRequestAt: data.last_request_at,
+  };
+}
