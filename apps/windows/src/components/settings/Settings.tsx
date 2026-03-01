@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, HardDrive, Download, Cloud, Volume2 } from 'lucide-react';
+import { Languages, Mic, Palette, Moon, Sun, TrendingUp, HardDrive, Download, Cloud, Volume2 } from 'lucide-react';
 import { SiAnthropic, SiGooglegemini, SiOpenai } from 'react-icons/si';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useHotkey } from '../../contexts/HotkeyContext';
@@ -60,12 +60,12 @@ function getModelSpeed(modelId: string, language: Language): string {
   const mediumModels = ['medium', 'medium-q5_0', 'medium-q8_0', 'large-v1', 'large-v2', 'large-v3'];
   const largeModels = ['large-v3-turbo', 'large-v3-turbo-q5_0', 'large-v3-turbo-q8_0'];
 
-  if (tinyModels.some(m => modelId.includes(m))) return language === 'en' ? '⚡ Very fast' : '⚡ Очень быстро';
-  if (baseModels.some(m => modelId.includes(m))) return language === 'en' ? '⚡ Fast' : '⚡ Быстро';
-  if (smallModels.some(m => modelId.includes(m))) return language === 'en' ? 'Balanced' : 'Средне';
-  if (mediumModels.some(m => modelId.includes(m))) return language === 'en' ? 'Slow' : 'Медленно';
-  if (largeModels.some(m => modelId.includes(m))) return language === 'en' ? 'Very slow' : 'Очень медленно';
-  return language === 'en' ? 'Balanced' : 'Средне';
+  if (tinyModels.some(m => modelId.includes(m))) return language === 'en' ? '⚡ Very fast model' : '⚡ Очень быстрая модель';
+  if (baseModels.some(m => modelId.includes(m))) return language === 'en' ? '⚡ Fast model' : '⚡ Быстрая модель';
+  if (smallModels.some(m => modelId.includes(m))) return language === 'en' ? 'Balanced model' : 'Сбалансированная модель';
+  if (mediumModels.some(m => modelId.includes(m))) return language === 'en' ? 'Accurate model' : 'Точная модель';
+  if (largeModels.some(m => modelId.includes(m))) return language === 'en' ? 'Maximum speed model' : 'Максимально быстрая модель';
+  return language === 'en' ? 'Balanced model' : 'Сбалансированная модель';
 }
 
 function getModelAccuracy(modelId: string, language: Language): string {
@@ -78,14 +78,14 @@ function getModelAccuracy(modelId: string, language: Language): string {
   const v2Models = ['large-v2'];
   const v3Models = ['large-v3', 'large-v3-turbo', 'large-v3-turbo-q5_0', 'large-v3-turbo-q8_0'];
 
-  if (tinyModels.some(m => modelId.includes(m))) return language === 'en' ? 'Low' : 'Низкая';
-  if (baseModels.some(m => modelId.includes(m))) return language === 'en' ? 'Basic' : 'Базовая';
-  if (smallModels.some(m => modelId.includes(m))) return language === 'en' ? 'Good' : 'Хорошая';
-  if (mediumModels.some(m => modelId.includes(m))) return language === 'en' ? 'High' : 'Высокая';
-  if (v1Models.some(m => modelId.includes(m))) return language === 'en' ? 'High' : 'Высокая';
-  if (v2Models.some(m => modelId.includes(m))) return language === 'en' ? 'Very high' : 'Очень высокая';
-  if (v3Models.some(m => modelId.includes(m))) return language === 'en' ? 'Maximum' : 'Максимальная';
-  return language === 'en' ? 'Good' : 'Хорошая';
+  if (tinyModels.some(m => modelId.includes(m))) return language === 'en' ? 'Low accuracy' : 'Низкая точность';
+  if (baseModels.some(m => modelId.includes(m))) return language === 'en' ? 'Basic accuracy' : 'Базовая точность';
+  if (smallModels.some(m => modelId.includes(m))) return language === 'en' ? 'Good accuracy' : 'Хорошая точность';
+  if (mediumModels.some(m => modelId.includes(m))) return language === 'en' ? 'High accuracy' : 'Высокая точность';
+  if (v1Models.some(m => modelId.includes(m))) return language === 'en' ? 'High accuracy' : 'Высокая точность';
+  if (v2Models.some(m => modelId.includes(m))) return language === 'en' ? 'Very high accuracy' : 'Очень высокая точность';
+  if (v3Models.some(m => modelId.includes(m))) return language === 'en' ? 'Maximum accuracy' : 'Максимальная точность';
+  return language === 'en' ? 'Good accuracy' : 'Хорошая точность';
 }
 
 function getModelSupport(modelId: string, language: Language): string {
@@ -321,6 +321,8 @@ export function Settings() {
         providerKeyDesc: 'Можно хранить сразу несколько ключей и переключаться без повторного ввода',
         speechProvider: 'Онлайн-модель',
         speechProviderDesc: 'Один список для выбора и сервиса, и конкретной нейронки. В списке остаются только варианты, для которых уже сохранён ключ. Groq whisper-large-v3-turbo — рекомендуемый вариант для быстрого онлайн-режима.',
+        recommendedModels: 'Рекомендуемые',
+        allModels: 'Все остальные',
         rateLimitTitle: 'Rate-limit заголовки API',
         rateLimitRemaining: 'x-ratelimit-remaining-requests',
         rateLimitMax: 'x-ratelimit-limit-requests',
@@ -357,6 +359,8 @@ export function Settings() {
         providerKeyDesc: 'Store multiple keys at once and switch providers without re-entering them',
         speechProvider: 'Online model',
         speechProviderDesc: 'A single list for both the service and the exact model. The list automatically narrows down to providers with saved keys. Groq whisper-large-v3-turbo is the recommended fast online option.',
+        recommendedModels: 'Recommended',
+        allModels: 'All other models',
         rateLimitTitle: 'API rate-limit headers',
         rateLimitRemaining: 'x-ratelimit-remaining-requests',
         rateLimitMax: 'x-ratelimit-limit-requests',
@@ -410,6 +414,10 @@ export function Settings() {
       ru: 'Универсальный стартовый вариант: заметно точнее Tiny, но всё ещё быстрый на обычном ноутбуке.',
       en: 'A practical default: clearly more accurate than Tiny while staying fast on a typical laptop.',
     },
+    'base-q8_0': {
+      ru: 'Рекомендуемый компромисс: база с более плотной квантовкой, обычно даёт хорошую точность без тяжёлого размера.',
+      en: 'A recommended compromise: base with denser quantization that usually keeps good accuracy without a heavy model size.',
+    },
     small: {
       ru: 'Хороший баланс для обычной диктовки. Лучше распознаёт длинные фразы и реже крошит текст.',
       en: 'A strong balance for regular dictation. Handles longer phrases better and breaks the text less often.',
@@ -427,6 +435,7 @@ export function Settings() {
   const modelNames: Record<string, { ru: string; en: string }> = {
     tiny: { ru: 'Tiny', en: 'Tiny' },
     base: { ru: 'Base', en: 'Base' },
+    'base-q8_0': { ru: 'Base Q8', en: 'Base Q8' },
     small: { ru: 'Small', en: 'Small' },
     medium: { ru: 'Medium', en: 'Medium' },
     'large-v3-turbo': { ru: 'Large V3 Turbo', en: 'Large V3 Turbo' },
@@ -570,6 +579,14 @@ export function Settings() {
     () => getSpeechProfileOptions(providerKeys),
     [providerKeys]
   );
+  const recommendedSpeechProfiles = useMemo(
+    () => speechProfileOptions.filter((option) => option.id === 'groq:whisper-large-v3-turbo'),
+    [speechProfileOptions]
+  );
+  const otherSpeechProfiles = useMemo(
+    () => speechProfileOptions.filter((option) => option.id !== 'groq:whisper-large-v3-turbo'),
+    [speechProfileOptions]
+  );
   const currentSpeechProfile = useMemo(
     () => speechProfileOptions.find((option) => option.id === selectedSpeechProfile) ?? null,
     [selectedSpeechProfile, speechProfileOptions]
@@ -685,6 +702,447 @@ export function Settings() {
   const handleThemeChange = (newTheme: Theme) => {
     setTheme(newTheme);
   };
+
+  const isRecommendedOfflineModel = (modelId: string) =>
+    ['tiny', 'base', 'base-q8_0', 'small'].includes(modelId);
+
+  const sortedOfflineModels = useMemo(
+    () => [...availableModels].sort((a, b) => a.size_bytes - b.size_bytes),
+    [availableModels]
+  );
+  const recommendedOfflineModels = useMemo(
+    () => sortedOfflineModels.filter((model) => isRecommendedOfflineModel(model.id)),
+    [sortedOfflineModels]
+  );
+  const otherOfflineModels = useMemo(
+    () => sortedOfflineModels.filter((model) => !isRecommendedOfflineModel(model.id)),
+    [sortedOfflineModels]
+  );
+
+  const renderOfflineModelCard = (model: (typeof availableModels)[number]) => {
+    const modelId = model.id;
+    const isDownloaded = downloadedModels.has(modelId);
+    const isSelected = selectedModel === modelId;
+    const isDownloading = downloadingModel === modelId;
+
+    const speedLabel = getModelSpeed(modelId, language);
+    const accuracyLabel = getModelAccuracy(modelId, language);
+    const supportLabel = getModelSupport(modelId, language);
+    const desc =
+      modelDescriptions[modelId]?.[language] || `${supportLabel} • ${speedLabel} • ${accuracyLabel}`;
+    const displayName = modelNames[modelId]?.[language] || model.name;
+
+    return (
+      <div
+        key={modelId}
+        style={{
+          ...offlineStyles.modelCard,
+          ...(isSelected && offlineStyles.modelCardSelected),
+        }}
+      >
+        <HardDrive size={18} style={offlineStyles.modelIcon} />
+        <div style={offlineStyles.modelInfo}>
+          <div style={offlineStyles.modelNameRow}>
+            <div style={offlineStyles.modelName}>{displayName}</div>
+            {isSelected && <span style={offlineStyles.activeBadge}>{settingsText.selected}</span>}
+          </div>
+          <div style={offlineStyles.modelMeta}>{desc}</div>
+          <div style={offlineStyles.modelSpecs}>
+            <span style={offlineStyles.modelChip}>{model.size_formatted}</span>
+            <span style={offlineStyles.modelChip}>{supportLabel}</span>
+            <span style={offlineStyles.modelChip}>{speedLabel}</span>
+            <span style={offlineStyles.modelChip}>{accuracyLabel}</span>
+          </div>
+        </div>
+        <div style={offlineStyles.modelActions}>
+          {isDownloading ? (
+            <span style={offlineStyles.downloadPercent}>{downloadProgress}%</span>
+          ) : isDownloaded ? (
+            <>
+              {!isSelected && (
+                <button
+                  style={offlineStyles.selectBtn}
+                  onClick={() => {
+                    setSelectedModel(modelId);
+                    localStorage.setItem('whisper_model', modelId);
+                  }}
+                >
+                  {settingsText.select}
+                </button>
+              )}
+              <button
+                style={offlineStyles.iconBtn}
+                onClick={() => handleDeleteModel(modelId)}
+                title={t.history.delete}
+              >
+                ✕
+              </button>
+            </>
+          ) : (
+            <button
+              style={offlineStyles.downloadBtn}
+              onClick={() => handleDownloadModel(modelId)}
+              disabled={!!downloadingModel}
+            >
+              <Download size={14} />
+              {settingsText.download}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderOnlineModeSettings = () => (
+    <>
+      <div style={styles.settingRow}>
+        <div style={styles.settingLabel}>
+          <div style={styles.settingName}>{uiText.speechProvider}</div>
+          <div style={styles.settingDesc}>{uiText.speechProviderDesc}</div>
+        </div>
+      </div>
+      <select
+        style={styles.select}
+        value={selectedSpeechProfile}
+        onChange={(e) => handleSpeechProfileChange(e.target.value as SpeechProfileId)}
+      >
+        {recommendedSpeechProfiles.length > 0 && (
+          <optgroup label={uiText.recommendedModels}>
+            {recommendedSpeechProfiles.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {recommendedSpeechProfiles.length > 0
+          ? otherSpeechProfiles.length > 0 && (
+              <optgroup label={uiText.allModels}>
+                {otherSpeechProfiles.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </optgroup>
+            )
+          : otherSpeechProfiles.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+      </select>
+
+      <div style={apiStyles.rateLimitCard}>
+        <div style={apiStyles.rateLimitHeader}>
+          <TrendingUp size={14} style={apiStyles.statsIcon} />
+          <span style={apiStyles.statsTitle}>{uiText.rateLimitTitle}</span>
+        </div>
+        {visibleRateLimitSnapshot ? (
+          <>
+            <div style={apiStyles.rateLimitGrid}>
+              <div style={apiStyles.rateLimitItem}>
+                <div style={apiStyles.rateLimitValue}>
+                  {visibleRateLimitSnapshot.remainingRequests ?? '—'}
+                </div>
+                <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitRemaining}</div>
+              </div>
+              <div style={apiStyles.rateLimitItem}>
+                <div style={apiStyles.rateLimitValue}>
+                  {visibleRateLimitSnapshot.limitRequests ?? '—'}
+                </div>
+                <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitMax}</div>
+              </div>
+              <div style={apiStyles.rateLimitItem}>
+                <div style={apiStyles.rateLimitValue}>
+                  {visibleRateLimitSnapshot.resetRequests ?? '—'}
+                </div>
+                <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitReset}</div>
+              </div>
+              <div style={apiStyles.rateLimitItem}>
+                <div style={apiStyles.rateLimitValue}>
+                  {visibleRateLimitSnapshot.remainingTokens ?? '—'}
+                </div>
+                <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitTokens}</div>
+              </div>
+            </div>
+            <div style={apiStyles.rateLimitMeta}>
+              {uiText.rateLimitUpdated}:{' '}
+              {new Date(visibleRateLimitSnapshot.updatedAt).toLocaleString(
+                language === 'ru' ? 'ru-RU' : 'en-US'
+              )}
+            </div>
+          </>
+        ) : (
+          <div style={apiStyles.rateLimitMeta}>{uiText.rateLimitUnavailable}</div>
+        )}
+      </div>
+
+      {selectedSpeechProfile === 'openrouter:custom' && (
+        <div style={apiStyles.compatiblePanel}>
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{uiText.compatibleEndpoint}</div>
+              <div style={styles.settingDesc}>{uiText.compatibleEndpointDesc}</div>
+            </div>
+          </div>
+          <input
+            type="text"
+            placeholder="https://your-gateway.example.com/v1/audio/transcriptions"
+            value={compatibleSpeechEndpoint}
+            onChange={(e) => handleCompatibleEndpointChange(e.target.value)}
+            style={apiStyles.input}
+          />
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{uiText.compatibleModel}</div>
+              <div style={styles.settingDesc}>{uiText.compatibleModelDesc}</div>
+            </div>
+          </div>
+          <input
+            type="text"
+            placeholder="whisper-1"
+            value={compatibleSpeechModel}
+            onChange={(e) => handleCompatibleModelChange(e.target.value)}
+            style={apiStyles.input}
+          />
+        </div>
+      )}
+
+      <div style={apiStyles.providersHint}>{uiText.apiProvidersDesc}</div>
+      <div style={apiStyles.providerGrid}>
+        {AI_PROVIDERS.map((provider) => (
+          <div key={provider.id} style={apiStyles.providerCard}>
+            <div style={apiStyles.providerCardHeader}>
+              <div style={apiStyles.providerTitleGroup}>
+                <div style={apiStyles.providerIconWrap}>{renderProviderIcon(provider)}</div>
+                <div style={apiStyles.providerMeta}>
+                  <div style={apiStyles.providerName}>{provider.name}</div>
+                  <div style={apiStyles.providerSubtitle}>
+                    {provider.supportsSpeech ? uiText.speechProvider : uiText.providerKeyDesc}
+                  </div>
+                </div>
+              </div>
+              {provider.dashboardUrl && (
+                <button
+                  type="button"
+                  style={apiStyles.providerLinkButton}
+                  onClick={() => void handleOpenProviderDashboard(provider.dashboardUrl)}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = 'var(--surface2)';
+                    e.currentTarget.style.borderColor = 'var(--accent)';
+                    e.currentTarget.style.color = 'var(--text)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = 'transparent';
+                    e.currentTarget.style.borderColor = 'var(--border2)';
+                    e.currentTarget.style.color = 'var(--muted)';
+                  }}
+                >
+                  {uiText.providerDashboard}
+                </button>
+              )}
+            </div>
+
+            <div style={apiStyles.inputRow}>
+              <input
+                type="password"
+                placeholder={provider.keyPlaceholder}
+                value={providerKeys[provider.id]}
+                onChange={(e) => handleProviderKeyChange(provider.id, e.target.value)}
+                style={apiStyles.input}
+                onKeyDown={(e) => e.key === 'Enter' && handleSaveProviderKey(provider.id)}
+              />
+              <button
+                type="button"
+                style={{
+                  ...apiStyles.saveBtn,
+                  ...(
+                    (providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]
+                      ? apiStyles.saveBtnDisabled
+                      : {}
+                  ),
+                  ...(savedProviderId === provider.id ? apiStyles.saveBtnSaved : {}),
+                }}
+                disabled={(providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]}
+                onClick={() => handleSaveProviderKey(provider.id)}
+              >
+                {savedProviderId === provider.id
+                  ? uiText.saved
+                  : (providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]
+                    ? uiText.noChanges
+                    : uiText.save}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {apiUsageStats.totalRequests > 0 && (
+        <div style={apiStyles.statsContainer}>
+          <div style={apiStyles.statsHeader}>
+            <TrendingUp size={14} style={apiStyles.statsIcon} />
+            <span style={apiStyles.statsTitle}>{uiText.usageStats}</span>
+          </div>
+          <div style={apiStyles.statsGrid}>
+            <div style={apiStyles.statItem}>
+              <div style={apiStyles.statValue}>{apiUsageStats.totalRequests}</div>
+              <div style={apiStyles.statLabel}>{uiText.requests}</div>
+            </div>
+            <div style={apiStyles.statItem}>
+              <div style={apiStyles.statValue}>{apiUsageStats.totalMinutes.toFixed(1)}</div>
+              <div style={apiStyles.statLabel}>{uiText.minutes}</div>
+            </div>
+            <div style={apiStyles.statItem}>
+              <div style={apiStyles.statValue}>${apiUsageStats.totalCost.toFixed(4)}</div>
+              <div style={apiStyles.statLabel}>{uiText.spent}</div>
+            </div>
+          </div>
+          <div style={apiStyles.statsNote}>
+            {uiText.pricingNote}
+          </div>
+          {apiUsageEntries.length > 0 && (
+            <div style={apiStyles.usageBreakdown}>
+              <div style={apiStyles.usageBreakdownTitle}>{uiText.usageBreakdown}</div>
+              <div style={apiStyles.usageBreakdownList}>
+                {apiUsageEntries.map((entry) => (
+                  <div key={`${entry.providerLabel}:${entry.model}`} style={apiStyles.usageBreakdownItem}>
+                    <div style={apiStyles.usageBreakdownRow}>
+                      <span style={apiStyles.usageBreakdownProvider}>{entry.providerLabel}</span>
+                      <span style={apiStyles.usageBreakdownModel}>{entry.model}</span>
+                    </div>
+                    <div style={apiStyles.usageBreakdownMeta}>
+                      {entry.totalRequests} {uiText.requests} • {entry.totalMinutes.toFixed(1)} {uiText.minutes} • $
+                      {entry.totalCost.toFixed(4)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <button
+            style={apiStyles.resetBtn}
+            onClick={resetStats}
+          >
+            {uiText.resetStats}
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  const renderOfflineModeSettings = () => (
+    <>
+      <div style={styles.settingRow}>
+        <div style={styles.settingLabel}>
+          <div style={styles.settingName}>{t.settings.fastMode}</div>
+          <div style={styles.settingDesc}>
+            {fastMode
+              ? t.settings.fastModeFastDesc
+              : t.settings.fastModeAccurateDesc}
+          </div>
+        </div>
+        <div style={styles.buttonGroup}>
+          <button
+            style={{
+              ...styles.segmentButton,
+              ...(fastMode && styles.segmentButtonActive),
+            }}
+            onClick={() => {
+              setFastMode(true);
+              localStorage.setItem('whisper_fast_mode', 'true');
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <TrendingUp size={14} />
+              {t.settings.fastModeFast}
+            </span>
+          </button>
+          <button
+            style={{
+              ...styles.segmentButton,
+              ...(!fastMode && styles.segmentButtonActive),
+            }}
+            onClick={() => {
+              setFastMode(false);
+              localStorage.setItem('whisper_fast_mode', 'false');
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <Mic size={14} />
+              {t.settings.fastModeAccurate}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {repositories.length > 1 && (
+        <div style={styles.settingRow}>
+          <div style={styles.settingLabel}>
+            <div style={styles.settingName}>{uiText.modelRepository}</div>
+            <div style={styles.settingDesc}>{uiText.modelRepositoryDesc}</div>
+          </div>
+          <select
+            style={styles.select}
+            value={selectedRepository}
+            onChange={(e) => {
+              const repo = e.target.value;
+              setSelectedRepository(repo);
+              localStorage.setItem('selected_repository', repo);
+              invoke<Array<{
+                name: string;
+                id: string;
+                size_bytes: number;
+                size_formatted: string;
+                download_url: string;
+              }>>('get_available_models', { repoId: repo }).then(setAvailableModels);
+            }}
+          >
+            {repositories.map((repo) => (
+              <option key={repo.id} value={repo.id}>
+                {getRepositoryDisplayName(repo.id, repo.name)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div style={styles.settingRow}>
+        <div style={styles.settingLabel}>
+          <div style={styles.settingName}>{t.settings.model}</div>
+          <div style={styles.settingDesc}>{t.settings.modelDesc}</div>
+        </div>
+      </div>
+
+      <div>
+        {availableModels.length > 0 ? (
+          <>
+            {recommendedOfflineModels.length > 0 && (
+              <div style={offlineStyles.modelGroup}>
+                <div style={offlineStyles.groupName}>{uiText.recommendedModels}</div>
+                <div style={offlineStyles.modelGrid}>
+                  {recommendedOfflineModels.map((model) => renderOfflineModelCard(model))}
+                </div>
+              </div>
+            )}
+            {otherOfflineModels.length > 0 && (
+              <div style={offlineStyles.modelGroup}>
+                {recommendedOfflineModels.length > 0 && (
+                  <div style={offlineStyles.groupName}>{uiText.allModels}</div>
+                )}
+                <div style={offlineStyles.modelGrid}>
+                  {otherOfflineModels.map((model) => renderOfflineModelCard(model))}
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <div style={offlineStyles.loadingText}>
+            {uiText.loadingModels}
+          </div>
+        )}
+      </div>
+    </>
+  );
 
   useEffect(() => {
     if (!isCapturingHotkey) {
@@ -1070,232 +1528,14 @@ export function Settings() {
 
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
-          <Key size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>{uiText.apiProviders}</span>
-        </div>
-        <div style={styles.sectionContent}>
-          <div style={styles.settingRow}>
-            <div style={styles.settingLabel}>
-              <div style={styles.settingName}>{uiText.speechProvider}</div>
-              <div style={styles.settingDesc}>{uiText.speechProviderDesc}</div>
-            </div>
-          </div>
-          <select
-            style={styles.select}
-            value={selectedSpeechProfile}
-            onChange={(e) => handleSpeechProfileChange(e.target.value as SpeechProfileId)}
-          >
-            {speechProfileOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-
-          <div style={apiStyles.rateLimitCard}>
-            <div style={apiStyles.rateLimitHeader}>
-              <TrendingUp size={14} style={apiStyles.statsIcon} />
-              <span style={apiStyles.statsTitle}>{uiText.rateLimitTitle}</span>
-            </div>
-            {visibleRateLimitSnapshot ? (
-              <>
-                <div style={apiStyles.rateLimitGrid}>
-                  <div style={apiStyles.rateLimitItem}>
-                    <div style={apiStyles.rateLimitValue}>
-                      {visibleRateLimitSnapshot.remainingRequests ?? '—'}
-                    </div>
-                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitRemaining}</div>
-                  </div>
-                  <div style={apiStyles.rateLimitItem}>
-                    <div style={apiStyles.rateLimitValue}>
-                      {visibleRateLimitSnapshot.limitRequests ?? '—'}
-                    </div>
-                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitMax}</div>
-                  </div>
-                  <div style={apiStyles.rateLimitItem}>
-                    <div style={apiStyles.rateLimitValue}>
-                      {visibleRateLimitSnapshot.resetRequests ?? '—'}
-                    </div>
-                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitReset}</div>
-                  </div>
-                  <div style={apiStyles.rateLimitItem}>
-                    <div style={apiStyles.rateLimitValue}>
-                      {visibleRateLimitSnapshot.remainingTokens ?? '—'}
-                    </div>
-                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitTokens}</div>
-                  </div>
-                </div>
-                <div style={apiStyles.rateLimitMeta}>
-                  {uiText.rateLimitUpdated}:{' '}
-                  {new Date(visibleRateLimitSnapshot.updatedAt).toLocaleString(
-                    language === 'ru' ? 'ru-RU' : 'en-US'
-                  )}
-                </div>
-              </>
-            ) : (
-              <div style={apiStyles.rateLimitMeta}>{uiText.rateLimitUnavailable}</div>
-            )}
-          </div>
-
-          {selectedSpeechProfile === 'openrouter:custom' && (
-            <div style={apiStyles.compatiblePanel}>
-              <div style={styles.settingRow}>
-                <div style={styles.settingLabel}>
-                  <div style={styles.settingName}>{uiText.compatibleEndpoint}</div>
-                  <div style={styles.settingDesc}>{uiText.compatibleEndpointDesc}</div>
-                </div>
-              </div>
-              <input
-                type="text"
-                placeholder="https://your-gateway.example.com/v1/audio/transcriptions"
-                value={compatibleSpeechEndpoint}
-                onChange={(e) => handleCompatibleEndpointChange(e.target.value)}
-                style={apiStyles.input}
-              />
-              <div style={styles.settingRow}>
-                <div style={styles.settingLabel}>
-                  <div style={styles.settingName}>{uiText.compatibleModel}</div>
-                  <div style={styles.settingDesc}>{uiText.compatibleModelDesc}</div>
-                </div>
-              </div>
-              <input
-                type="text"
-                placeholder="whisper-1"
-                value={compatibleSpeechModel}
-                onChange={(e) => handleCompatibleModelChange(e.target.value)}
-                style={apiStyles.input}
-              />
-            </div>
-          )}
-
-          <div style={apiStyles.providersHint}>{uiText.apiProvidersDesc}</div>
-          <div style={apiStyles.providerGrid}>
-            {AI_PROVIDERS.map((provider) => (
-              <div key={provider.id} style={apiStyles.providerCard}>
-                <div style={apiStyles.providerCardHeader}>
-                  <div style={apiStyles.providerTitleGroup}>
-                    <div style={apiStyles.providerIconWrap}>{renderProviderIcon(provider)}</div>
-                    <div style={apiStyles.providerMeta}>
-                      <div style={apiStyles.providerName}>{provider.name}</div>
-                      <div style={apiStyles.providerSubtitle}>
-                        {provider.supportsSpeech ? uiText.speechProvider : uiText.providerKeyDesc}
-                      </div>
-                    </div>
-                  </div>
-                  {provider.dashboardUrl && (
-                    <button
-                      type="button"
-                      style={apiStyles.providerLinkButton}
-                      onClick={() => void handleOpenProviderDashboard(provider.dashboardUrl)}
-                    >
-                      {uiText.providerDashboard}
-                    </button>
-                  )}
-                </div>
-
-                <div style={apiStyles.inputRow}>
-                  <input
-                    type="password"
-                    placeholder={provider.keyPlaceholder}
-                    value={providerKeys[provider.id]}
-                    onChange={(e) => handleProviderKeyChange(provider.id, e.target.value)}
-                    style={apiStyles.input}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSaveProviderKey(provider.id)}
-                  />
-                  <button
-                    type="button"
-                    style={{
-                      ...apiStyles.saveBtn,
-                      ...(
-                        (providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]
-                          ? apiStyles.saveBtnDisabled
-                          : {}
-                      ),
-                      ...(savedProviderId === provider.id ? apiStyles.saveBtnSaved : {}),
-                    }}
-                    disabled={(providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]}
-                    onClick={() => handleSaveProviderKey(provider.id)}
-                  >
-                    {savedProviderId === provider.id
-                      ? uiText.saved
-                      : (providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]
-                        ? uiText.noChanges
-                        : uiText.save}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Статистика использования */}
-          {apiUsageStats.totalRequests > 0 && (
-            <div style={apiStyles.statsContainer}>
-              <div style={apiStyles.statsHeader}>
-                <TrendingUp size={14} style={apiStyles.statsIcon} />
-                <span style={apiStyles.statsTitle}>{uiText.usageStats}</span>
-              </div>
-              <div style={apiStyles.statsGrid}>
-                <div style={apiStyles.statItem}>
-                  <div style={apiStyles.statValue}>{apiUsageStats.totalRequests}</div>
-                  <div style={apiStyles.statLabel}>{uiText.requests}</div>
-                </div>
-                <div style={apiStyles.statItem}>
-                  <div style={apiStyles.statValue}>{apiUsageStats.totalMinutes.toFixed(1)}</div>
-                  <div style={apiStyles.statLabel}>{uiText.minutes}</div>
-                </div>
-                <div style={apiStyles.statItem}>
-                  <div style={apiStyles.statValue}>${apiUsageStats.totalCost.toFixed(4)}</div>
-                  <div style={apiStyles.statLabel}>{uiText.spent}</div>
-                </div>
-              </div>
-              <div style={apiStyles.statsNote}>
-                {uiText.pricingNote}
-              </div>
-              {apiUsageEntries.length > 0 && (
-                <div style={apiStyles.usageBreakdown}>
-                  <div style={apiStyles.usageBreakdownTitle}>{uiText.usageBreakdown}</div>
-                  <div style={apiStyles.usageBreakdownList}>
-                    {apiUsageEntries.map((entry) => (
-                      <div key={`${entry.providerLabel}:${entry.model}`} style={apiStyles.usageBreakdownItem}>
-                        <div style={apiStyles.usageBreakdownRow}>
-                          <span style={apiStyles.usageBreakdownProvider}>{entry.providerLabel}</span>
-                          <span style={apiStyles.usageBreakdownModel}>{entry.model}</span>
-                        </div>
-                        <div style={apiStyles.usageBreakdownMeta}>
-                          {entry.totalRequests} {uiText.requests} • {entry.totalMinutes.toFixed(1)} {uiText.minutes} • $
-                          {entry.totalCost.toFixed(4)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <button
-                style={apiStyles.resetBtn}
-                onClick={resetStats}
-              >
-                {uiText.resetStats}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Оффлайн режим с Whisper.cpp */}
-      <div style={styles.section}>
-        <div style={styles.sectionHeader}>
           <HardDrive size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>{t.settings.offlineMode}</span>
+          <span style={styles.sectionTitle}>{t.settings.dictationMode}</span>
         </div>
         <div style={styles.sectionContent}>
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>{t.settings.dictation}</div>
-              <div style={styles.settingDesc}>
-                {offlineMode
-                  ? t.settings.offlineModeDesc
-                  : uiText.online}
-              </div>
+              <div style={styles.settingName}>{t.settings.dictationMode}</div>
+              <div style={styles.settingDesc}>{t.settings.dictationModeDesc}</div>
             </div>
             <div style={styles.buttonGroup}>
               <button
@@ -1324,187 +1564,7 @@ export function Settings() {
               </button>
             </div>
           </div>
-
-          {/* Быстрый режим для оффлайн */}
-          {offlineMode && (
-            <div style={styles.settingRow}>
-              <div style={styles.settingLabel}>
-                <div style={styles.settingName}>{t.settings.fastMode}</div>
-                <div style={styles.settingDesc}>
-                  {fastMode
-                    ? t.settings.fastModeFastDesc
-                    : t.settings.fastModeAccurateDesc}
-                </div>
-              </div>
-              <div style={styles.buttonGroup}>
-                <button
-                  style={{
-                    ...styles.segmentButton,
-                    ...(fastMode && styles.segmentButtonActive),
-                  }}
-                  onClick={() => {
-                    setFastMode(true);
-                    localStorage.setItem('whisper_fast_mode', 'true');
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <TrendingUp size={14} />
-                    {t.settings.fastModeFast}
-                  </span>
-                </button>
-                <button
-                  style={{
-                    ...styles.segmentButton,
-                    ...(!fastMode && styles.segmentButtonActive),
-                  }}
-                  onClick={() => {
-                    setFastMode(false);
-                    localStorage.setItem('whisper_fast_mode', 'false');
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Mic size={14} />
-                    {t.settings.fastModeAccurate}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Выбор модели для оффлайн режима */}
-          {offlineMode && (
-            <>
-              {/* Выбор репозитория */}
-              {repositories.length > 1 && (
-                <div style={styles.settingRow}>
-                  <div style={styles.settingLabel}>
-                    <div style={styles.settingName}>{uiText.modelRepository}</div>
-                    <div style={styles.settingDesc}>{uiText.modelRepositoryDesc}</div>
-                  </div>
-                  <select
-                    style={styles.select}
-                    value={selectedRepository}
-                    onChange={(e) => {
-                      const repo = e.target.value;
-                      setSelectedRepository(repo);
-                      localStorage.setItem('selected_repository', repo);
-                      // Перезагружаем модели из нового репозитория
-                      invoke<Array<{
-                        name: string;
-                        id: string;
-                        size_bytes: number;
-                        size_formatted: string;
-                        download_url: string;
-                      }>>('get_available_models', { repoId: repo }).then(setAvailableModels);
-                    }}
-                  >
-                    {repositories.map((repo) => (
-                      <option key={repo.id} value={repo.id}>
-                        {getRepositoryDisplayName(repo.id, repo.name)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div style={styles.settingRow}>
-                <div style={styles.settingLabel}>
-                  <div style={styles.settingName}>{t.settings.model}</div>
-                  <div style={styles.settingDesc}>{t.settings.modelDesc}</div>
-                </div>
-              </div>
-
-              {/* Список моделей */}
-              <div style={offlineStyles.modelGrid}>
-                {availableModels.length > 0 ? (
-                  availableModels
-                    .sort((a, b) => a.size_bytes - b.size_bytes)
-                    .map((model) => {
-                      const modelId = model.id;
-                      const isDownloaded = downloadedModels.has(modelId);
-                      const isSelected = selectedModel === modelId;
-                      const isDownloading = downloadingModel === modelId;
-
-                      // Определяем характеристики модели
-                      const speedLabel = getModelSpeed(modelId, language);
-                      const accuracyLabel = getModelAccuracy(modelId, language);
-                      const supportLabel = getModelSupport(modelId, language);
-
-                      // Получаем описание
-                      const desc = modelDescriptions[modelId]?.[language]
-                        || `${supportLabel} • ${speedLabel} • ${accuracyLabel}`;
-
-                      // Получаем отображаемое имя
-                      const displayName = modelNames[modelId]?.[language] || model.name;
-
-                      return (
-                        <div
-                          key={modelId}
-                          style={{
-                            ...offlineStyles.modelCard,
-                            ...(isSelected && offlineStyles.modelCardSelected),
-                          }}
-                        >
-                          <HardDrive size={18} style={offlineStyles.modelIcon} />
-                          <div style={offlineStyles.modelInfo}>
-                            <div style={offlineStyles.modelNameRow}>
-                              <div style={offlineStyles.modelName}>{displayName}</div>
-                              {isSelected && <span style={offlineStyles.activeBadge}>{settingsText.selected}</span>}
-                            </div>
-                            <div style={offlineStyles.modelMeta}>{desc}</div>
-                            <div style={offlineStyles.modelSpecs}>
-                              <span style={offlineStyles.modelChip}>{model.size_formatted}</span>
-                              <span style={offlineStyles.modelChip}>{supportLabel}</span>
-                              <span style={offlineStyles.modelChip}>{speedLabel}</span>
-                              <span style={offlineStyles.modelChip}>{accuracyLabel}</span>
-                            </div>
-                          </div>
-                          <div style={offlineStyles.modelActions}>
-                            {isDownloading ? (
-                              <span style={offlineStyles.downloadPercent}>{downloadProgress}%</span>
-                            ) : isDownloaded ? (
-                              <>
-                                {!isSelected && (
-                                  <button
-                                    style={offlineStyles.selectBtn}
-                                    onClick={() => {
-                                      setSelectedModel(modelId);
-                                      localStorage.setItem('whisper_model', modelId);
-                                    }}
-                                  >
-                                    {settingsText.select}
-                                  </button>
-                                )}
-                                <button
-                                  style={offlineStyles.iconBtn}
-                                  onClick={() => handleDeleteModel(modelId)}
-                                  title={t.history.delete}
-                                >
-                                  ✕
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                style={offlineStyles.downloadBtn}
-                                onClick={() => handleDownloadModel(modelId)}
-                                disabled={!!downloadingModel}
-                              >
-                                <Download size={14} />
-                                {settingsText.download}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                ) : (
-                  <div style={offlineStyles.loadingText}>
-                    {uiText.loadingModels}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
+          {!offlineMode ? renderOnlineModeSettings() : renderOfflineModeSettings()}
         </div>
       </div>
     </div>
@@ -1893,6 +1953,7 @@ const apiStyles = {
     fontFamily: 'inherit',
     cursor: 'pointer',
     flexShrink: 0,
+    transition: 'all 0.15s',
   } as const,
 
   inputRow: {
