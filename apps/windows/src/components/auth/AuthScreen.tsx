@@ -79,8 +79,14 @@ export function AuthScreen() {
   };
 
   return (
-    <div style={styles.page}>
+    <div
+      style={{
+        ...styles.page,
+        ...(isCompact ? styles.pageCompact : {}),
+      }}
+    >
       <div style={styles.backgroundGlow} />
+      <div style={styles.backgroundGlowWarm} />
       <div style={styles.languageSwitch}>
         <button
           type="button"
@@ -112,16 +118,16 @@ export function AuthScreen() {
       >
         <div
           style={{
-            ...styles.hero,
-            ...(isCompact ? styles.heroCompact : {}),
+            ...styles.card,
+            ...(isCompact ? styles.cardCompact : {}),
           }}
         >
-          <div style={styles.brand}>Voca</div>
-          <div style={styles.heroTitle}>{t.auth.authRequiredTitle}</div>
-          <div style={styles.heroText}>{t.auth.authRequiredDesc}</div>
-        </div>
+          <div style={styles.cardHeader}>
+            <div style={styles.brand}>Voca</div>
+            <div style={styles.cardTitle}>{t.auth.authRequiredTitle}</div>
+            <div style={styles.cardText}>{t.auth.authRequiredDesc}</div>
+          </div>
 
-        <div style={styles.card}>
           <div style={styles.tabs}>
             <button
               type="button"
@@ -144,18 +150,22 @@ export function AuthScreen() {
               {t.auth.signUp}
             </button>
           </div>
-
-          <div style={styles.cardTitle}>
-            {view === 'sign-in' ? t.auth.signInTitle : t.auth.signUpTitle}
-          </div>
-          <div style={styles.cardText}>
-            {view === 'sign-in' ? t.auth.signInDesc : t.auth.signUpDesc}
+          <div style={styles.sectionHeader}>
+            <div style={styles.sectionTitle}>
+              {view === 'sign-in' ? t.auth.signInTitle : t.auth.signUpTitle}
+            </div>
+            <div style={styles.sectionText}>
+              {view === 'sign-in' ? t.auth.signInDesc : t.auth.signUpDesc}
+            </div>
           </div>
 
           <div style={styles.primaryProvider}>
             <button
               type="button"
-              style={styles.googleButton}
+              style={{
+                ...styles.googleButton,
+                ...(isSubmitting ? styles.buttonDisabled : {}),
+              }}
               onClick={() => handleProviderSignIn('google')}
               disabled={isSubmitting}
             >
@@ -168,7 +178,10 @@ export function AuthScreen() {
           <div style={styles.secondaryProviders}>
             <button
               type="button"
-              style={styles.secondaryButton}
+              style={{
+                ...styles.secondaryButton,
+                ...(isSubmitting ? styles.buttonDisabled : {}),
+              }}
               onClick={() => handleProviderSignIn('github')}
               disabled={isSubmitting}
             >
@@ -256,18 +269,34 @@ const styles = {
     padding: '24px',
     position: 'relative' as const,
     overflow: 'hidden' as const,
-    background:
-      'radial-gradient(circle at top left, rgba(59,130,246,0.22), transparent 36%), radial-gradient(circle at bottom right, rgba(16,185,129,0.18), transparent 30%), linear-gradient(135deg, var(--surface) 0%, #121722 100%)',
+    background: 'var(--surface)',
+  } as const,
+
+  pageCompact: {
+    padding: '16px',
   } as const,
 
   backgroundGlow: {
     position: 'absolute' as const,
-    inset: '10% auto auto 8%',
+    top: '-90px',
+    left: '-80px',
     width: '280px',
     height: '280px',
     borderRadius: '50%',
-    background: 'rgba(59,130,246,0.12)',
-    filter: 'blur(50px)',
+    background: 'var(--accent-glow)',
+    filter: 'blur(70px)',
+    pointerEvents: 'none' as const,
+  } as const,
+
+  backgroundGlowWarm: {
+    position: 'absolute' as const,
+    right: '-70px',
+    bottom: '-80px',
+    width: '240px',
+    height: '240px',
+    borderRadius: '50%',
+    background: 'var(--accent-warm-glow)',
+    filter: 'blur(76px)',
     pointerEvents: 'none' as const,
   } as const,
 
@@ -279,8 +308,8 @@ const styles = {
     gap: '6px',
     padding: '6px',
     borderRadius: '999px',
-    background: 'rgba(15,23,42,0.65)',
-    border: '1px solid rgba(148,163,184,0.2)',
+    background: 'var(--surface2)',
+    border: '1px solid var(--border2)',
     zIndex: 2,
   } as const,
 
@@ -289,7 +318,7 @@ const styles = {
     borderRadius: '999px',
     border: 'none',
     background: 'transparent',
-    color: '#cbd5e1',
+    color: 'var(--muted)',
     fontSize: '11px',
     fontWeight: 700,
     cursor: 'pointer',
@@ -297,116 +326,112 @@ const styles = {
   } as const,
 
   languageButtonActive: {
-    background: '#2563eb',
+    background: 'var(--accent)',
     color: 'white',
   } as const,
 
   shell: {
     width: '100%',
-    maxWidth: '1040px',
-    display: 'grid',
-    gridTemplateColumns: 'minmax(280px, 1fr) minmax(320px, 440px)',
-    gap: '20px',
+    maxWidth: '560px',
+    display: 'flex',
+    justifyContent: 'center' as const,
     position: 'relative' as const,
     zIndex: 1,
   } as const,
 
   shellCompact: {
-    gridTemplateColumns: '1fr',
-    maxWidth: '520px',
-  } as const,
-
-  hero: {
-    padding: '32px',
-    borderRadius: '24px',
-    background: 'rgba(15,23,42,0.78)',
-    border: '1px solid rgba(148,163,184,0.18)',
-    backdropFilter: 'blur(16px)',
-    display: 'flex',
-    flexDirection: 'column' as const,
-    justifyContent: 'space-between' as const,
-    minHeight: '480px',
-  } as const,
-
-  heroCompact: {
-    minHeight: 'auto',
-    padding: '24px',
+    maxWidth: '100%',
   } as const,
 
   brand: {
-    fontSize: '15px',
+    fontSize: '14px',
     fontWeight: 700,
-    letterSpacing: '0.08em',
+    letterSpacing: '0.06em',
     textTransform: 'uppercase' as const,
-    color: '#93c5fd',
+    color: 'var(--accent)',
   } as const,
 
-  heroTitle: {
-    marginTop: '24px',
-    fontSize: '40px',
-    lineHeight: 1.05,
-    fontWeight: 700,
-    color: '#f8fafc',
-    maxWidth: '420px',
-  } as const,
-
-  heroText: {
-    marginTop: '14px',
-    fontSize: '15px',
-    lineHeight: 1.7,
-    color: '#cbd5e1',
-    maxWidth: '460px',
+  cardHeader: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '10px',
   } as const,
 
   card: {
     padding: '24px',
-    borderRadius: '24px',
-    background: 'rgba(255,255,255,0.96)',
-    border: '1px solid rgba(226,232,240,0.9)',
-    boxShadow: '0 24px 80px rgba(2, 8, 23, 0.28)',
+    borderRadius: '12px',
+    background: 'var(--surface2)',
+    border: '1px solid var(--border2)',
+    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.10)',
     display: 'flex',
     flexDirection: 'column' as const,
     gap: '16px',
+  } as const,
+
+  cardCompact: {
+    padding: '18px',
+    gap: '14px',
   } as const,
 
   tabs: {
     display: 'grid',
     gridTemplateColumns: '1fr 1fr',
     gap: '6px',
-    padding: '4px',
-    borderRadius: '14px',
-    background: '#e2e8f0',
+    padding: '3px',
+    borderRadius: '10px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
   } as const,
 
   tabButton: {
     padding: '10px 12px',
     borderRadius: '10px',
-    border: 'none',
+    border: '1px solid transparent',
     background: 'transparent',
-    color: '#475569',
+    color: 'var(--muted)',
     fontSize: '13px',
     fontWeight: 600,
     cursor: 'pointer',
     fontFamily: 'inherit',
+    boxSizing: 'border-box' as const,
   } as const,
 
   tabButtonActive: {
-    background: 'white',
-    color: '#0f172a',
-    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
+    background: 'var(--surface2)',
+    color: 'var(--text)',
+    borderColor: 'var(--border)',
   } as const,
 
   cardTitle: {
     fontSize: '22px',
     lineHeight: 1.15,
     fontWeight: 700,
-    color: '#0f172a',
+    color: 'var(--text)',
   } as const,
 
   cardText: {
     fontSize: '13px',
     lineHeight: 1.6,
-    color: '#475569',
+    color: 'var(--muted)',
+  } as const,
+
+  sectionHeader: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '6px',
+  } as const,
+
+  sectionTitle: {
+    fontSize: '18px',
+    lineHeight: 1.2,
+    fontWeight: 700,
+    color: 'var(--text)',
+  } as const,
+
+  sectionText: {
+    fontSize: '13px',
+    lineHeight: 1.6,
+    color: 'var(--muted)',
   } as const,
 
   primaryProvider: {
@@ -415,10 +440,10 @@ const styles = {
 
   googleButton: {
     width: '100%',
-    padding: '13px 14px',
-    borderRadius: '14px',
-    border: 'none',
-    background: 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)',
+    padding: '12px 14px',
+    borderRadius: '10px',
+    border: '1px solid var(--accent)',
+    background: 'var(--accent)',
     color: 'white',
     fontSize: '14px',
     fontWeight: 700,
@@ -428,13 +453,14 @@ const styles = {
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     gap: '8px',
+    boxShadow: '0 8px 18px rgba(255, 95, 109, 0.16)',
   } as const,
 
   secondaryLabel: {
     fontSize: '11px',
     textTransform: 'uppercase' as const,
     letterSpacing: '0.08em',
-    color: '#64748b',
+    color: 'var(--muted)',
   } as const,
 
   secondaryProviders: {
@@ -447,10 +473,10 @@ const styles = {
     flex: 1,
     minWidth: '100px',
     padding: '11px 12px',
-    borderRadius: '12px',
-    border: '1px solid #cbd5e1',
-    background: '#f8fafc',
-    color: '#0f172a',
+    borderRadius: '10px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
     fontSize: '13px',
     fontWeight: 600,
     cursor: 'pointer',
@@ -462,9 +488,9 @@ const styles = {
   } as const,
 
   secondaryButtonActive: {
-    borderColor: '#2563eb',
-    background: '#eff6ff',
-    color: '#1d4ed8',
+    borderColor: 'var(--accent)',
+    background: 'var(--accent-active)',
+    color: 'var(--text)',
   } as const,
 
   form: {
@@ -482,17 +508,17 @@ const styles = {
   fieldLabel: {
     fontSize: '12px',
     fontWeight: 600,
-    color: '#334155',
+    color: 'var(--muted)',
   } as const,
 
   input: {
     width: '100%',
-    padding: '12px 14px',
-    borderRadius: '12px',
-    border: '1px solid #cbd5e1',
-    background: 'white',
-    color: '#0f172a',
-    fontSize: '14px',
+    padding: '10px 12px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    fontSize: '13px',
     fontFamily: 'inherit',
     outline: 'none',
     boxSizing: 'border-box' as const,
@@ -501,10 +527,10 @@ const styles = {
   submitButton: {
     marginTop: '4px',
     width: '100%',
-    padding: '13px 14px',
-    borderRadius: '14px',
-    border: 'none',
-    background: '#0f172a',
+    padding: '12px 14px',
+    borderRadius: '10px',
+    border: '1px solid var(--accent)',
+    background: 'var(--accent)',
     color: 'white',
     fontSize: '14px',
     fontWeight: 700,
@@ -516,13 +542,18 @@ const styles = {
     gap: '8px',
   } as const,
 
+  buttonDisabled: {
+    opacity: 0.6,
+    cursor: 'not-allowed',
+  } as const,
+
   localButton: {
     width: '100%',
     padding: '12px 14px',
-    borderRadius: '14px',
-    border: '1px solid #cbd5e1',
-    background: '#f8fafc',
-    color: '#0f172a',
+    borderRadius: '10px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
     fontSize: '13px',
     fontWeight: 700,
     cursor: 'pointer',
@@ -537,13 +568,14 @@ const styles = {
     marginTop: '-6px',
     fontSize: '12px',
     lineHeight: 1.6,
-    color: '#64748b',
+    color: 'var(--muted)',
   } as const,
 
   message: {
     padding: '12px 14px',
-    borderRadius: '14px',
+    borderRadius: '10px',
     background: 'rgba(34,197,94,0.12)',
+    border: '1px solid rgba(34,197,94,0.18)',
     color: '#166534',
     fontSize: '12px',
     lineHeight: 1.6,
@@ -551,8 +583,9 @@ const styles = {
 
   error: {
     padding: '12px 14px',
-    borderRadius: '14px',
+    borderRadius: '10px',
     background: 'rgba(239,68,68,0.1)',
+    border: '1px solid rgba(239,68,68,0.18)',
     color: '#b91c1c',
     fontSize: '12px',
     lineHeight: 1.6,

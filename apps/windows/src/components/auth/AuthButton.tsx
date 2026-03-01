@@ -33,7 +33,9 @@ export function AuthButton() {
         }}
       >
         <LogIn size={16} style={styles.icon} />
-        {!language || language === 'ru' ? 'Войти' : 'Sign In'}
+        <span style={styles.label}>
+          {!language || language === 'ru' ? 'Войти' : 'Sign In'}
+        </span>
       </button>
     );
   }
@@ -53,13 +55,22 @@ const styles = {
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     gap: '6px',
     transition: 'all 0.15s',
     fontFamily: 'inherit',
+    lineHeight: 1,
     boxShadow: '0 10px 24px rgba(0, 0, 0, 0.12)',
   } as const,
 
   icon: {
     flexShrink: 0,
+    display: 'block',
+  } as const,
+
+  label: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    lineHeight: 1,
   } as const,
 };

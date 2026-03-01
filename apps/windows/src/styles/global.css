@@ -6,9 +6,13 @@
   --border2: rgba(255,255,255,0.12);
   --text: #f0f0f0;
   --muted: #6b6b7a;
-  --accent: #7c6af5;
-  --accent2: #a78bfa;
-  --accent-active: rgba(124,106,245,0.15);
+  --accent: #FF5F6D;
+  --accent2: #FFC371;
+  --accent-active: rgba(255, 95, 109, 0.16);
+  --accent-muted: rgba(255, 95, 109, 0.10);
+  --accent-warm-muted: rgba(255, 195, 113, 0.12);
+  --accent-glow: rgba(255, 95, 109, 0.14);
+  --accent-warm-glow: rgba(255, 195, 113, 0.10);
   --green: #34d399;
   --red: #f87171;
   --amber: #fbbf24;
@@ -22,9 +26,13 @@
   --border2: rgba(0,0,0,0.18);
   --text: #0a0a0a;
   --muted: #1a1a1a;
-  --accent: #7c6af5;
-  --accent2: #9775fa;
-  --accent-active: rgba(124,106,245,0.2);
+  --accent: #FF5F6D;
+  --accent2: #FFC371;
+  --accent-active: rgba(255, 95, 109, 0.16);
+  --accent-muted: rgba(255, 95, 109, 0.10);
+  --accent-warm-muted: rgba(255, 195, 113, 0.12);
+  --accent-glow: rgba(255, 95, 109, 0.14);
+  --accent-warm-glow: rgba(255, 195, 113, 0.10);
   --green: #22c55e;
   --red: #ef4444;
   --amber: #f59e0b;
@@ -142,7 +150,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(124, 106, 245, 0.5);
+  background: rgba(255, 95, 109, 0.5);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -161,7 +169,7 @@ body {
 
 /* Scrollbar hover state for Firefox */
 *:hover {
-  scrollbar-color: rgba(124, 106, 245, 0.5) transparent;
+  scrollbar-color: rgba(255, 95, 109, 0.5) transparent;
 }
 
 /* Responsive breakpoints */
