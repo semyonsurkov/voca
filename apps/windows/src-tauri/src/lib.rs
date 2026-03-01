@@ -19,7 +19,7 @@ use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::Media::Audio::{
     PlaySoundA, IMMDeviceEnumerator, MMDeviceEnumerator, SND_MEMORY, SND_NODEFAULT, eMultimedia, eRender,
 };
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
 };
@@ -161,6 +161,37 @@ fn restore_audio_ducking_volume(target_volume: f32) -> Result<(), String> {
             .SetMasterVolumeLevelScalar(target_volume, std::ptr::null())
             .map_err(|error| format!("Failed to restore audio volume: {}", error))
     })
+}
+
+fn is_audio_playback_active() -> Result<bool, String> {
+    let init_result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let should_uninitialize = init_result.is_ok();
+
+    if !should_uninitialize && init_result != RPC_E_CHANGED_MODE {
+        return Err(format!("Failed to initialize COM for audio meter: {}", init_result));
+    }
+
+    let result = (|| {
+        let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+            .map_err(|error| format!("Failed to create audio device enumerator: {}", error))?;
+        let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) }
+            .map_err(|error| format!("Failed to get default audio endpoint: {}", error))?;
+        let meter: IAudioMeterInformation = unsafe { device.Activate(CLSCTX_ALL, None) }
+            .map_err(|error| format!("Failed to activate audio meter: {}", error))?;
+        let peak = unsafe {
+            meter
+                .GetPeakValue()
+                .map_err(|error| format!("Failed to read audio peak meter: {}", error))?
+        };
+
+        Ok(peak > 0.015)
+    })();
+
+    if should_uninitialize {
+        unsafe { CoUninitialize() };
+    }
+
+    result
 }
 
 fn recover_audio_ducking_state_on_startup() {
@@ -486,6 +517,21 @@ fn play_recording_feedback(sound: RecordingFeedbackSound) -> Result<(), String> 
 
 #[tauri::command]
 fn begin_audio_ducking(runtime: State<'_, AudioDuckingRuntime>) -> Result<(), String> {
+    {
+        let state = runtime
+            .state
+            .lock()
+            .map_err(|_| "Failed to lock audio ducking state".to_string())?;
+
+        if state.active {
+            return Ok(());
+        }
+    }
+
+    if !is_audio_playback_active()? {
+        return Ok(());
+    }
+
     let mut state = runtime
         .state
         .lock()

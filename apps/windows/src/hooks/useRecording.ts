@@ -326,19 +326,33 @@ export function useRecording() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<BlobPart[]>([]);
   const recordedMimeTypeRef = useRef<string | null>(null);
+  const duckingTimerRef = useRef<number | null>(null);
   const samplesRef = useRef<Float32Array[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isStartingRef = useRef(false);
   const isStoppingRef = useRef(false);
+  const isRecordingRef = useRef(isRecording);
   const isLoadingRef = useRef(false);
   const lifecycleTokenRef = useRef(0);
   const dictationSoundEffectsRef = useRef(dictationSoundEffects);
   const muteMusicWhileDictatingRef = useRef(muteMusicWhileDictating);
+  const pendingCompletedTranscriptRef = useRef<string | null>(null);
 
   const queueManager = getQueueManager();
   const [queueLength, setQueueLength] = useState(0);
 
+  const clearPendingDuckingTimer = () => {
+    if (duckingTimerRef.current !== null) {
+      window.clearTimeout(duckingTimerRef.current);
+      duckingTimerRef.current = null;
+    }
+  };
+
   isLoadingRef.current = isLoading;
+
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
 
   useEffect(() => {
     dictationSoundEffectsRef.current = dictationSoundEffects;
@@ -347,6 +361,23 @@ export function useRecording() {
   useEffect(() => {
     muteMusicWhileDictatingRef.current = muteMusicWhileDictating;
   }, [muteMusicWhileDictating]);
+
+  useEffect(() => {
+    if (isRecording || isLoading) {
+      return;
+    }
+
+    if (!pendingCompletedTranscriptRef.current) {
+      return;
+    }
+
+    setTranscript(pendingCompletedTranscriptRef.current);
+    pendingCompletedTranscriptRef.current = null;
+  }, [isLoading, isRecording]);
+
+  useEffect(() => () => {
+    clearPendingDuckingTimer();
+  }, []);
 
   // Подписываемся на изменения очереди
   useEffect(() => {
@@ -383,6 +414,13 @@ export function useRecording() {
 
       // Вставляем каждый завершённый элемент в активное поле
       pasteIntoActiveInput(transcript).catch(console.error);
+
+      pendingCompletedTranscriptRef.current = transcript;
+
+      if (!isRecordingRef.current && !isLoadingRef.current) {
+        setTranscript(transcript);
+        pendingCompletedTranscriptRef.current = null;
+      }
     };
 
     const handleQueueItemFailed = (e: Event) => {
@@ -624,14 +662,23 @@ export function useRecording() {
         void invoke('play_recording_feedback', { sound: 'start' }).catch(() => {});
       }
 
-      if (muteMusicWhileDictatingRef.current) {
-        void invoke('begin_audio_ducking').catch((duckingError) => {
-          console.error('Failed to lower system volume:', duckingError);
-        });
-      }
+        streamRef.current = stream;
+        recordedChunksRef.current = [];
 
-      streamRef.current = stream;
-      recordedChunksRef.current = [];
+        if (muteMusicWhileDictatingRef.current) {
+          clearPendingDuckingTimer();
+          duckingTimerRef.current = window.setTimeout(() => {
+            duckingTimerRef.current = null;
+
+            if (startToken !== lifecycleTokenRef.current || !streamRef.current || isStoppingRef.current) {
+              return;
+            }
+
+            void invoke('begin_audio_ducking').catch((duckingError) => {
+              console.error('Failed to lower system volume:', duckingError);
+            });
+          }, 140);
+        }
 
       const compressedMimeType = getCompressedAudioMimeType();
       recordedMimeTypeRef.current = compressedMimeType;
@@ -686,6 +733,7 @@ export function useRecording() {
       }, 1000);
 
     } catch (err) {
+      clearPendingDuckingTimer();
       setError(getUiText().micError);
       setIsRecording(false);
     } finally {
@@ -701,7 +749,8 @@ export function useRecording() {
       return;
     }
 
-    isStoppingRef.current = true;
+      isStoppingRef.current = true;
+      clearPendingDuckingTimer();
     try {
       // Инвалидируем любой незавершённый старт, чтобы его async-хвост не создал новый таймер.
       lifecycleTokenRef.current += 1;
@@ -820,9 +869,6 @@ export function useRecording() {
             recognitionLanguage,
             targetApp: await invoke<string | null>('get_active_window_info').catch(() => null),
           });
-
-          // Сразу очищаем transcript чтобы пользователь мог начать новую запись
-          setTranscript('');
           return;
         }
 

@@ -9,6 +9,7 @@ import { History } from './components/history/History';
 import { Stats } from './components/stats/Stats';
 import { Settings } from './components/settings/Settings';
 import { AuthScreen } from './components/auth/AuthScreen';
+import { AuthButton } from './components/auth/AuthButton';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { HotkeyProvider, useHotkey } from './contexts/HotkeyContext';
@@ -284,9 +285,9 @@ function AppContent() {
     return <div style={fallbackStyle}>{userInitials}</div>;
   };
 
-  const renderAccountPanel = () => {
+  const renderHeaderAction = () => {
     if (!user || mode !== 'account') {
-      return null;
+      return <AuthButton />;
     }
 
     return (
@@ -365,7 +366,7 @@ function AppContent() {
       ) : (
         <div />
       )}
-      {renderAccountPanel()}
+      {renderHeaderAction()}
     </div>
   );
 
