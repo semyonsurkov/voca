@@ -245,6 +245,49 @@ export async function listTranscriptHistory(): Promise<TranscriptHistoryEntry[]>
   }));
 }
 
+// Поиск по истории с фильтрацией
+export async function searchTranscriptHistory(query: string): Promise<TranscriptHistoryEntry[]> {
+  const auth = await getAuthenticatedClient();
+  if (!auth) {
+    // Локальный поиск
+    const entries = readLocalHistory();
+    if (!query.trim()) {
+      return entries;
+    }
+    const normalizedQuery = query.trim().toLowerCase();
+    return entries.filter((entry) =>
+      entry.transcript.toLowerCase().includes(normalizedQuery)
+    );
+  }
+
+  // Поиск в БД через Supabase
+  let dbQuery = auth.supabase
+    .from('transcript_requests')
+    .select('id, transcript, word_count, character_count, duration_seconds, transcription_mode, recognition_language, target_app, created_at');
+
+  if (query.trim()) {
+    dbQuery = dbQuery.ilike('transcript', `%${query.trim()}%`);
+  }
+
+  const { data, error } = await dbQuery.order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((entry) => ({
+    id: entry.id,
+    transcript: entry.transcript,
+    wordCount: entry.word_count,
+    characterCount: entry.character_count,
+    durationSeconds: entry.duration_seconds,
+    transcriptionMode: entry.transcription_mode,
+    recognitionLanguage: entry.recognition_language,
+    targetApp: entry.target_app,
+    createdAt: entry.created_at,
+  }));
+}
+
 export async function getUserUsageStats(): Promise<UserUsageStats | null> {
   const auth = await getAuthenticatedClient();
   if (!auth) {

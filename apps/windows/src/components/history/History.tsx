@@ -1,9 +1,10 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   listTranscriptHistory,
+  searchTranscriptHistory,
   TRANSCRIPT_HISTORY_UPDATED_EVENT,
   type TranscriptHistoryEntry,
 } from '../../lib/transcriptHistory';
@@ -83,7 +84,6 @@ function HistoryItemCard({
   charactersLabel,
   modeOnlineLabel,
   modeOfflineLabel,
-  copyLabel,
 }: {
   item: TranscriptHistoryEntry;
   language: 'ru' | 'en';
@@ -91,10 +91,10 @@ function HistoryItemCard({
   charactersLabel: string;
   modeOnlineLabel: string;
   modeOfflineLabel: string;
-  copyLabel: string;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showCopyPopup, setShowCopyPopup] = useState(false);
   const displayText = item.transcript || (language === 'ru' ? 'Пустое распознавание' : 'Empty transcription');
   const canCopy = Boolean(item.transcript);
   const canExpand = displayText.length > 180;
@@ -109,7 +109,11 @@ function HistoryItemCard({
     try {
       await navigator.clipboard.writeText(item.transcript);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      setShowCopyPopup(true);
+      window.setTimeout(() => {
+        setCopied(false);
+        setShowCopyPopup(false);
+      }, 2000);
     } catch (error) {
       console.error('Failed to copy transcript:', error);
     }
@@ -155,17 +159,25 @@ function HistoryItemCard({
       </div>
 
       <div style={styles.itemActions}>
-        <button
-          type="button"
-          style={{
-            ...styles.copyButton,
-            ...(canCopy ? {} : styles.copyButtonDisabled),
-          }}
-          onClick={handleCopy}
-          disabled={!canCopy}
-        >
-          {copied ? 'OK' : copyLabel}
-        </button>
+        <div style={styles.copyButtonWrapper}>
+          <button
+            type="button"
+            style={{
+              ...styles.copyIconButton,
+              ...(canCopy ? {} : styles.copyButtonDisabled),
+            }}
+            onClick={handleCopy}
+            disabled={!canCopy}
+            title={canCopy ? (copied ? (language === 'ru' ? 'Скопировано!' : 'Copied!') : (language === 'ru' ? 'Копировать' : 'Copy')) : undefined}
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+          </button>
+          {showCopyPopup && (
+            <div style={styles.copyPopup}>
+              {language === 'ru' ? 'Скопировано!' : 'Copied!'}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -187,42 +199,46 @@ export function History() {
     return () => window.removeEventListener(TRANSCRIPT_HISTORY_UPDATED_EVENT, handleRefresh);
   }, []);
 
+  // Загружаем историю с учетом поиска
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
     setLoadError(null);
 
-    listTranscriptHistory()
-      .then((history) => {
+    const loadHistory = async () => {
+      try {
+        let history: TranscriptHistoryEntry[];
+        if (search.trim()) {
+          history = await searchTranscriptHistory(search);
+        } else {
+          history = await listTranscriptHistory();
+        }
+
         if (!cancelled) {
           setItems(history);
         }
-      })
-      .catch((error) => {
+      } catch (error) {
         if (!cancelled) {
           setLoadError(error instanceof Error ? error.message : String(error));
           setItems([]);
         }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) {
           setIsLoading(false);
         }
-      });
+      }
+    };
+
+    loadHistory();
 
     return () => {
       cancelled = true;
     };
-  }, [mode, refreshTick, user?.id]);
+  }, [mode, refreshTick, user?.id, search]);
 
+  // Клиентская фильтрация по времени (так как поиск в БД не учитывает timeframe)
   const filteredItems = items.filter((item) => {
-    const normalizedSearch = search.trim().toLowerCase();
-    const matchesText =
-      !normalizedSearch ||
-      item.transcript.toLowerCase().includes(normalizedSearch) ||
-      (!item.transcript && (normalizedSearch.includes('empty') || normalizedSearch.includes('пуст')));
-
-    return matchesText && isWithinWindow(item.createdAt, timeframe);
+    return isWithinWindow(item.createdAt, timeframe);
   });
 
   const filters: Array<{ id: HistoryWindow; label: string }> = [
@@ -292,7 +308,6 @@ export function History() {
               charactersLabel={t.history.characters}
               modeOnlineLabel={t.history.modeOnline}
               modeOfflineLabel={t.history.modeOffline}
-              copyLabel={t.history.copy}
             />
           ))}
         </div>
@@ -503,6 +518,45 @@ const styles = {
     marginTop: '12px',
   } as const,
 
+  copyButtonWrapper: {
+    position: 'relative' as const,
+    display: 'inline-block',
+  } as const,
+
+  copyIconButton: {
+    padding: '8px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    transition: 'all 0.15s',
+  } as const,
+
+  copyButtonDisabled: {
+    opacity: 0.45,
+    cursor: 'default',
+  } as const,
+
+  copyPopup: {
+    position: 'absolute' as const,
+    top: '100%',
+    right: 0,
+    marginTop: '6px',
+    padding: '6px 10px',
+    borderRadius: '6px',
+    background: 'var(--text)',
+    color: 'var(--surface)',
+    fontSize: '11px',
+    fontWeight: 500,
+    whiteSpace: 'nowrap' as const,
+    animation: 'fadeIn 0.2s ease-out',
+    pointerEvents: 'none' as const,
+  } as const,
+
   copyButton: {
     padding: '8px 12px',
     borderRadius: '8px',
@@ -512,11 +566,6 @@ const styles = {
     cursor: 'pointer',
     fontSize: '12px',
     fontFamily: 'inherit',
-  } as const,
-
-  copyButtonDisabled: {
-    opacity: 0.45,
-    cursor: 'default',
   } as const,
 
   emptyState: {

@@ -191,7 +191,7 @@ export function Stats() {
 
 const styles = {
   container: {
-    margin: '0 0 20px',
+    marginBottom: '20px',
     display: 'flex',
     flexDirection: 'column' as const,
     gap: '10px',
