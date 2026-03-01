@@ -1,32 +1,58 @@
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useState, useEffect, useRef } from 'react';
 
 interface StatItem {
   value: string;
   labelKey: 'wordsToday' | 'recordingTime';
 }
 
-const getStats = (): StatItem[] => [
+const getStats = (language: 'ru' | 'en'): StatItem[] => [
   { value: '2 847', labelKey: 'wordsToday' },
-  { value: '38 мин', labelKey: 'recordingTime' },
+  { value: language === 'en' ? '38 min' : '38 мин', labelKey: 'recordingTime' },
 ];
 
 export function Stats() {
-  const { t } = useLanguage();
-  const stats = getStats();
+  const { t, language } = useLanguage();
+  const stats = getStats(language);
+  const [isCompact, setIsCompact] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const checkSize = () => {
+      setIsCompact(container.clientWidth < 560);
+    };
+
+    checkSize();
+
+    const observer = new ResizeObserver(() => {
+      checkSize();
+    });
+
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div style={styles.container}>
-      <div style={styles.card}>
+    <div ref={containerRef} style={{...styles.container, ...(isCompact && styles.containerCompact)}}>
+      <div style={{...styles.card, ...(isCompact && styles.cardCompact)}}>
         {stats.map((stat, index) => (
           <div
             key={index}
             style={{
               ...styles.item,
-              ...(index === stats.length - 1 && styles.itemLast),
+              ...(isCompact && styles.itemCompact),
+              ...(index === stats.length - 1
+                ? (isCompact ? styles.itemLastCompact : styles.itemLast)
+                : null),
             }}
           >
-            <div style={styles.value}>{stat.value}</div>
-            <div style={styles.label}>{t.stats[stat.labelKey]}</div>
+            <div style={{...styles.value, ...(isCompact && styles.valueCompact)}}>{stat.value}</div>
+            <div style={{...styles.label, ...(isCompact && styles.labelCompact)}}>{t.stats[stat.labelKey]}</div>
           </div>
         ))}
       </div>
@@ -35,17 +61,24 @@ export function Stats() {
 }
 
 const styles = {
-  container: {
-    padding: '0 24px 24px',
-  } as const,
+  container: {} as const,
+
+  containerCompact: {} as const,
 
   card: {
+    margin: '0 16px',
     background: 'var(--surface2)',
     border: '1px solid var(--border2)',
-    borderRadius: '12px',
+    borderRadius: '10px',
     padding: '20px 24px',
     display: 'flex',
-    gap: 0,
+    gap: '0px',
+  } as const,
+
+  cardCompact: {
+    margin: '0 16px',
+    padding: '16px',
+    flexDirection: 'column' as const,
   } as const,
 
   item: {
@@ -54,8 +87,22 @@ const styles = {
     borderRight: '1px solid var(--border)',
   } as const,
 
+  itemCompact: {
+    borderRight: 'none',
+    borderBottom: '1px solid var(--border)',
+    paddingBottom: '12px',
+    marginBottom: '12px',
+  } as const,
+
   itemLast: {
     borderRight: 'none',
+  } as const,
+
+  itemLastCompact: {
+    borderRight: 'none',
+    borderBottom: 'none',
+    paddingBottom: 0,
+    marginBottom: 0,
   } as const,
 
   value: {
@@ -68,8 +115,16 @@ const styles = {
     marginBottom: '4px',
   } as const,
 
+  valueCompact: {
+    fontSize: '22px',
+  } as const,
+
   label: {
     fontSize: '12px',
     color: 'var(--muted)',
+  } as const,
+
+  labelCompact: {
+    fontSize: '11px',
   } as const,
 };

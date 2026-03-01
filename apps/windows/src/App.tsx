@@ -10,6 +10,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
 import { initAudioContext } from './utils/soundEffects';
+import { invoke } from '@tauri-apps/api/core';
 import { useRecordingIndicator } from './hooks/useRecordingIndicator';
 import { type TabId } from '@voca/shared';
 import './styles/global.css';
@@ -18,6 +19,19 @@ function AppContent() {
   const { t } = useLanguage();
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
+  const uiText = t.sidebar.dictation === 'Dictation'
+    ? {
+        transcribing: 'Recognizing...',
+        transcriptPlaceholder: 'Click the field below and start dictating...',
+        statsSubtitle: 'Your usage metrics',
+        statsPlaceholder: 'Detailed usage statistics will appear here.',
+      }
+    : {
+        transcribing: 'Распознаю...',
+        transcriptPlaceholder: 'Нажмите в поле ниже и начните диктовку...',
+        statsSubtitle: 'Ваши показатели использования',
+        statsPlaceholder: 'Здесь будет подробная статистика использования',
+      };
 
   // Показываем индикатор записи при старте
   useRecordingIndicator(isRecording);
@@ -31,6 +45,25 @@ function AppContent() {
   // Инициализация AudioContext при первом рендере
   useEffect(() => {
     initAudioContext();
+  }, []);
+
+  // Проверяем наличие whisper runtime на старте, но ставим его по требованию
+  // прямо перед первым оффлайн-распознаванием. Так избегаем дублей/гонок в dev.
+  useEffect(() => {
+    const checkWhisperAvailability = async () => {
+      try {
+        const hasWhisper = await invoke<boolean>('check_whisper');
+        console.log(
+          hasWhisper
+            ? '✅ whisper runtime already exists'
+            : 'ℹ️ whisper runtime missing, it will be installed on first offline transcription'
+        );
+      } catch (error) {
+        console.error('❌ Failed to check whisper runtime:', error);
+      }
+    };
+
+    checkWhisperAvailability();
   }, []);
 
   // Push-to-talk: Pressed → старт, Released → стоп
@@ -90,7 +123,7 @@ function AppContent() {
       }
 
       // Если обе нажаты и запись не активна - стартуем
-      if (ctrlPressed && winPressed && !isRecording) {
+      if (ctrlPressed && winPressed && !isRecording && !isLoading) {
         console.log('🎤 Ctrl+Win pressed locally in WebView');
         e.preventDefault();
         startRef.current();
@@ -129,19 +162,21 @@ function AppContent() {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [isRecording]);
+  }, [isRecording, isLoading]);
 
-  const placeholderText = isLoading
-    ? 'Распознаю...'
+  const statusMessage = isLoading
+    ? uiText.transcribing
     : error
     ? error
-    : 'Нажмите в поле ниже и начните диктовку...';
+    : '';
+
+  const placeholderText = uiText.transcriptPlaceholder;
 
   const renderContent = () => {
     switch (activeTab) {
       case 'dictation':
         return (
-          <>
+          <div style={pageStyles.container}>
             <div style={headerStyles.container}>
               <div style={headerStyles.logo}>Voca</div>
             </div>
@@ -151,18 +186,20 @@ function AppContent() {
             <TranscriptBox
               text={transcript}
               placeholder={placeholderText}
+              statusMessage={statusMessage}
+              statusTone={error ? 'error' : 'default'}
               onChange={setTranscript}
               readOnly={isLoading}
               isLive={isRecording}
             />
 
             <Stats />
-          </>
+          </div>
         );
 
       case 'history':
         return (
-          <>
+          <div style={pageStyles.container}>
             <div style={headerStyles.container}>
               <div>
                 <div style={headerStyles.title}>{t.history.title}</div>
@@ -170,24 +207,24 @@ function AppContent() {
               </div>
             </div>
             <History />
-          </>
+          </div>
         );
 
       case 'stats':
         return (
-          <>
+          <div style={pageStyles.container}>
             <div style={headerStyles.container}>
               <div>
                 <div style={headerStyles.title}>{t.stats.title ?? t.stats.wordsToday}</div>
-                <div style={headerStyles.subtitle}>{t.stats.subtitle ?? 'Ваши показатели использования'}</div>
+                <div style={headerStyles.subtitle}>{t.stats.subtitle ?? uiText.statsSubtitle}</div>
               </div>
             </div>
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>📊</div>
               <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
-              <div style={styles.placeholderText}>{t.stats.totalWords ?? 'Здесь будет подробная статистика использования'}</div>
+              <div style={styles.placeholderText}>{t.stats.totalWords ?? uiText.statsPlaceholder}</div>
             </div>
-          </>
+          </div>
         );
 
       case 'settings':
@@ -195,7 +232,7 @@ function AppContent() {
 
       case 'integrations':
         return (
-          <>
+          <div style={pageStyles.container}>
             <div style={headerStyles.container}>
               <div>
                 <div style={headerStyles.title}>{t.integrations.title}</div>
@@ -207,12 +244,12 @@ function AppContent() {
               <div style={styles.placeholderTitle}>{t.integrations.comingSoon}</div>
               <div style={styles.placeholderText}>{t.integrations.comingSoonDesc}</div>
             </div>
-          </>
+          </div>
         );
 
       case 'ai-commands':
         return (
-          <>
+          <div style={pageStyles.container}>
             <div style={headerStyles.container}>
               <div>
                 <div style={headerStyles.title}>{t.aiCommands.title}</div>
@@ -224,16 +261,18 @@ function AppContent() {
               <div style={styles.placeholderTitle}>{t.aiCommands.comingSoon}</div>
               <div style={styles.placeholderText}>{t.aiCommands.comingSoonDesc}</div>
             </div>
-          </>
+          </div>
         );
 
       default:
         return (
-          <div style={styles.placeholder}>
-            <div style={styles.placeholderIcon}>🚧</div>
-            <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
-            <div style={styles.placeholderText}>
-              {t.common.inDevelopmentDesc.replace('{{section}}', activeTab)}
+          <div style={pageStyles.container}>
+            <div style={styles.placeholder}>
+              <div style={styles.placeholderIcon}>🚧</div>
+              <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
+              <div style={styles.placeholderText}>
+                {t.common.inDevelopmentDesc.replace('{{section}}', activeTab)}
+              </div>
             </div>
           </div>
         );
@@ -284,6 +323,17 @@ const headerStyles = {
     fontSize: '11px',
     color: 'var(--muted)',
     marginTop: '2px',
+  } as const,
+};
+
+const pageStyles = {
+  container: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
+    overflowX: 'hidden' as const,
   } as const,
 };
 

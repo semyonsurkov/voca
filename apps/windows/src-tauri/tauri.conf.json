@@ -15,9 +15,9 @@
         "label": "main",
         "title": "Voca",
         "width": 800,
-        "height": 600,
-        "minWidth": 550,
-        "minHeight": 550
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 800
       }
     ],
     "security": {

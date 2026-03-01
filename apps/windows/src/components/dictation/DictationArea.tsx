@@ -2,61 +2,82 @@ import { Mic } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useRecordingContext } from '../../contexts/RecordingContext';
 import { HOTKEYS } from '../../constants/hotkeys';
+import { useState, useEffect } from 'react';
 
 export function DictationArea() {
   const { t } = useLanguage();
   const { isRecording, isLoading, duration, toggle } = useRecordingContext();
+  const [isCompact, setIsCompact] = useState(false);
+  const transcribingText = t.dictation.startRecording === 'Start recording'
+    ? 'Recognizing...'
+    : 'Распознаю...';
+
+  useEffect(() => {
+    const checkSize = () => {
+      setIsCompact(window.innerWidth < 480);
+    };
+    checkSize();
+    window.addEventListener('resize', checkSize);
+    return () => window.removeEventListener('resize', checkSize);
+  }, []);
+
+  const waveBars = isCompact ? 20 : 40;
 
   return (
-    <div style={styles.container}>
+    <div style={{...styles.container, ...(isCompact && styles.containerCompact)}}>
       {/* Record controls */}
       <div style={styles.recordControls}>
         <button
           style={{
             ...styles.recordBtn,
             ...(isRecording && styles.recordBtnRecording),
+            ...(isCompact && styles.recordBtnCompact),
           }}
           onClick={toggle}
           disabled={isLoading}
           aria-label={isRecording ? t.dictation.stopRecording : t.dictation.startRecording}
         >
           <div style={styles.recordBtnInner}>
-            <Mic size={20} style={styles.micIcon} />
+            <Mic size={isCompact ? 16 : 20} style={styles.micIcon} />
           </div>
         </button>
         <div style={styles.recordInfo}>
-          <div style={styles.recordStatus}>
-            {isRecording && <div style={styles.recordDot} />}
+          <div style={{...styles.recordStatus, ...(isCompact && styles.recordStatusCompact)}}>
+            {isRecording && <div style={{...styles.recordDot, ...(isCompact && styles.recordDotCompact)}} />}
             {isLoading
-              ? 'Распознаю...'
+              ? transcribingText
               : isRecording
               ? t.dictation.recordingInProgress
+              : isCompact
+              ? t.dictation.pressToRecord.split(' ')[0] // Сокращаем текст на мобильных
               : t.dictation.pressToRecord}
           </div>
-          <div style={styles.recordTime}>
+          <div style={{...styles.recordTime, ...(isCompact && styles.recordTimeCompact)}}>
             {Math.floor(duration / 60)}:{(duration % 60).toString().padStart(2, '0')}
           </div>
         </div>
       </div>
 
       {/* Waveform visualization — shown during recording */}
-      <div style={styles.waveform}>
-        {isRecording && [...Array(40)].map((_, i) => (
+      <div style={{...styles.waveform, ...(isCompact && styles.waveformCompact)}}>
+        {isRecording && [...Array(waveBars)].map((_, i) => (
           <div
             key={i}
             style={{
               ...styles.waveBar,
-              height: `${25 - Math.abs(i - 19.5) * 0.6}px`,
+              height: `${isCompact ? 15 : 25 - Math.abs(i - (waveBars - 1) / 2) * (isCompact ? 0.5 : 0.6)}px`,
               animationDelay: `${i * 0.04}s`,
             }}
           />
         ))}
       </div>
 
-      {/* Shortcut hint */}
-      <div style={styles.shortcutHint}>
-        {t.dictation.shortcutHint} <kbd style={styles.kbd}>{HOTKEYS.RECORDING.keys.join(' + ')}</kbd> {t.dictation.forRecording}
-      </div>
+      {/* Shortcut hint - hide on very small screens */}
+      {!isCompact && (
+        <div style={styles.shortcutHint}>
+          {t.dictation.shortcutHint} <kbd style={styles.kbd}>{HOTKEYS.RECORDING.keys.join(' + ')}</kbd> {t.dictation.forRecording}
+        </div>
+      )}
     </div>
   );
 }
@@ -69,6 +90,11 @@ const styles = {
     alignItems: 'center',
     gap: '24px',
     borderBottom: '1px solid var(--border)',
+  } as const,
+
+  containerCompact: {
+    padding: '20px 16px 16px',
+    gap: '16px',
   } as const,
 
   recordControls: {
@@ -89,6 +115,11 @@ const styles = {
     background: 'transparent',
     transition: 'all 0.2s ease',
     flexShrink: 0,
+  } as const,
+
+  recordBtnCompact: {
+    width: '44px',
+    height: '44px',
   } as const,
 
   recordBtnRecording: {
@@ -121,6 +152,11 @@ const styles = {
     minWidth: '140px',
   } as const,
 
+  recordStatusCompact: {
+    fontSize: '12px',
+    minWidth: 'auto',
+  } as const,
+
   recordDot: {
     width: '8px',
     height: '8px',
@@ -129,11 +165,21 @@ const styles = {
     animation: 'blink 1s ease-in-out infinite',
   } as const,
 
+  recordDotCompact: {
+    width: '6px',
+    height: '6px',
+  } as const,
+
   recordTime: {
     fontSize: '13px',
     color: 'var(--muted)',
     marginTop: '4px',
     fontVariantNumeric: 'tabular-nums' as const,
+  } as const,
+
+  recordTimeCompact: {
+    fontSize: '11px',
+    marginTop: '2px',
   } as const,
 
   waveform: {
@@ -144,6 +190,11 @@ const styles = {
     justifyContent: 'center',
     gap: '2px',
     padding: '0 20px',
+  } as const,
+
+  waveformCompact: {
+    height: '40px',
+    padding: '0 12px',
   } as const,
 
   waveBar: {

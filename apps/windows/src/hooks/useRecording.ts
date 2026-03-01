@@ -42,7 +42,33 @@ function encodeWAV(samples: Float32Array, sampleRate: number): ArrayBuffer {
   return buffer;
 }
 
-const SILENCE_MESSAGE = "Voca не обнаружил слов в диктовке, поэтому это распознавание пусто.";
+function getUiLanguage(): 'ru' | 'en' {
+  return localStorage.getItem('language') === 'en' ? 'en' : 'ru';
+}
+
+function getUiText() {
+  return getUiLanguage() === 'en'
+    ? {
+        silence: 'Voca did not detect any spoken words, so this transcription is empty.',
+        pasteError: 'Could not paste text into the active field',
+        apiKeyMissing: 'OpenAI API key is not set. Add it in Settings or enable offline mode.',
+        genericError: 'Error: ',
+        modelMissing: 'No model selected. Choose a model in Settings.',
+        offlineError: 'Offline transcription error: ',
+        micError: 'Could not access the microphone',
+      }
+    : {
+        silence: 'Voca не обнаружил слов в диктовке, поэтому это распознавание пусто.',
+        pasteError: 'Не удалось вставить текст в активное поле',
+        apiKeyMissing: 'OpenAI API ключ не задан — добавьте в Настройках или включите оффлайн-режим',
+        genericError: 'Ошибка: ',
+        modelMissing: 'Модель не выбрана — выберите модель в Настройках',
+        offlineError: 'Ошибка оффлайн-распознавания: ',
+        micError: 'Не удалось получить доступ к микрофону',
+      };
+}
+
+const SILENCE_MESSAGE = getUiText().silence;
 const SILENCE_RMS_THRESHOLD = 0.01;
 const SILENCE_PEAK_THRESHOLD = 0.05;
 const MIN_DURATION_SECONDS = 0.5;
@@ -53,6 +79,7 @@ const NOISE_PEAK_MULTIPLIER = 2.5;
 const MIN_VOICED_RUN_FRAMES = 4;
 const MIN_TOTAL_VOICED_FRAMES = 8;
 const MIN_VOICED_RATIO = 0.08;
+const TIMESTAMP_LINE_PATTERN = /\[\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}\]\s*/g;
 
 function getCompressedAudioMimeType(): string | null {
   if (typeof MediaRecorder === 'undefined') {
@@ -188,8 +215,31 @@ function analyzeSpeechSignal(samples: Float32Array, sampleRate: number): SpeechA
 }
 
 function markRecordingAsSilent(setTranscript: (value: string) => void, setError: (value: string | null) => void) {
-  setTranscript(SILENCE_MESSAGE);
+  setTranscript(getUiText().silence);
   setError(null);
+}
+
+function normalizeTranscriptText(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(TIMESTAMP_LINE_PATTERN, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/([,.;:!?])(?=\S)/g, '$1 ')
+    .trim();
+}
+
+function getRecognitionLanguage(): string | null {
+  const stored = localStorage.getItem('recognition_language');
+  if (!stored || stored === 'auto') {
+    return null;
+  }
+
+  return stored;
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +293,10 @@ export function useRecording() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isStartingRef = useRef(false);
   const isStoppingRef = useRef(false);
+  const isLoadingRef = useRef(false);
   const lifecycleTokenRef = useRef(0);
+
+  isLoadingRef.current = isLoading;
 
   const pasteIntoActiveInput = useCallback(async (text: string) => {
     if (!text.trim() || text === SILENCE_MESSAGE) {
@@ -254,14 +307,23 @@ export function useRecording() {
       const autoSend = localStorage.getItem('auto_send') === 'true';
       await invoke('paste_text_to_active_window', { text, autoSend });
     } catch (err) {
-      setError('Не удалось вставить текст в активное поле');
+      setError(getUiText().pasteError);
     }
   }, []);
 
   const transcribeAudio = async (file: Blob, fileName: string) => {
+    const offlineMode = localStorage.getItem('offline_mode') === 'true';
+
+    // Если оффлайн-режим - используем локальную модель
+    if (offlineMode) {
+      await transcribeAudioOffline(file);
+      return;
+    }
+
+    // Онлайн-режим через OpenAI API
     const apiKey = localStorage.getItem('openai_api_key');
     if (!apiKey) {
-      setError('OpenAI API ключ не задан — добавьте в Настройках');
+      setError(getUiText().apiKeyMissing);
       return;
     }
 
@@ -276,6 +338,11 @@ export function useRecording() {
       formData.append('file', file, fileName);
       formData.append('model', 'whisper-1');
 
+      const recognitionLanguage = getRecognitionLanguage();
+      if (recognitionLanguage) {
+        formData.append('language', recognitionLanguage);
+      }
+
       const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}` },
@@ -288,7 +355,7 @@ export function useRecording() {
       }
 
       const data = await response.json();
-      let text = data.text ?? '';
+      let text = normalizeTranscriptText(data.text ?? '');
 
       // Логируем использование API
       const requestDuration = (Date.now() - startTime) / 1000;
@@ -320,7 +387,7 @@ export function useRecording() {
                      uselessPhrases.includes(cleanedText);
 
       if (isEmpty) {
-        text = SILENCE_MESSAGE;
+        text = getUiText().silence;
       }
 
       setTranscript(text);
@@ -332,16 +399,95 @@ export function useRecording() {
         emitTo('recording', 'transcript-update', text).catch(() => {});
       }
     } catch (err) {
-      setError('Ошибка: ' + (err instanceof Error ? err.message : String(err)));
+      setError(getUiText().genericError + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsLoading(false);
     }
   };
 
+  // Оффлайн транскрибация через локальную модель
+  const transcribeAudioOfflineBytes = async (audioData: Uint8Array) => {
+    const selectedModel = localStorage.getItem('whisper_model');
+
+    if (!selectedModel) {
+      setError(getUiText().modelMissing);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      console.log('🎤 Using offline model:', selectedModel);
+      console.log('📁 Audio file size:', (audioData.byteLength / 1024).toFixed(2), 'KB');
+      console.log('📁 Audio byte length:', audioData.byteLength);
+
+      // Читаем настройку быстрого режима
+      const fastMode = localStorage.getItem('whisper_fast_mode') === 'true';
+      const recognitionLanguage = getRecognitionLanguage();
+
+      // Вызываем Rust команду для транскрибации
+      const text = await invoke<string>('transcribe_offline', {
+        audioData: Array.from(audioData),
+        modelName: selectedModel,
+        fastMode,
+        recognitionLanguage,
+      });
+
+      const normalizedText = normalizeTranscriptText(text);
+
+      // Валидация: убираем мусор и короткие бесполезные фразы
+      const cleanedText = normalizedText.toLowerCase();
+      const uselessPhrases = [
+        'thank you',
+        'thanks',
+        'thank you.',
+        'thanks.',
+        'thank',
+        'ok',
+        'okay',
+        'yes',
+        'no',
+        'hello',
+        'hi',
+        'hey',
+        'bye',
+        'goodbye',
+      ];
+
+      const isEmpty = !cleanedText ||
+                     cleanedText === '.' ||
+                     cleanedText.match(/^[\s.]+$/) ||
+                     cleanedText.length < 5 ||
+                     uselessPhrases.includes(cleanedText);
+
+      const finalText = isEmpty ? getUiText().silence : normalizedText;
+
+      setTranscript(finalText);
+      await pasteIntoActiveInput(finalText);
+
+      // Отправляем в окно записи, если есть валидный текст
+      if (finalText && finalText !== getUiText().silence) {
+        emit('transcript-update', finalText).catch(() => {});
+        emitTo('recording', 'transcript-update', finalText).catch(() => {});
+      }
+    } catch (err) {
+      setError(getUiText().offlineError + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const transcribeAudioOffline = async (file: Blob) => {
+    const arrayBuffer = await file.arrayBuffer();
+    await transcribeAudioOfflineBytes(new Uint8Array(arrayBuffer));
+  };
+
   const startRecording = useCallback(async () => {
     // Guard: не запускаем повторно если уже идёт запись
     // (OS auto-repeat шлёт много Pressed событий пока клавиша зажата)
-    if (audioCtxRef.current || isStartingRef.current || isStoppingRef.current) return;
+    // Также не даём начинать новую запись, пока предыдущая ещё распознаётся.
+    if (isLoadingRef.current || audioCtxRef.current || isStartingRef.current || isStoppingRef.current) return;
 
     isStartingRef.current = true;
     const startToken = ++lifecycleTokenRef.current;
@@ -427,7 +573,7 @@ export function useRecording() {
       }, 1000);
 
     } catch (err) {
-      setError('Не удалось получить доступ к микрофону');
+      setError(getUiText().micError);
       setIsRecording(false);
     } finally {
       isStartingRef.current = false;
@@ -527,12 +673,13 @@ export function useRecording() {
       }
 
       if (merged.length > 0) {
+        const offlineMode = localStorage.getItem('offline_mode') === 'true';
         const compressedMimeType = recordedMimeTypeRef.current;
         const compressedChunks = recordedChunksRef.current;
         recordedChunksRef.current = [];
         recordedMimeTypeRef.current = null;
 
-        if (compressedMimeType && compressedChunks.length > 0) {
+        if (!offlineMode && compressedMimeType && compressedChunks.length > 0) {
           const extension = compressedMimeType.includes('ogg') ? 'ogg' : 'webm';
           const compressedAudio = new Blob(compressedChunks, { type: compressedMimeType });
           await transcribeAudio(compressedAudio, `audio.${extension}`);
@@ -540,6 +687,11 @@ export function useRecording() {
         }
 
         const wav = encodeWAV(merged, sampleRate);
+        if (offlineMode) {
+          await transcribeAudioOfflineBytes(new Uint8Array(wav));
+          return;
+        }
+
         await transcribeAudio(new Blob([wav], { type: 'audio/wav' }), 'audio.wav');
       }
     } finally {

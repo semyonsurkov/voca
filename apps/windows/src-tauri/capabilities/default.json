@@ -18,5 +18,31 @@
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
     "global-shortcut:allow-is-registered"
-  ]
+  ],
+  "objects": [{
+    "identifier": "whisper-commands",
+    "allow": [
+      {
+        "cmd": "get_downloaded_models"
+      },
+      {
+        "cmd": "delete_model"
+      },
+      {
+        "cmd": "get_model_size"
+      },
+      {
+        "cmd": "download_model"
+      },
+      {
+        "cmd": "transcribe_offline"
+      },
+      {
+        "cmd": "check_whisper"
+      },
+      {
+        "cmd": "download_whisper"
+      }
+    ]
+  }]
 }

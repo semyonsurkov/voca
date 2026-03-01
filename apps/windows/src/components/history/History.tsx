@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
 
 interface HistoryItem {
   id: string;
@@ -11,39 +12,71 @@ interface HistoryItem {
   duration: string;
 }
 
-const mockHistory: HistoryItem[] = [
-  {
-    id: '1',
-    icon: '📩',
-    iconBg: 'rgba(52,211,153,0.15)',
-    text: 'Привет! Да, я видел твоё сообщение. Давай созвонимся в четверг в 15:00. Обсудим детали проекта и согласуем следующий этап разработки. Нужно также обсудить бюджет и сроки.',
-    time: '12 мин назад',
-    app: 'Telegram',
-    duration: '0:12',
-  },
-  {
-    id: '2',
-    icon: '💡',
-    iconBg: 'rgba(124,106,245,0.15)',
-    text: 'Идея: добавить в приложение режим повторения слов по интервалу забывания. Это поможет пользователям лучше запоминать материал и улучшит retention.',
-    time: '1 час назад',
-    app: 'Notion',
-    duration: '0:31',
-  },
-  {
-    id: '3',
-    icon: '📋',
-    iconBg: 'rgba(251,191,36,0.15)',
-    text: 'Task: реализовать экран онбординга с тремя шагами. Использовать Expo Router и добавить анимации переходов между экранами.',
-    time: 'Вчера, 19:40',
-    app: 'VS Code',
-    duration: '0:45',
-  },
-];
+function getMockHistory(language: 'ru' | 'en'): HistoryItem[] {
+  return language === 'en'
+    ? [
+        {
+          id: '1',
+          icon: '📩',
+          iconBg: 'rgba(52,211,153,0.15)',
+          text: 'Hi! Yes, I saw your message. Let’s jump on a call on Thursday at 3:00 PM. We can review the project details, align on the next development stage, and discuss budget and timeline.',
+          time: '12 min ago',
+          app: 'Telegram',
+          duration: '0:12',
+        },
+        {
+          id: '2',
+          icon: '💡',
+          iconBg: 'rgba(124,106,245,0.15)',
+          text: 'Idea: add a spaced repetition mode for words inside the app. It should help users memorize material better and improve retention.',
+          time: '1 hour ago',
+          app: 'Notion',
+          duration: '0:31',
+        },
+        {
+          id: '3',
+          icon: '📋',
+          iconBg: 'rgba(251,191,36,0.15)',
+          text: 'Task: build a three-step onboarding screen. Use Expo Router and add transition animations between the screens.',
+          time: 'Yesterday, 7:40 PM',
+          app: 'VS Code',
+          duration: '0:45',
+        },
+      ]
+    : [
+        {
+          id: '1',
+          icon: '📩',
+          iconBg: 'rgba(52,211,153,0.15)',
+          text: 'Привет! Да, я видел твоё сообщение. Давай созвонимся в четверг в 15:00. Обсудим детали проекта и согласуем следующий этап разработки. Нужно также обсудить бюджет и сроки.',
+          time: '12 мин назад',
+          app: 'Telegram',
+          duration: '0:12',
+        },
+        {
+          id: '2',
+          icon: '💡',
+          iconBg: 'rgba(124,106,245,0.15)',
+          text: 'Идея: добавить в приложение режим повторения слов по интервалу забывания. Это поможет пользователям лучше запоминать материал и улучшит retention.',
+          time: '1 час назад',
+          app: 'Notion',
+          duration: '0:31',
+        },
+        {
+          id: '3',
+          icon: '📋',
+          iconBg: 'rgba(251,191,36,0.15)',
+          text: 'Task: реализовать экран онбординга с тремя шагами. Использовать Expo Router и добавить анимации переходов между экранами.',
+          time: 'Вчера, 19:40',
+          app: 'VS Code',
+          duration: '0:45',
+        },
+      ];
+}
 
 const MAX_LINES_COLLAPSED = 2;
 
-function HistoryItem({ item }: { item: HistoryItem }) {
+function HistoryItem({ item, isCompact }: { item: HistoryItem; isCompact: boolean }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const shouldCollapse = item.text.length > 80;
@@ -51,16 +84,17 @@ function HistoryItem({ item }: { item: HistoryItem }) {
 
   return (
     <div
-      style={styles.item}
+      style={{...styles.item, ...(isCompact && styles.itemCompact)}}
       onClick={() => showExpandButton && setIsExpanded(!isExpanded)}
     >
-      <div style={{ ...styles.icon, background: item.iconBg }}>
+      <div style={{ ...styles.icon, ...(isCompact && styles.iconCompact), background: item.iconBg }}>
         {item.icon}
       </div>
       <div style={styles.body}>
         <div style={styles.textWrapper}>
           <div style={{
             ...styles.text,
+            ...(isCompact && styles.textCompact),
             display: showExpandButton && !isExpanded ? '-webkit-box' : 'block',
             WebkitLineClamp: showExpandButton && !isExpanded ? MAX_LINES_COLLAPSED : 'unset',
             WebkitBoxOrient: 'vertical',
@@ -71,9 +105,9 @@ function HistoryItem({ item }: { item: HistoryItem }) {
             <div style={styles.fade} />
           )}
         </div>
-        <div style={styles.meta}>
+        <div style={{...styles.meta, ...(isCompact && styles.metaCompact)}}>
           <span style={styles.time}>{item.time}</span>
-          <span style={styles.app}>{item.app}</span>
+          {!isCompact && <span style={styles.app}>{item.app}</span>}
           <span style={styles.duration}>{item.duration}</span>
         </div>
       </div>
@@ -86,22 +120,38 @@ function HistoryItem({ item }: { item: HistoryItem }) {
           )}
         </div>
       )}
-      <div style={styles.copyBtn}>⎘</div>
+      <div style={{...styles.copyBtn, ...(isCompact && styles.copyBtnCompact)}}>⎘</div>
     </div>
   );
 }
 
 export function History() {
+  const { language } = useLanguage();
+  const [isCompact, setIsCompact] = useState(false);
+  const historyText = language === 'en'
+    ? { recent: 'Recent recordings', viewAll: 'View all' }
+    : { recent: 'Недавние записи', viewAll: 'Вся история' };
+  const mockHistory = getMockHistory(language);
+
+  useEffect(() => {
+    const checkSize = () => {
+      setIsCompact(window.innerWidth < 500);
+    };
+    checkSize();
+    window.addEventListener('resize', checkSize);
+    return () => window.removeEventListener('resize', checkSize);
+  }, []);
+
   return (
-    <div style={styles.container}>
+    <div style={{...styles.container, ...(isCompact && styles.containerCompact)}}>
       <div style={styles.header}>
-        <span style={styles.title}>Недавние записи</span>
-        <button style={styles.viewAllBtn}>Вся история</button>
+        <span style={styles.title}>{historyText.recent}</span>
+        <button style={styles.viewAllBtn}>{historyText.viewAll}</button>
       </div>
 
       <div style={styles.list}>
         {mockHistory.map((item) => (
-          <HistoryItem key={item.id} item={item} />
+          <HistoryItem key={item.id} item={item} isCompact={isCompact} />
         ))}
       </div>
     </div>
@@ -114,6 +164,10 @@ const styles = {
     flex: 1,
     display: 'flex',
     flexDirection: 'column' as const,
+  } as const,
+
+  containerCompact: {
+    padding: '12px 16px 16px',
   } as const,
 
   header: {
@@ -129,6 +183,9 @@ const styles = {
     color: 'var(--muted)',
     letterSpacing: '0.05em',
     textTransform: 'uppercase' as const,
+    overflow: 'hidden' as const,
+    textOverflow: 'ellipsis' as const,
+    whiteSpace: 'nowrap' as const,
   } as const,
 
   viewAllBtn: {
@@ -146,6 +203,8 @@ const styles = {
     display: 'flex',
     flexDirection: 'column' as const,
     gap: '8px',
+    width: '100%',
+    minWidth: 0,
   } as const,
 
   item: {
@@ -158,6 +217,14 @@ const styles = {
     display: 'flex',
     alignItems: 'flex-start' as const,
     gap: '12px',
+    width: '100%',
+    minWidth: 0,
+    boxSizing: 'border-box' as const,
+  } as const,
+
+  itemCompact: {
+    padding: '10px 12px',
+    gap: '10px',
   } as const,
 
   icon: {
@@ -169,6 +236,12 @@ const styles = {
     justifyContent: 'center',
     fontSize: '13px',
     flexShrink: 0,
+  } as const,
+
+  iconCompact: {
+    width: '26px',
+    height: '26px',
+    fontSize: '12px',
   } as const,
 
   body: {
@@ -185,6 +258,14 @@ const styles = {
     color: 'var(--text)',
     lineHeight: 1.5,
     overflow: 'hidden',
+    overflowWrap: 'break-word' as const,
+    wordBreak: 'break-word' as const,
+    minWidth: 0,
+  } as const,
+
+  textCompact: {
+    fontSize: '12px',
+    lineHeight: 1.4,
   } as const,
 
   fade: {
@@ -202,6 +283,13 @@ const styles = {
     alignItems: 'center' as const,
     gap: '8px',
     marginTop: '6px',
+    overflow: 'hidden' as const,
+    minWidth: 0,
+  } as const,
+
+  metaCompact: {
+    gap: '6px',
+    flexWrap: 'wrap' as const,
   } as const,
 
   time: {
@@ -244,5 +332,10 @@ const styles = {
     padding: '4px',
     transition: 'color 0.15s',
     flexShrink: 0,
+  } as const,
+
+  copyBtnCompact: {
+    fontSize: '14px',
+    padding: '2px',
   } as const,
 };

@@ -46,8 +46,8 @@ body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  min-width: 400px;
-  min-height: 450px;
+  min-width: 320px;
+  min-height: 400px;
 }
 
 /* Pulse animation for recording indicator */
@@ -162,4 +162,47 @@ body {
 /* Scrollbar hover state for Firefox */
 *:hover {
   scrollbar-color: rgba(124, 106, 245, 0.5) transparent;
+}
+
+/* Responsive breakpoints */
+@media (max-width: 640px) {
+  /* Mobile */
+}
+
+@media (max-width: 768px) {
+  /* Tablet */
+}
+
+@media (max-width: 1024px) {
+  /* Small desktop */
+}
+
+/* Hide scrollbar but keep functionality */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Text truncation utilities */
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

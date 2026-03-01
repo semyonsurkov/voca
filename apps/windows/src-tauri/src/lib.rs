@@ -1,8 +1,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Command;
+use std::io::Write;
 
-use rdev::{Event, EventType, Key, listen};
+use rdev::{EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_RETURN,
@@ -112,6 +116,699 @@ async fn toggle_recording_window(app: AppHandle) -> Result<bool, String> {
     }
 }
 
+/// Получить путь к директории с моделями
+fn get_models_dir() -> Result<PathBuf, String> {
+    let data_dir = dirs::data_local_dir()
+        .ok_or("Failed to get data directory")?;
+    let voca_dir = data_dir.join("voca");
+    let models_dir = voca_dir.join("models");
+
+    // Создаем директорию если её нет
+    std::fs::create_dir_all(&voca_dir).map_err(|e| format!("Failed to create voca directory: {}", e))?;
+    std::fs::create_dir_all(&models_dir).map_err(|e| format!("Failed to create models directory: {}", e))?;
+
+    Ok(models_dir)
+}
+
+/// Получить путь к файлу модели
+fn get_model_path(model_name: &str) -> Result<PathBuf, String> {
+    let models_dir = get_models_dir()?;
+    let filename = format!("ggml-{}.bin", model_name);
+    Ok(models_dir.join(filename))
+}
+
+fn cleanup_transcription_output_files(output_base: &Path) {
+    let _ = std::fs::remove_file(output_base);
+
+    for extension in ["txt", "json", "srt", "vtt", "lrc", "csv", "wts"] {
+        let _ = std::fs::remove_file(output_base.with_extension(extension));
+    }
+}
+
+fn cleanup_transcription_temp_files(audio_path: &Path, output_base: &Path) {
+    let _ = std::fs::remove_file(audio_path);
+    cleanup_transcription_output_files(output_base);
+}
+
+fn get_executable_dir() -> Result<PathBuf, String> {
+    let mut exe_dir = std::env::current_exe()
+        .map_err(|e| format!("Failed to get exe path: {}", e))?;
+    exe_dir.pop();
+    Ok(exe_dir)
+}
+
+fn get_whisper_tools_dir() -> Result<PathBuf, String> {
+    let exe_dir = get_executable_dir()?;
+    let tools_dir = exe_dir.join("tools");
+    std::fs::create_dir_all(&tools_dir)
+        .map_err(|e| format!("Failed to create tools directory: {}", e))?;
+    Ok(tools_dir)
+}
+
+fn get_whisper_search_paths() -> Result<Vec<PathBuf>, String> {
+    let exe_dir = get_executable_dir()?;
+    let tools_dir = get_whisper_tools_dir()?;
+
+    Ok(vec![
+        tools_dir.join("whisper-cli.exe"),
+        exe_dir.join("whisper-cli.exe"),
+        tools_dir.join("whisper.exe"),
+        exe_dir.join("whisper.exe"),
+    ])
+}
+
+fn find_whisper_path() -> Result<Option<PathBuf>, String> {
+    for path in get_whisper_search_paths()? {
+        if path.exists() {
+            return Ok(Some(path));
+        }
+    }
+
+    Ok(None)
+}
+
+fn find_file_recursively(root: &Path, file_name: &str) -> Result<Option<PathBuf>, String> {
+    if !root.exists() {
+        return Ok(None);
+    }
+
+    let entries = std::fs::read_dir(root)
+        .map_err(|e| format!("Failed to read {:?}: {}", root, e))?;
+
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
+        let path = entry.path();
+
+        if path.is_dir() {
+            if let Some(found) = find_file_recursively(&path, file_name)? {
+                return Ok(Some(found));
+            }
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|name| name.eq_ignore_ascii_case(file_name))
+            .unwrap_or(false)
+        {
+            return Ok(Some(path));
+        }
+    }
+
+    Ok(None)
+}
+
+async fn install_whisper_binary() -> Result<PathBuf, String> {
+    if let Some(existing_path) = find_whisper_path()? {
+        return Ok(existing_path);
+    }
+
+    let tools_dir = get_whisper_tools_dir()?;
+    let whisper_path = tools_dir.join("whisper-cli.exe");
+
+    // Уже существует?
+    if whisper_path.exists() {
+        return Ok(whisper_path);
+    }
+
+    // Создаём временную директорию для распаковки
+    let temp_dir = std::env::temp_dir();
+    let zip_path = temp_dir.join("whisper.zip");
+    let extract_dir = temp_dir.join("whisper-extract");
+
+    let _ = std::fs::remove_file(&zip_path);
+    let _ = std::fs::remove_dir_all(&extract_dir);
+
+    // Стабильная ссылка на актуальный x64 Windows-бандл последнего релиза.
+    // GitHub сам редиректит на текущий tag, поэтому не зависим от устаревшего hardcode по версии.
+    let url = "https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip";
+
+    println!("📥 Downloading whisper runtime from {}", url);
+    println!("📁 Target location: {:?}", whisper_path);
+
+    let response = reqwest::get(url)
+        .await
+        .map_err(|e| format!("Failed to fetch whisper: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!("Failed to download whisper: HTTP {}", response.status()));
+    }
+
+    let zip_data = response.bytes().await
+        .map_err(|e| format!("Failed to read zip: {}", e))?;
+
+    std::fs::write(&zip_path, zip_data)
+        .map_err(|e| format!("Failed to write zip: {}", e))?;
+
+    println!("📦 Extracting whisper runtime...");
+
+    let output = Command::new("powershell")
+        .arg("-NoProfile")
+        .arg("-Command")
+        .arg(format!(
+            "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+            zip_path.display(),
+            extract_dir.display()
+        ))
+        .output()
+        .map_err(|e| format!("Failed to extract: {}", e))?;
+
+    let _ = std::fs::remove_file(&zip_path);
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        println!("❌ PowerShell error: {}", stderr);
+        return Err(format!("Failed to extract zip: {}", stderr));
+    }
+
+    let source_exe = find_file_recursively(&extract_dir, "whisper-cli.exe")?
+        .or_else(|| find_file_recursively(&extract_dir, "whisper.exe").ok().flatten())
+        .ok_or("whisper-cli.exe not found inside archive")?;
+    let source_dir = source_exe
+        .parent()
+        .ok_or("Failed to determine extracted whisper directory")?;
+
+    println!("📋 Copying whisper runtime from {:?} to {:?}", source_dir, tools_dir);
+
+    let entries = std::fs::read_dir(source_dir)
+        .map_err(|e| format!("Failed to read extracted whisper directory: {}", e))?;
+
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read extracted file entry: {}", e))?;
+        let source_path = entry.path();
+        if !source_path.is_file() {
+            continue;
+        }
+
+        let file_name = source_path
+            .file_name()
+            .ok_or("Failed to get extracted file name")?;
+        let target_path = tools_dir.join(file_name);
+        std::fs::copy(&source_path, &target_path)
+            .map_err(|e| format!("Failed to copy {:?}: {}", file_name, e))?;
+    }
+
+    let _ = std::fs::remove_dir_all(extract_dir);
+
+    if whisper_path.exists() {
+        println!("✅ whisper runtime installed successfully at: {:?}", whisper_path);
+        Ok(whisper_path)
+    } else {
+        Err("whisper-cli.exe not found after installation".to_string())
+    }
+}
+
+async fn ensure_whisper_available() -> Result<PathBuf, String> {
+    if let Some(existing_path) = find_whisper_path()? {
+        return Ok(existing_path);
+    }
+
+    match install_whisper_binary().await {
+        Ok(path) => Ok(path),
+        Err(download_error) => {
+            let install_dir = get_whisper_tools_dir()?;
+            Err(format!(
+                "whisper CLI runtime not found and automatic installation failed: {}.\n\
+                 Download it from:\n\
+                 https://github.com/ggerganov/whisper.cpp/releases\n\
+                 Place the Windows x64 runtime files in: {:?}",
+                download_error,
+                install_dir
+            ))
+        }
+    }
+}
+
+/// Список скачанных моделей
+#[tauri::command]
+fn get_downloaded_models() -> Result<Vec<String>, String> {
+    let models_dir = get_models_dir()?;
+    let mut models = Vec::new();
+
+    let entries = std::fs::read_dir(&models_dir)
+        .map_err(|e| format!("Failed to read models directory: {}", e))?;
+
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read entry: {}", e))?;
+        let path = entry.path();
+
+        if path.is_file() {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                // Преобразуем "ggml-tiny.bin" -> "tiny"
+                if let Some(stripped) = name.strip_prefix("ggml-") {
+                    if let Some(model_name) = stripped.strip_suffix(".bin") {
+                        models.push(model_name.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(models)
+}
+
+/// Удалить модель
+#[tauri::command]
+fn delete_model(model_name: &str) -> Result<(), String> {
+    let model_path = get_model_path(model_name)?;
+
+    if model_path.exists() {
+        std::fs::remove_file(&model_path)
+            .map_err(|e| format!("Failed to delete model: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// Скачать модель по URL и сохранить в файловую систему
+#[tauri::command]
+async fn download_model(model_name: &str, url: &str, expected_size: Option<u64>, app: AppHandle) -> Result<(), String> {
+    let model_path = get_model_path(model_name)?;
+    let temp_path = PathBuf::from(format!("{}.part", model_path.display()));
+    let _ = std::fs::remove_file(&temp_path);
+
+    println!("📥 Downloading model {} from {}", model_name, url);
+
+    // Скачиваем файл
+    let response = reqwest::get(url)
+        .await
+        .map_err(|e| format!("Failed to fetch model: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!("Failed to download model: HTTP {}", response.status()));
+    }
+
+    let total_bytes = response.content_length().unwrap_or(0);
+    let mut bytes_received = 0;
+
+    {
+        let mut file = std::io::BufWriter::new(
+            std::fs::File::create(&temp_path)
+                .map_err(|e| format!("Failed to create temp model file: {}", e))?
+        );
+
+        let mut stream = response.bytes_stream();
+
+        use futures_util::StreamExt;
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(e) => {
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(format!("Failed to read chunk: {}", e));
+                }
+            };
+
+            if let Err(e) = file.write_all(&chunk) {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(format!("Failed to write chunk: {}", e));
+            }
+
+            bytes_received += chunk.len();
+            if total_bytes > 0 {
+                let progress = (bytes_received as f64 / total_bytes as f64) * 100.0;
+                println!("📥 Download progress: {:.1}%", progress);
+
+                // Отправляем прогресс во фронтенд
+                let _ = app.emit("model-download-progress", progress);
+            }
+        }
+
+        if let Err(e) = file.flush() {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(format!("Failed to flush file: {}", e));
+        }
+    }
+
+    let actual_size = std::fs::metadata(&temp_path)
+        .map_err(|e| format!("Failed to verify downloaded model: {}", e))?
+        .len();
+
+    let expected_size = expected_size.or(if total_bytes > 0 { Some(total_bytes) } else { None });
+
+    if let Some(expected_size) = expected_size {
+        if actual_size != expected_size {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(format!(
+                "Downloaded model is incomplete or corrupted (expected {} bytes, got {}). The broken file was removed. Download it again.",
+                expected_size,
+                actual_size
+            ));
+        }
+    }
+
+    if actual_size == 0 {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err("Downloaded model is empty. The broken file was removed. Download it again.".to_string());
+    }
+
+    if model_path.exists() {
+        std::fs::remove_file(&model_path)
+            .map_err(|e| format!("Failed to remove old model: {}", e))?;
+    }
+
+    if let Err(e) = std::fs::rename(&temp_path, &model_path) {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(format!("Failed to finalize model file: {}", e));
+    }
+
+    println!("✅ Model downloaded successfully: {:?}", model_path);
+
+    Ok(())
+}
+
+/// Получить размер модели в байтах
+#[tauri::command]
+fn get_model_size(model_name: &str) -> Result<u64, String> {
+    let model_path = get_model_path(model_name)?;
+
+    if !model_path.exists() {
+        return Ok(0);
+    }
+
+    let metadata = std::fs::metadata(&model_path)
+        .map_err(|e| format!("Failed to get model metadata: {}", e))?;
+
+    Ok(metadata.len())
+}
+
+/// Информация о репозитории для передачи на фронтенд
+#[derive(serde::Serialize)]
+struct RepositoryInfo {
+    id: String,
+    name: String,
+    description: String,
+}
+
+/// Информация о модели для передачи на фронтенд
+#[derive(serde::Serialize)]
+struct ModelInfo {
+    name: String,
+    id: String,
+    size_bytes: u64,
+    size_formatted: String,
+    download_url: String,
+    repo_id: String,
+}
+
+/// Получить список доступных репозиториев с моделями
+#[tauri::command]
+fn get_available_repositories() -> Vec<RepositoryInfo> {
+    vec![
+        RepositoryInfo {
+            id: "ggerganov/whisper.cpp".to_string(),
+            name: "whisper.cpp (официальный)".to_string(),
+            description: "Оригинальные модели от OpenAI, поддержка всех языков".to_string(),
+        },
+        RepositoryInfo {
+            id: "Mykovchenkov/Whisper-For-Everyone".to_string(),
+            name: "Whisper For Everyone".to_string(),
+            description: "Улучшенная поддержка русского языка и других".to_string(),
+        },
+    ]
+}
+
+/// Получить список доступных моделей whisper.cpp с HuggingFace
+#[tauri::command]
+async fn get_available_models(repo_id: Option<String>) -> Result<Vec<ModelInfo>, String> {
+    let repo_id = repo_id.unwrap_or_else(|| "ggerganov/whisper.cpp".to_string());
+    // Используем /tree/main endpoint чтобы получить размеры файлов
+    let api_url = format!("https://huggingface.co/api/models/{}/tree/main", repo_id);
+
+    println!("🔍 Fetching models list from HuggingFace API: {}", api_url);
+
+    let response = reqwest::get(&api_url)
+        .await
+        .map_err(|e| format!("Failed to fetch models list: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!("HuggingFace API returned HTTP {}", response.status()));
+    }
+
+    // Tree API возвращает массив файлов с полями type, path, size
+    #[derive(serde::Deserialize)]
+    struct TreeFile {
+        #[serde(rename = "type")]
+        file_type: String,
+        path: String,
+        size: Option<u64>,
+    }
+
+    let files: Vec<TreeFile> = response
+        .json::<Vec<TreeFile>>()
+        .await
+        .map_err(|e| format!("Failed to parse API response: {}", e))?;
+
+    // Фильтруем только .bin файлы моделей ggml
+    let model_files: Vec<ModelInfo> = files
+        .into_iter()
+        .filter(|file| {
+            file.file_type == "file"
+                && file.path.starts_with("ggml-")
+                && file.path.ends_with(".bin")
+                // Пропускаем английские-only модели
+                && !file.path.contains(".en.")
+        })
+        .map(|file| {
+            let filename: &str = &file.path;
+            // Извлекаем имя модели из "ggml-tiny.bin" -> "tiny"
+            let model_id = filename
+                .strip_prefix("ggml-")
+                .and_then(|s: &str| s.strip_suffix(".bin"))
+                .unwrap_or(filename)
+                .to_string();
+
+            let size = file.size.unwrap_or(0);
+            let size_formatted = if size >= 1_000_000_000 {
+                format!("{:.1} GB", size as f64 / 1_000_000_000.0)
+            } else if size >= 1_000_000 {
+                format!("{:.0} MB", size as f64 / 1_000_000.0)
+            } else {
+                format!("{:.0} KB", size as f64 / 1_000.0)
+            };
+
+            let download_url = format!(
+                "https://huggingface.co/{}/resolve/main/{}",
+                repo_id, filename
+            );
+
+            ModelInfo {
+                name: format_model_name(&model_id),
+                id: model_id,
+                size_bytes: size,
+                size_formatted,
+                download_url,
+                repo_id: repo_id.to_string(),
+            }
+        })
+        .collect();
+
+    println!("✅ Found {} models from {}", model_files.len(), repo_id);
+
+    Ok(model_files)
+}
+
+/// Форматирует имя модели для отображения
+fn format_model_name(id: &str) -> String {
+    match id {
+        "tiny" => "Tiny (39MB)".to_string(),
+        "base" => "Base (74MB)".to_string(),
+        "small" => "Small (244MB)".to_string(),
+        "medium" => "Medium (769MB)".to_string(),
+        "large-v1" => "Large V1 (3GB)".to_string(),
+        "large-v2" => "Large V2 (3GB)".to_string(),
+        "large-v3" => "Large V3 (3GB)".to_string(),
+        "large-v3-turbo" => "Large V3 Turbo (1.6GB)".to_string(),
+        _ => {
+            // Capitalize first letter
+            let mut chars = id.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            }
+        }
+    }
+}
+
+/// Транскрибация аудио через Whisper CLI (оффлайн)
+#[tauri::command]
+async fn transcribe_offline(
+    audio_data: Vec<u8>,
+    model_name: &str,
+    app: AppHandle,
+    fast_mode: Option<bool>,
+    recognition_language: Option<String>,
+) -> Result<String, String> {
+    println!("🎤 Starting offline transcription with model: {}", model_name);
+    println!("📁 Audio data size: {} bytes", audio_data.len());
+
+    // Отправляем событие старта транскрипции
+    let _ = app.emit("transcription-progress", 0.0);
+
+    // Получаем путь к модели
+    let model_path = get_model_path(model_name)?;
+    if !model_path.exists() {
+        return Err(format!("Model file not found: {:?}", model_path));
+    }
+
+    println!("📂 Using model: {:?}", model_path);
+
+    // Используем AppData/Local/voca/temp вместо system temp чтобы избежать 8.3 имён
+    let temp_base = dirs::data_local_dir()
+        .ok_or("Failed to get data dir")?;
+    let voca_temp = temp_base.join("voca").join("temp");
+    std::fs::create_dir_all(&voca_temp)
+        .map_err(|e| format!("Failed to create temp dir: {}", e))?;
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("Failed to get time: {}", e))?
+        .as_millis();
+    let audio_path = voca_temp.join(format!("voca_{}.wav", timestamp));
+    let output_base = voca_temp.join(format!("voca_{}", timestamp));
+    let output_path = output_base.with_extension("txt");
+
+    {
+        let mut file = std::io::BufWriter::new(
+            std::fs::File::create(&audio_path)
+                .map_err(|e| format!("Failed to create temp audio file: {}", e))?
+        );
+        file.write_all(&audio_data)
+            .map_err(|e| format!("Failed to write audio data: {}", e))?;
+        file.flush()
+            .map_err(|e| format!("Failed to flush audio file: {}", e))?;
+    }
+
+    println!("🎵 Wrote audio to: {:?}", audio_path);
+
+    let exe_path = match ensure_whisper_available().await {
+        Ok(path) => path,
+        Err(error) => {
+            cleanup_transcription_temp_files(&audio_path, &output_base);
+            return Err(error);
+        }
+    };
+
+    println!("🔧 Using whisper CLI: {:?}", exe_path);
+
+    // Убираем хвосты от предыдущих запусков
+    cleanup_transcription_output_files(&output_base);
+
+    // Параметры для быстрого режима vs точного режима
+    let fast_mode = fast_mode.unwrap_or(false);
+    let threads = if fast_mode {
+        12  // Быстро
+    } else {
+        8   // Точно
+    };
+    let whisper_language = recognition_language
+        .as_deref()
+        .map(str::trim)
+        .filter(|lang| !lang.is_empty())
+        .unwrap_or("auto");
+
+    println!(
+        "🚀 Mode: {} (threads: {}, language: {})",
+        if fast_mode { "FAST" } else { "ACCURATE" },
+        threads,
+        whisper_language
+    );
+
+    // Используем -otxt для простого текстового вывода
+    // -np = no-prints (не выводить в консоль)
+    // -nt = no-timestamps (не выводить временные метки в файл)
+    let mut cmd = Command::new(&exe_path);
+    cmd.arg("-m")
+       .arg(&model_path)
+       .arg("-f")
+       .arg(&audio_path)
+       .arg("-otxt")
+       .arg("-of")
+       .arg(&output_base)
+       .arg("-l").arg(whisper_language)
+       .arg("-t").arg(threads.to_string())
+       .arg("-nt")
+       .arg("-np");
+
+    let output = match cmd.output() {
+        Ok(output) => output,
+        Err(error) => {
+            cleanup_transcription_temp_files(&audio_path, &output_base);
+            return Err(format!("Failed to execute whisper: {}", error));
+        }
+    };
+
+    println!("📊 Whisper stdout: {}", String::from_utf8_lossy(&output.stdout));
+    println!("📊 Whisper stderr: {}", String::from_utf8_lossy(&output.stderr));
+    println!("📊 Exit code: {:?}", output.status.code());
+    println!("📂 Output file exists: {:?}", output_path.exists());
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let model_size = std::fs::metadata(&model_path).map(|meta| meta.len()).unwrap_or(0);
+        cleanup_transcription_temp_files(&audio_path, &output_base);
+
+        if stderr.contains("failed to initialize whisper context") {
+            return Err(format!(
+                "Whisper could not load the '{}' model. The model file may be incomplete or corrupted (current size: {} bytes). Delete this model in Settings and download it again.\n\nstderr:\n{}",
+                model_name,
+                model_size,
+                stderr
+            ));
+        }
+
+        return Err(format!("Whisper failed:\n{}\n{}", stdout, stderr));
+    }
+
+    // Читаем результат
+    if !output_path.exists() {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        cleanup_transcription_temp_files(&audio_path, &output_base);
+        return Err(format!(
+            "Whisper finished without creating transcript file.\nstdout:\n{}\nstderr:\n{}",
+            stdout,
+            stderr
+        ));
+    }
+
+    let text = match std::fs::read_to_string(&output_path) {
+        Ok(text) => text,
+        Err(error) => {
+            cleanup_transcription_temp_files(&audio_path, &output_base);
+            return Err(format!("Failed to read output file: {}", error));
+        }
+    };
+
+    // Убираем временные файлы
+    cleanup_transcription_temp_files(&audio_path, &output_base);
+
+    // Пост-обработка текста: убираем лишние пробелы и переносы, объединяем в одну строку
+    let result: String = text
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<&str>>()
+        .join(" ");
+
+    println!("✅ Transcription complete: {} characters", result.len());
+
+    let _ = app.emit("transcription-progress", 100.0);
+    Ok(result)
+}
+
+/// Проверить наличие whisper.exe
+#[tauri::command]
+fn check_whisper() -> Result<bool, String> {
+    Ok(find_whisper_path()?.is_some())
+}
+
+/// Скачать whisper.exe для Windows (автоматически при первом запуске)
+#[tauri::command]
+async fn download_whisper() -> Result<String, String> {
+    let installed_path = install_whisper_binary().await?;
+    Ok(format!("whisper runtime installed at: {:?}", installed_path))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -197,7 +894,16 @@ pub fn run() {
             paste_text_to_active_window,
             open_recording_window,
             close_recording_window,
-            toggle_recording_window
+            toggle_recording_window,
+            get_downloaded_models,
+            delete_model,
+            get_model_size,
+            download_model,
+            get_available_repositories,
+            get_available_models,
+            transcribe_offline,
+            check_whisper,
+            download_whisper
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

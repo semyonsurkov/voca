@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Mic, History, Sparkles, BarChart3, Plug, Settings, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { TabId } from '@voca/shared';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -12,6 +12,37 @@ interface MainLayoutProps {
 export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
   const { t } = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+
+  useEffect(() => {
+    const updateViewportSize = () => {
+      setViewportSize({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+
+    window.addEventListener('resize', updateViewportSize);
+    return () => window.removeEventListener('resize', updateViewportSize);
+  }, []);
+
+  // Responsive breakpoints
+  const isMobile = viewportSize.width < 640;
+  const isTablet = viewportSize.width >= 640 && viewportSize.width < 1024;
+
+  // Auto-collapse on mobile/tablet
+  const isSidebarCollapsed = isCollapsed || isMobile;
+
+  // Adjust sidebar width based on viewport
+  const sidebarWidth = useMemo(() => {
+    if (isMobile) return '50px';
+    if (isTablet && isSidebarCollapsed) return '50px';
+    if (isSidebarCollapsed) return '60px';
+    return 'minmax(180px, 220px)';
+  }, [isMobile, isTablet, isSidebarCollapsed]);
 
   const tabs = [
     { id: 'dictation' as TabId, labelKey: 'dictation' as const, icon: Mic },
@@ -23,7 +54,12 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
   ];
 
   return (
-    <div style={{ ...styles.container, gridTemplateColumns: isCollapsed ? '60px 1fr' : 'minmax(180px, 220px) 1fr' }}>
+    <div
+      style={{
+        ...styles.container,
+        gridTemplateColumns: `${sidebarWidth} minmax(0, 1fr)`,
+      }}
+    >
       <aside style={styles.sidebar}>
         <div style={styles.sidebarContent}>
           {tabs.map((tab) => {
@@ -35,7 +71,7 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
                 style={{
                   ...styles.sidebarItem,
                   ...(activeTab === tab.id && styles.sidebarItemActive),
-                  ...(isCollapsed && styles.sidebarItemCollapsed),
+                  ...(isSidebarCollapsed && styles.sidebarItemCollapsed),
                 }}
                 onClick={() => onTabChange(tab.id)}
                 onMouseEnter={(e) => {
@@ -50,30 +86,33 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
                 }}
                 title={label}
               >
-                <Icon size={20} style={styles.sidebarIcon} />
-                {!isCollapsed && <span style={styles.sidebarLabel}>{label}</span>}
-                {!isCollapsed && tab.badge && <span style={styles.badge}>{tab.badge}</span>}
+                <Icon size={isMobile ? 18 : 20} style={styles.sidebarIcon} />
+                {!isSidebarCollapsed && <span style={styles.sidebarLabel}>{label}</span>}
+                {!isSidebarCollapsed && tab.badge && <span style={styles.badge}>{tab.badge}</span>}
               </div>
             );
           })}
         </div>
 
-        <button
-          style={{ ...styles.collapseBtn, justifyContent: isCollapsed ? 'center' : 'flex-start' }}
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface2)'}
-          onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-          aria-label={isCollapsed ? t.sidebar.expandPanel : t.sidebar.collapsePanel}
-        >
-          {isCollapsed ? (
-            <ChevronRight size={16} />
-          ) : (
-            <>
-              <ChevronLeft size={16} />
-              <span style={styles.collapseBtnText}>{t.sidebar.collapsePanel}</span>
-            </>
-          )}
-        </button>
+        {/* Only show collapse button on desktop */}
+        {!isMobile && (
+          <button
+            style={{ ...styles.collapseBtn, justifyContent: isSidebarCollapsed ? 'center' : 'flex-start' }}
+            onClick={() => setIsCollapsed(!isCollapsed)}
+            onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface2)'}
+            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+            aria-label={isSidebarCollapsed ? t.sidebar.expandPanel : t.sidebar.collapsePanel}
+          >
+            {isSidebarCollapsed ? (
+              <ChevronRight size={16} />
+            ) : (
+              <>
+                <ChevronLeft size={16} />
+                <span style={styles.collapseBtnText}>{t.sidebar.collapsePanel}</span>
+              </>
+            )}
+          </button>
+        )}
       </aside>
 
       <main style={styles.content}>
@@ -86,7 +125,7 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
 const styles = {
   container: {
     display: 'grid',
-    gridTemplateColumns: '220px 1fr',
+    gridTemplateColumns: '220px minmax(0, 1fr)',
     height: '100vh',
     background: 'var(--surface)',
   } as const,
@@ -177,5 +216,6 @@ const styles = {
     flexDirection: 'column' as const,
     flex: 1,
     overflow: 'auto',
+    minWidth: 0,
   } as const,
 };

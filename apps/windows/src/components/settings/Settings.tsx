@@ -1,5 +1,7 @@
-import { useState, useMemo } from 'react';
-import { Languages, Mic, Keyboard, Palette, Moon, Sun, Key, TrendingUp } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { Languages, Mic, Keyboard, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
@@ -12,15 +14,180 @@ interface WhisperStats {
   lastUpdate?: string;
 }
 
+// Helper functions to determine model characteristics
+function getModelSpeed(modelId: string, language: Language): string {
+  // Smaller models are faster
+  const tinyModels = ['tiny', 'tiny-q5_0', 'tiny-q8_0'];
+  const baseModels = ['base', 'base-q5_0', 'base-q8_0'];
+  const smallModels = ['small', 'small-q5_0', 'small-q8_0'];
+  const mediumModels = ['medium', 'medium-q5_0', 'medium-q8_0', 'large-v1', 'large-v2', 'large-v3'];
+  const largeModels = ['large-v3-turbo', 'large-v3-turbo-q5_0', 'large-v3-turbo-q8_0'];
+
+  if (tinyModels.some(m => modelId.includes(m))) return language === 'en' ? '⚡ Very fast' : '⚡ Очень быстро';
+  if (baseModels.some(m => modelId.includes(m))) return language === 'en' ? '⚡ Fast' : '⚡ Быстро';
+  if (smallModels.some(m => modelId.includes(m))) return language === 'en' ? 'Balanced' : 'Средне';
+  if (mediumModels.some(m => modelId.includes(m))) return language === 'en' ? 'Slow' : 'Медленно';
+  if (largeModels.some(m => modelId.includes(m))) return language === 'en' ? 'Very slow' : 'Очень медленно';
+  return language === 'en' ? 'Balanced' : 'Средне';
+}
+
+function getModelAccuracy(modelId: string, language: Language): string {
+  // Larger models are more accurate
+  const tinyModels = ['tiny', 'tiny-q5_0', 'tiny-q8_0'];
+  const baseModels = ['base', 'base-q5_0', 'base-q8_0'];
+  const smallModels = ['small', 'small-q5_0', 'small-q8_0'];
+  const mediumModels = ['medium', 'medium-q5_0', 'medium-q8_0'];
+  const v1Models = ['large-v1'];
+  const v2Models = ['large-v2'];
+  const v3Models = ['large-v3', 'large-v3-turbo', 'large-v3-turbo-q5_0', 'large-v3-turbo-q8_0'];
+
+  if (tinyModels.some(m => modelId.includes(m))) return language === 'en' ? 'Low' : 'Низкая';
+  if (baseModels.some(m => modelId.includes(m))) return language === 'en' ? 'Basic' : 'Базовая';
+  if (smallModels.some(m => modelId.includes(m))) return language === 'en' ? 'Good' : 'Хорошая';
+  if (mediumModels.some(m => modelId.includes(m))) return language === 'en' ? 'High' : 'Высокая';
+  if (v1Models.some(m => modelId.includes(m))) return language === 'en' ? 'High' : 'Высокая';
+  if (v2Models.some(m => modelId.includes(m))) return language === 'en' ? 'Very high' : 'Очень высокая';
+  if (v3Models.some(m => modelId.includes(m))) return language === 'en' ? 'Maximum' : 'Максимальная';
+  return language === 'en' ? 'Good' : 'Хорошая';
+}
+
+function getModelSupport(modelId: string, language: Language): string {
+  // English-only models end with .en (we filter them out, but just in case)
+  if (modelId.includes('.en')) {
+    return language === 'ru' ? 'Только английский' : 'English only';
+  }
+  return language === 'ru' ? 'Мультиязычный' : 'Multilingual';
+}
+
 export function Settings() {
   const { t, language, setLanguage } = useLanguage();
   const { theme, setTheme } = useTheme();
-  const [recognitionLanguage, setRecognitionLanguage] = useState('ru');
+  const [recognitionLanguage, setRecognitionLanguage] = useState(
+    () => localStorage.getItem('recognition_language') ?? 'auto'
+  );
   const [aiEnabled, setAiEnabled] = useState(true);
   const [autoSend, setAutoSend] = useState(() => localStorage.getItem('auto_send') === 'true');
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('openai_api_key') ?? '');
   const [apiKeySaved, setApiKeySaved] = useState(false);
   const [statsUpdate, setStatsUpdate] = useState(0);
+
+  // Оффлайн режим состояния
+  const [offlineMode, setOfflineMode] = useState(() => localStorage.getItem('offline_mode') === 'true');
+  const [fastMode, setFastMode] = useState(() => localStorage.getItem('whisper_fast_mode') === 'true');
+  const [selectedModel, setSelectedModel] = useState<string | null>(
+    () => localStorage.getItem('whisper_model') ?? null
+  );
+  const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState(0);
+  const [downloadedModels, setDownloadedModels] = useState<Set<string>>(
+    () => new Set(JSON.parse(localStorage.getItem('downloaded_models') ?? '[]'))
+  );
+
+  // Динамический список моделей с HuggingFace
+  const [availableModels, setAvailableModels] = useState<Array<{
+    name: string;
+    id: string;
+    size_bytes: number;
+    size_formatted: string;
+    download_url: string;
+  }>>([]);
+
+  // Доступные репозитории моделей
+  const [repositories, setRepositories] = useState<Array<{
+    id: string;
+    name: string;
+    description: string;
+  }>>([]);
+
+  // Выбранный репозиторий
+  const [selectedRepository, setSelectedRepository] = useState<string>(
+    () => localStorage.getItem('selected_repository') ?? 'ggerganov/whisper.cpp'
+  );
+
+  // Загружаем список скачанных моделей из Rust при старте
+  useEffect(() => {
+    const loadDownloadedModels = async () => {
+      try {
+        const downloaded = await invoke<string[]>('get_downloaded_models');
+        setDownloadedModels(new Set(downloaded));
+        localStorage.setItem('downloaded_models', JSON.stringify(downloaded));
+      } catch (error) {
+        console.error('Failed to load downloaded models:', error);
+        // Если Rust недоступен, используем localStorage
+        const stored = JSON.parse(localStorage.getItem('downloaded_models') ?? '[]');
+        setDownloadedModels(new Set(stored));
+      }
+    };
+
+    // Загружаем список доступных репозиториев
+    const loadRepositories = async () => {
+      try {
+        const repos = await invoke<Array<{
+          id: string;
+          name: string;
+          description: string;
+        }>>('get_available_repositories');
+        setRepositories(repos);
+      } catch (error) {
+        console.error('Failed to load repositories:', error);
+      }
+    };
+
+    // Загружаем список доступных моделей с HuggingFace
+    const loadAvailableModels = async (repo: string) => {
+      try {
+        const models = await invoke<Array<{
+          name: string;
+          id: string;
+          size_bytes: number;
+          size_formatted: string;
+          download_url: string;
+        }>>('get_available_models', { repoId: repo });
+        console.log('Available models:', models);
+        setAvailableModels(models);
+      } catch (error) {
+        console.error('Failed to load available models:', error);
+      }
+    };
+
+    loadDownloadedModels();
+    loadRepositories().then(() => {
+      // Загрузим модели после загрузки списка репозиториев
+      loadAvailableModels(selectedRepository);
+    });
+  }, []); // Empty dependency array - only run on mount
+
+  // Загружаем модели при смене репозитория
+  useEffect(() => {
+    const loadModelsForRepo = async () => {
+      try {
+        const models = await invoke<Array<{
+          name: string;
+          id: string;
+          size_bytes: number;
+          size_formatted: string;
+          download_url: string;
+        }>>('get_available_models', { repoId: selectedRepository });
+        console.log(`Models for ${selectedRepository}:`, models);
+        setAvailableModels(models);
+      } catch (error) {
+        console.error('Failed to load models for repo:', error);
+      }
+    };
+
+    loadModelsForRepo();
+  }, [selectedRepository]);
+
+  // Слушаем события прогресса скачивания
+  useEffect(() => {
+    const unlisten = listen<number>('model-download-progress', (event) => {
+      setDownloadProgress(Math.round(event.payload));
+    });
+
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
 
   // Загружаем статистику использования Whisper API
   const whisperStats = useMemo(() => {
@@ -36,6 +203,198 @@ export function Settings() {
   const resetStats = () => {
     localStorage.removeItem('whisper_stats');
     setStatsUpdate(prev => prev + 1);
+  };
+
+  const settingsText = language === 'ru'
+    ? {
+        download: 'Скачать',
+        select: 'Выбрать',
+        selected: 'Выбрана',
+      }
+    : {
+        download: 'Download',
+        select: 'Select',
+        selected: 'Selected',
+      };
+
+  const uiText = language === 'ru'
+    ? {
+        russian: 'Русский',
+        apiKey: 'API ключ',
+        apiKeyDesc: 'Используется для транскрибации через Whisper',
+        save: 'Сохранить',
+        saved: '✓ Сохранено',
+        apiKeyHint: 'Получить ключ можно на',
+        usageStats: 'Статистика использования',
+        requests: 'запросов',
+        minutes: 'минут',
+        spent: 'потрачено',
+        pricingNote: 'Цены: Whisper $0.006/мин • Каждый запрос логируется в консоли (F12)',
+        resetStats: 'Сбросить статистику',
+        online: 'Онлайн',
+        modelRepository: 'Репозиторий моделей',
+        modelRepositoryDesc: 'Источник для скачивания моделей',
+        loadingModels: 'Загрузка моделей...',
+        downloadError: 'Ошибка скачивания',
+      }
+    : {
+        russian: 'Russian',
+        apiKey: 'API key',
+        apiKeyDesc: 'Used for Whisper transcription',
+        save: 'Save',
+        saved: '✓ Saved',
+        apiKeyHint: 'Get your key at',
+        usageStats: 'Usage statistics',
+        requests: 'requests',
+        minutes: 'minutes',
+        spent: 'spent',
+        pricingNote: 'Pricing: Whisper $0.006/min • Every request is logged in the console (F12)',
+        resetStats: 'Reset statistics',
+        online: 'Online',
+        modelRepository: 'Model repository',
+        modelRepositoryDesc: 'Source used to download models',
+        loadingModels: 'Loading models...',
+        downloadError: 'Download error',
+      };
+
+  const getRepositoryDisplayName = (repoId: string, fallbackName: string) => {
+    const labels: Record<string, { ru: string; en: string }> = {
+      'ggerganov/whisper.cpp': {
+        ru: 'whisper.cpp (официальный)',
+        en: 'whisper.cpp (official)',
+      },
+      'Mykovchenkov/Whisper-For-Everyone': {
+        ru: 'Whisper For Everyone',
+        en: 'Whisper For Everyone',
+      },
+    };
+
+    return labels[repoId]?.[language] ?? fallbackName;
+  };
+
+  const modelDescriptions: Record<string, { ru: string; en: string }> = {
+    tiny: {
+      ru: 'Для коротких команд и моментального отклика. Лучше всего, когда важнее скорость, чем идеальная пунктуация.',
+      en: 'Best for short commands and instant feedback. Use it when speed matters more than perfect punctuation.',
+    },
+    base: {
+      ru: 'Универсальный стартовый вариант: заметно точнее Tiny, но всё ещё быстрый на обычном ноутбуке.',
+      en: 'A practical default: clearly more accurate than Tiny while staying fast on a typical laptop.',
+    },
+    small: {
+      ru: 'Хороший баланс для обычной диктовки. Лучше распознаёт длинные фразы и реже крошит текст.',
+      en: 'A strong balance for regular dictation. Handles longer phrases better and breaks the text less often.',
+    },
+    medium: {
+      ru: 'Для длинных заметок и сложной речи. Медленнее, но заметно стабильнее по качеству.',
+      en: 'Better for long notes and more complex speech. Slower, but noticeably more stable in quality.',
+    },
+    'large-v3-turbo': {
+      ru: 'Почти максимум качества без полного large-v3. Подходит, если готовы ждать ради лучшего результата.',
+      en: 'Near-top quality without the full large-v3 cost. Use it when you can trade speed for better results.',
+    },
+  };
+
+  const modelNames: Record<string, { ru: string; en: string }> = {
+    tiny: { ru: 'Tiny', en: 'Tiny' },
+    base: { ru: 'Base', en: 'Base' },
+    small: { ru: 'Small', en: 'Small' },
+    medium: { ru: 'Medium', en: 'Medium' },
+    'large-v3-turbo': { ru: 'Large V3 Turbo', en: 'Large V3 Turbo' },
+  };
+
+  // Обработчики оффлайн режима
+  const handleOfflineModeChange = async (value: boolean) => {
+    if (value) {
+      // Проверяем наличие whisper.exe перед включением оффлайн-режима
+      try {
+        const hasWhisper = await invoke<boolean>('check_whisper');
+        if (!hasWhisper) {
+          console.log('📦 whisper.exe not found, downloading automatically...');
+          const result = await invoke<string>('download_whisper');
+          console.log('✅', result);
+        }
+      } catch (error) {
+        console.error('❌ Failed to setup whisper.exe:', error);
+      }
+    }
+
+    setOfflineMode(value);
+    localStorage.setItem('offline_mode', value.toString());
+
+    if (value && !selectedModel && downloadedModels.size > 0) {
+      // Автовыбираем первую доступную модель
+      const firstModel = [...downloadedModels][0];
+      setSelectedModel(firstModel);
+      localStorage.setItem('whisper_model', firstModel);
+    }
+  };
+
+  const handleDownloadModel = async (modelKey: string) => {
+    // Сначала ищем в динамическом списке моделей с HuggingFace
+    const availableModel = availableModels.find(m => m.id === modelKey);
+
+    let downloadUrl: string;
+    if (availableModel) {
+      downloadUrl = availableModel.download_url;
+    } else {
+      // Формируем URL на основе выбранного репозитория
+      downloadUrl = `https://huggingface.co/${selectedRepository}/resolve/main/ggml-${modelKey}.bin`;
+    }
+
+    if (!downloadUrl) {
+      console.error('Model not found:', modelKey);
+      return;
+    }
+
+    setDownloadingModel(modelKey);
+    setDownloadProgress(0);
+
+    try {
+      // Вызываем Rust команду для скачивания
+      await invoke('download_model', {
+        modelName: modelKey,
+        url: downloadUrl,
+        expectedSize: availableModel?.size_bytes ?? null,
+      });
+
+      setDownloadProgress(100);
+
+      // Обновляем список скачанных моделей через Rust
+      const downloaded = await invoke<string[]>('get_downloaded_models');
+
+      setDownloadedModels(new Set(downloaded));
+      localStorage.setItem('downloaded_models', JSON.stringify(downloaded));
+
+      setSelectedModel(modelKey);
+      localStorage.setItem('whisper_model', modelKey);
+    } catch (error) {
+      console.error('Failed to download model:', error);
+      alert(`${uiText.downloadError}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setDownloadingModel(null);
+      setDownloadProgress(0);
+    }
+  };
+
+  const handleDeleteModel = async (modelKey: string) => {
+    try {
+      // Вызываем Rust команду для удаления
+      await invoke('delete_model', { modelName: modelKey });
+
+      // Обновляем список скачанных моделей
+      const downloaded = await invoke<string[]>('get_downloaded_models');
+
+      setDownloadedModels(new Set(downloaded));
+      localStorage.setItem('downloaded_models', JSON.stringify(downloaded));
+
+      if (selectedModel === modelKey) {
+        setSelectedModel(null);
+        localStorage.removeItem('whisper_model');
+      }
+    } catch (error) {
+      console.error('Failed to delete model:', error);
+    }
   };
 
   const handleSaveApiKey = () => {
@@ -78,7 +437,7 @@ export function Settings() {
                 }}
                 onClick={() => handleLanguageChange('ru')}
               >
-                Русский
+                {uiText.russian}
               </button>
               <button
                 style={{
@@ -100,10 +459,14 @@ export function Settings() {
             <select
               style={styles.select}
               value={recognitionLanguage}
-              onChange={(e) => setRecognitionLanguage(e.target.value)}
+              onChange={(e) => {
+                const nextLanguage = e.target.value;
+                setRecognitionLanguage(nextLanguage);
+                localStorage.setItem('recognition_language', nextLanguage);
+              }}
             >
               <option value="auto">{t.settings.autoDetect}</option>
-              <option value="ru">Русский</option>
+              <option value="ru">{uiText.russian}</option>
               <option value="en">English</option>
               <option value="de">Deutsch</option>
               <option value="fr">Français</option>
@@ -122,7 +485,7 @@ export function Settings() {
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
               <div style={styles.settingName}>{t.settings.theme}</div>
-              <div style={styles.settingDesc}>Выберите тему оформления</div>
+              <div style={styles.settingDesc}>{t.settings.themeSystem}</div>
             </div>
             <div style={styles.themeButtonGroup}>
               <button
@@ -177,8 +540,8 @@ export function Settings() {
 
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>Автоотправка</div>
-              <div style={styles.settingDesc}>Нажимать Enter после вставки текста</div>
+              <div style={styles.settingName}>{t.dictation.autoSend}</div>
+              <div style={styles.settingDesc}>{t.dictation.autoSendDesc}</div>
             </div>
             <button
               style={{
@@ -231,8 +594,8 @@ export function Settings() {
         <div style={styles.sectionContent}>
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>API ключ</div>
-              <div style={styles.settingDesc}>Используется для транскрибации через Whisper</div>
+              <div style={styles.settingName}>{uiText.apiKey}</div>
+              <div style={styles.settingDesc}>{uiText.apiKeyDesc}</div>
             </div>
           </div>
           <div style={apiStyles.inputRow}>
@@ -251,11 +614,11 @@ export function Settings() {
               }}
               onClick={handleSaveApiKey}
             >
-              {apiKeySaved ? '✓ Сохранено' : 'Сохранить'}
+              {apiKeySaved ? uiText.saved : uiText.save}
             </button>
           </div>
           <div style={apiStyles.hint}>
-            Получить ключ можно на{' '}
+            {uiText.apiKeyHint}{' '}
             <span style={apiStyles.link}>platform.openai.com/api-keys</span>
           </div>
 
@@ -264,32 +627,259 @@ export function Settings() {
             <div style={apiStyles.statsContainer}>
               <div style={apiStyles.statsHeader}>
                 <TrendingUp size={14} style={apiStyles.statsIcon} />
-                <span style={apiStyles.statsTitle}>Статистика использования</span>
+                <span style={apiStyles.statsTitle}>{uiText.usageStats}</span>
               </div>
               <div style={apiStyles.statsGrid}>
                 <div style={apiStyles.statItem}>
                   <div style={apiStyles.statValue}>{whisperStats.totalRequests}</div>
-                  <div style={apiStyles.statLabel}>запросов</div>
+                  <div style={apiStyles.statLabel}>{uiText.requests}</div>
                 </div>
                 <div style={apiStyles.statItem}>
                   <div style={apiStyles.statValue}>{whisperStats.totalMinutes.toFixed(1)}</div>
-                  <div style={apiStyles.statLabel}>минут</div>
+                  <div style={apiStyles.statLabel}>{uiText.minutes}</div>
                 </div>
                 <div style={apiStyles.statItem}>
                   <div style={apiStyles.statValue}>${whisperStats.totalCost.toFixed(4)}</div>
-                  <div style={apiStyles.statLabel}>потрачено</div>
+                  <div style={apiStyles.statLabel}>{uiText.spent}</div>
                 </div>
               </div>
               <div style={apiStyles.statsNote}>
-                Цены: Whisper $0.006/мин • Каждый запрос логируется в консоли (F12)
+                {uiText.pricingNote}
               </div>
               <button
                 style={apiStyles.resetBtn}
                 onClick={resetStats}
               >
-                Сбросить статистику
+                {uiText.resetStats}
               </button>
             </div>
+          )}
+        </div>
+      </div>
+
+      {/* Оффлайн режим с Whisper.cpp */}
+      <div style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <Wifi size={18} style={styles.sectionIcon} />
+          <span style={styles.sectionTitle}>{t.settings.offlineMode}</span>
+        </div>
+        <div style={styles.sectionContent}>
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.dictation}</div>
+              <div style={styles.settingDesc}>
+                {offlineMode
+                  ? t.settings.offlineModeDesc
+                  : t.settings.aiCorrectionDesc}
+              </div>
+            </div>
+            <div style={styles.buttonGroup}>
+              <button
+                style={{
+                  ...styles.segmentButton,
+                  ...(!offlineMode && styles.segmentButtonActive),
+                }}
+                onClick={() => handleOfflineModeChange(false)}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <Cloud size={14} />
+                  {uiText.online}
+                </span>
+              </button>
+              <button
+                style={{
+                  ...styles.segmentButton,
+                  ...(offlineMode && styles.segmentButtonActive),
+                }}
+                onClick={() => handleOfflineModeChange(true)}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <Wifi size={14} />
+                  {t.settings.offlineMode}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Быстрый режим для оффлайн */}
+          {offlineMode && (
+            <div style={styles.settingRow}>
+              <div style={styles.settingLabel}>
+                <div style={styles.settingName}>{t.settings.fastMode}</div>
+                <div style={styles.settingDesc}>
+                  {fastMode
+                    ? t.settings.fastModeFastDesc
+                    : t.settings.fastModeAccurateDesc}
+                </div>
+              </div>
+              <div style={styles.buttonGroup}>
+                <button
+                  style={{
+                    ...styles.segmentButton,
+                    ...(fastMode && styles.segmentButtonActive),
+                  }}
+                  onClick={() => {
+                    setFastMode(true);
+                    localStorage.setItem('whisper_fast_mode', 'true');
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <TrendingUp size={14} />
+                    {t.settings.fastModeFast}
+                  </span>
+                </button>
+                <button
+                  style={{
+                    ...styles.segmentButton,
+                    ...(!fastMode && styles.segmentButtonActive),
+                  }}
+                  onClick={() => {
+                    setFastMode(false);
+                    localStorage.setItem('whisper_fast_mode', 'false');
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <Mic size={14} />
+                    {t.settings.fastModeAccurate}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Выбор модели для оффлайн режима */}
+          {offlineMode && (
+            <>
+              {/* Выбор репозитория */}
+              {repositories.length > 1 && (
+                <div style={styles.settingRow}>
+                  <div style={styles.settingLabel}>
+                    <div style={styles.settingName}>{uiText.modelRepository}</div>
+                    <div style={styles.settingDesc}>{uiText.modelRepositoryDesc}</div>
+                  </div>
+                  <select
+                    style={styles.select}
+                    value={selectedRepository}
+                    onChange={(e) => {
+                      const repo = e.target.value;
+                      setSelectedRepository(repo);
+                      localStorage.setItem('selected_repository', repo);
+                      // Перезагружаем модели из нового репозитория
+                      invoke<Array<{
+                        name: string;
+                        id: string;
+                        size_bytes: number;
+                        size_formatted: string;
+                        download_url: string;
+                      }>>('get_available_models', { repoId: repo }).then(setAvailableModels);
+                    }}
+                  >
+                    {repositories.map((repo) => (
+                      <option key={repo.id} value={repo.id}>
+                        {getRepositoryDisplayName(repo.id, repo.name)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div style={styles.settingRow}>
+                <div style={styles.settingLabel}>
+                  <div style={styles.settingName}>{t.settings.model}</div>
+                  <div style={styles.settingDesc}>{t.settings.modelDesc}</div>
+                </div>
+              </div>
+
+              {/* Список моделей */}
+              <div style={offlineStyles.modelGrid}>
+                {availableModels.length > 0 ? (
+                  availableModels
+                    .sort((a, b) => a.size_bytes - b.size_bytes)
+                    .map((model) => {
+                      const modelId = model.id;
+                      const isDownloaded = downloadedModels.has(modelId);
+                      const isSelected = selectedModel === modelId;
+                      const isDownloading = downloadingModel === modelId;
+
+                      // Определяем характеристики модели
+                      const speedLabel = getModelSpeed(modelId, language);
+                      const accuracyLabel = getModelAccuracy(modelId, language);
+                      const supportLabel = getModelSupport(modelId, language);
+
+                      // Получаем описание
+                      const desc = modelDescriptions[modelId]?.[language]
+                        || `${supportLabel} • ${speedLabel} • ${accuracyLabel}`;
+
+                      // Получаем отображаемое имя
+                      const displayName = modelNames[modelId]?.[language] || model.name;
+
+                      return (
+                        <div
+                          key={modelId}
+                          style={{
+                            ...offlineStyles.modelCard,
+                            ...(isSelected && offlineStyles.modelCardSelected),
+                          }}
+                        >
+                          <HardDrive size={18} style={offlineStyles.modelIcon} />
+                          <div style={offlineStyles.modelInfo}>
+                            <div style={offlineStyles.modelNameRow}>
+                              <div style={offlineStyles.modelName}>{displayName}</div>
+                              {isSelected && <span style={offlineStyles.activeBadge}>{settingsText.selected}</span>}
+                            </div>
+                            <div style={offlineStyles.modelMeta}>{desc}</div>
+                            <div style={offlineStyles.modelSpecs}>
+                              <span style={offlineStyles.modelChip}>{model.size_formatted}</span>
+                              <span style={offlineStyles.modelChip}>{supportLabel}</span>
+                              <span style={offlineStyles.modelChip}>{speedLabel}</span>
+                              <span style={offlineStyles.modelChip}>{accuracyLabel}</span>
+                            </div>
+                          </div>
+                          <div style={offlineStyles.modelActions}>
+                            {isDownloading ? (
+                              <span style={offlineStyles.downloadPercent}>{downloadProgress}%</span>
+                            ) : isDownloaded ? (
+                              <>
+                                {!isSelected && (
+                                  <button
+                                    style={offlineStyles.selectBtn}
+                                    onClick={() => {
+                                      setSelectedModel(modelId);
+                                      localStorage.setItem('whisper_model', modelId);
+                                    }}
+                                  >
+                                    {settingsText.select}
+                                  </button>
+                                )}
+                                <button
+                                  style={offlineStyles.iconBtn}
+                                  onClick={() => handleDeleteModel(modelId)}
+                                  title={t.history.delete}
+                                >
+                                  ✕
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                style={offlineStyles.downloadBtn}
+                                onClick={() => handleDownloadModel(modelId)}
+                                disabled={!!downloadingModel}
+                              >
+                                <Download size={14} />
+                                {settingsText.download}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                ) : (
+                  <div style={offlineStyles.loadingText}>
+                    {uiText.loadingModels}
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -414,15 +1004,22 @@ const styles = {
   } as const,
 
   select: {
-    background: 'var(--surface)',
+    backgroundColor: 'var(--surface)',
+    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%238b90a0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`,
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: 'right 12px center',
+    backgroundSize: '12px 12px',
     border: '1px solid var(--border2)',
     borderRadius: '7px',
-    padding: '8px 12px',
+    padding: '8px 36px 8px 12px',
     fontSize: '13px',
     color: 'var(--text)',
     fontFamily: 'inherit',
     cursor: 'pointer',
     minWidth: '180px',
+    appearance: 'none' as const,
+    WebkitAppearance: 'none' as const,
+    MozAppearance: 'none' as const,
   } as const,
 
   toggle: {
@@ -605,5 +1202,217 @@ const apiStyles = {
     border: '1px dashed var(--border2)',
     borderRadius: '6px',
     transition: 'all 0.15s',
+  } as const,
+};
+
+const offlineStyles = {
+  modelGroup: {
+    marginTop: '16px',
+  } as const,
+
+  groupName: {
+    fontSize: '12px',
+    fontWeight: 500,
+    color: 'var(--muted)',
+    marginBottom: '10px',
+    textTransform: 'uppercase' as const,
+    letterSpacing: '0.05em',
+  } as const,
+
+  modelGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+    gap: '10px',
+  } as const,
+
+  catalogNote: {
+    marginTop: '-4px',
+    padding: '12px 14px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+    borderRadius: '10px',
+  } as const,
+
+  catalogTitle: {
+    fontSize: '12px',
+    fontWeight: 600,
+    color: 'var(--text)',
+    marginBottom: '4px',
+  } as const,
+
+  catalogDesc: {
+    fontSize: '12px',
+    color: 'var(--muted)',
+    lineHeight: 1.5,
+  } as const,
+
+  modelCard: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '12px',
+    padding: '14px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+    borderRadius: '10px',
+    cursor: 'pointer',
+    transition: 'all 0.2s',
+    fontFamily: 'inherit',
+    width: '100%',
+    textAlign: 'left' as const,
+  } as const,
+
+  modelCardDownloading: {
+    opacity: 0.7,
+    cursor: 'wait',
+  } as const,
+
+  modelIcon: {
+    color: 'var(--accent)',
+    flexShrink: 0,
+  } as const,
+
+  modelInfo: {
+    flex: 1,
+    minWidth: 0,
+  } as const,
+
+  modelName: {
+    fontSize: '14px',
+    fontWeight: 500,
+    color: 'var(--text)',
+  } as const,
+
+  modelNameRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap' as const,
+    marginBottom: '4px',
+  } as const,
+
+  modelMeta: {
+    fontSize: '12px',
+    color: 'var(--muted)',
+    lineHeight: 1.5,
+    marginBottom: '8px',
+  } as const,
+
+  modelSpecs: {
+    display: 'flex',
+    gap: '6px',
+    flexWrap: 'wrap' as const,
+  } as const,
+
+  modelChip: {
+    fontSize: '10px',
+    padding: '4px 6px',
+    borderRadius: '999px',
+    border: '1px solid var(--border2)',
+    color: 'var(--muted)',
+    background: 'var(--surface2)',
+  } as const,
+
+  loadingText: {
+    gridColumn: '1 / -1',
+    textAlign: 'center' as const,
+    padding: '20px',
+    color: 'var(--muted)',
+    fontSize: '13px',
+  } as const,
+
+  downloadProgress: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '40px',
+  } as const,
+
+  downloadPercent: {
+    fontSize: '12px',
+    fontWeight: 500,
+    color: 'var(--accent)',
+  } as const,
+
+  checkIcon: {
+    color: '#22c55e',
+    flexShrink: 0,
+  } as const,
+
+  downloadIcon: {
+    color: 'var(--muted)',
+    flexShrink: 0,
+  } as const,
+
+  selectedModel: {
+    marginTop: '12px',
+  } as const,
+
+  deleteHint: {
+    fontSize: '11px',
+    color: 'var(--muted)',
+  } as const,
+
+  modelCardSelected: {
+    borderColor: 'var(--accent)',
+    background: 'var(--surface2)',
+  } as const,
+
+  activeBadge: {
+    fontSize: '10px',
+    padding: '2px 6px',
+    borderRadius: '4px',
+    background: 'var(--accent)',
+    color: 'white',
+    marginLeft: '6px',
+  } as const,
+
+  modelActions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexShrink: 0,
+  } as const,
+
+  downloadBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px',
+    padding: '6px 10px',
+    fontSize: '12px',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    background: 'var(--surface2)',
+    color: 'var(--text)',
+    border: '1px solid var(--border2)',
+    borderRadius: '6px',
+    transition: 'all 0.15s',
+  } as const,
+
+  selectBtn: {
+    padding: '6px 12px',
+    fontSize: '12px',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    background: 'var(--accent)',
+    color: 'white',
+    border: 'none',
+    borderRadius: '6px',
+    transition: 'all 0.15s',
+  } as const,
+
+  iconBtn: {
+    width: '28px',
+    height: '28px',
+    fontSize: '14px',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    background: 'transparent',
+    color: 'var(--muted)',
+    border: '1px solid var(--border2)',
+    borderRadius: '6px',
+    transition: 'all 0.15s',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   } as const,
 };
