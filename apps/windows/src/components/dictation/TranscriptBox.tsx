@@ -1,4 +1,4 @@
-import { Copy, ClipboardEdit, FileText, Check } from 'lucide-react';
+import { Copy, FileText, Check } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useState } from 'react';
 
@@ -18,7 +18,6 @@ export function TranscriptBox({
   isLive = false
 }: TranscriptBoxProps) {
   const { t } = useLanguage();
-  const [isEditing, setIsEditing] = useState(false);
   const [showCopyToast, setShowCopyToast] = useState(false);
 
   const handleCopy = async () => {
@@ -50,7 +49,7 @@ export function TranscriptBox({
       <textarea
         value={text}
         placeholder={placeholder}
-        readOnly={readOnly && !isEditing}
+        readOnly={readOnly}
         onChange={(e) => onChange?.(e.currentTarget.value)}
         style={styles.textarea}
       />
@@ -82,41 +81,6 @@ export function TranscriptBox({
           <Copy size={13} style={styles.btnIcon} />
           {t.transcript.copy}
         </button>
-        {text && text.trim().length > 0 && (
-          <button
-            style={styles.btnGhost}
-            onClick={() => {
-              setIsEditing(!isEditing);
-              if (isEditing) {
-                // При выходе из режима редактирования фокус на textarea
-                const textarea = document.querySelector('textarea');
-                if (textarea) textarea.blur();
-              }
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--surface2)';
-              e.currentTarget.style.color = 'var(--text)';
-              e.currentTarget.style.borderColor = 'var(--accent)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent';
-              e.currentTarget.style.color = 'var(--muted)';
-              e.currentTarget.style.borderColor = 'var(--border2)';
-            }}
-          >
-            {isEditing ? (
-              <>
-                <Check size={13} style={styles.btnIcon} />
-                Готово
-              </>
-            ) : (
-              <>
-                <ClipboardEdit size={13} style={styles.btnIcon} />
-                Редактировать
-              </>
-            )}
-          </button>
-        )}
       </div>
     </div>
   );

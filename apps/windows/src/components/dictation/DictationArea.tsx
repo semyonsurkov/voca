@@ -1,6 +1,7 @@
 import { Mic } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useRecordingContext } from '../../contexts/RecordingContext';
+import { HOTKEYS } from '../../constants/hotkeys';
 
 export function DictationArea() {
   const { t } = useLanguage();
@@ -54,7 +55,7 @@ export function DictationArea() {
 
       {/* Shortcut hint */}
       <div style={styles.shortcutHint}>
-        {t.dictation.shortcutHint} <kbd style={styles.kbd}>Alt</kbd> + <kbd style={styles.kbd}>Space</kbd> {t.dictation.forRecording}
+        {t.dictation.shortcutHint} <kbd style={styles.kbd}>{HOTKEYS.RECORDING.keys.join(' + ')}</kbd> {t.dictation.forRecording}
       </div>
     </div>
   );
@@ -91,7 +92,7 @@ const styles = {
   } as const,
 
   recordBtnRecording: {
-    borderColor: 'var(--red)',
+    border: '2px solid var(--red)',
     background: 'rgba(248,113,113,0.1)',
   } as const,
 

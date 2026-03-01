@@ -5,7 +5,7 @@ use std::thread;
 use rdev::{Event, EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_RETURN,
 };
 
 #[tauri::command]
@@ -29,14 +29,14 @@ fn keyboard_input(vk: VIRTUAL_KEY, key_up: bool) -> INPUT {
 }
 
 #[tauri::command]
-fn paste_text_to_active_window(text: String) -> Result<(), String> {
+fn paste_text_to_active_window(text: String, auto_send: bool) -> Result<(), String> {
     if text.trim().is_empty() {
         return Ok(());
     }
 
     // Копируем текст в буфер обмена
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    clipboard.set_text(text).map_err(|e| e.to_string())?;
+    clipboard.set_text(&text).map_err(|e| e.to_string())?;
 
     // Небольшая задержка, чтобы буфер обмена обновился
     std::thread::sleep(std::time::Duration::from_millis(50));
@@ -52,6 +52,21 @@ fn paste_text_to_active_window(text: String) -> Result<(), String> {
     let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
     if sent != inputs.len() as u32 {
         return Err("Failed to send Ctrl+V to the active window".to_string());
+    }
+
+    // Если включен auto_send, ждем немного и нажимаем Enter
+    if auto_send {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        let enter_inputs = [
+            keyboard_input(VK_RETURN, false),
+            keyboard_input(VK_RETURN, true),
+        ];
+
+        let enter_sent = unsafe { SendInput(&enter_inputs, std::mem::size_of::<INPUT>() as i32) };
+        if enter_sent != enter_inputs.len() as u32 {
+            return Err("Failed to send Enter to the active window".to_string());
+        }
     }
 
     Ok(())

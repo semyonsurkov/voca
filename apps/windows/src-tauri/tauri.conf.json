@@ -18,20 +18,6 @@
         "height": 600,
         "minWidth": 550,
         "minHeight": 550
-      },
-      {
-        "label": "recording",
-        "title": "Recording",
-        "url": "/recording.html",
-        "width": 400,
-        "height": 70,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "center": true,
-        "resizable": false,
-        "visible": false
       }
     ],
     "security": {

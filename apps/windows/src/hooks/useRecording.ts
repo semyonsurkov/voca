@@ -1,7 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { emit } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { emit, emitTo } from '@tauri-apps/api/event';
 import { playStartSound, playStopSound } from '../utils/soundEffects';
 
 // ---------------------------------------------------------------------------
@@ -47,6 +46,13 @@ const SILENCE_MESSAGE = "Voca не обнаружил слов в диктовк
 const SILENCE_RMS_THRESHOLD = 0.01;
 const SILENCE_PEAK_THRESHOLD = 0.05;
 const MIN_DURATION_SECONDS = 0.5;
+const ANALYSIS_FRAME_MS = 20;
+const NOISE_FLOOR_PERCENTILE = 0.2;
+const NOISE_RMS_MULTIPLIER = 3;
+const NOISE_PEAK_MULTIPLIER = 2.5;
+const MIN_VOICED_RUN_FRAMES = 4;
+const MIN_TOTAL_VOICED_FRAMES = 8;
+const MIN_VOICED_RATIO = 0.08;
 
 function getCompressedAudioMimeType(): string | null {
   if (typeof MediaRecorder === 'undefined') {
@@ -68,27 +74,156 @@ function getCompressedAudioMimeType(): string | null {
   return null;
 }
 
-function isSilentRecording(samples: Float32Array): boolean {
-  if (samples.length === 0) {
-    return true;
+interface SpeechAnalysis {
+  hasSpeechLikeActivity: boolean;
+  voicedFrames: number;
+  totalFrames: number;
+  voicedRatio: number;
+  longestVoicedRun: number;
+  rmsThreshold: number;
+  peakThreshold: number;
+}
+
+function getPercentile(values: number[], percentile: number): number {
+  if (values.length === 0) {
+    return 0;
   }
 
-  let sumSquares = 0;
-  let peak = 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.floor((sorted.length - 1) * percentile))
+  );
 
-  for (let i = 0; i < samples.length; i++) {
-    const abs = Math.abs(samples[i]);
-    sumSquares += abs * abs;
-    if (abs > peak) {
-      peak = abs;
+  return sorted[index];
+}
+
+function analyzeSpeechSignal(samples: Float32Array, sampleRate: number): SpeechAnalysis {
+  if (samples.length === 0) {
+    return {
+      hasSpeechLikeActivity: false,
+      voicedFrames: 0,
+      totalFrames: 0,
+      voicedRatio: 0,
+      longestVoicedRun: 0,
+      rmsThreshold: SILENCE_RMS_THRESHOLD,
+      peakThreshold: SILENCE_PEAK_THRESHOLD,
+    };
+  }
+
+  const frameSize = Math.max(128, Math.floor(sampleRate * (ANALYSIS_FRAME_MS / 1000)));
+  const rmsValues: number[] = [];
+  const peakValues: number[] = [];
+
+  for (let start = 0; start < samples.length; start += frameSize) {
+    const end = Math.min(start + frameSize, samples.length);
+    const frameLength = end - start;
+    if (frameLength <= 0) {
+      continue;
+    }
+
+    let sumSquares = 0;
+    let peak = 0;
+
+    for (let i = start; i < end; i++) {
+      const abs = Math.abs(samples[i]);
+      sumSquares += abs * abs;
+      if (abs > peak) {
+        peak = abs;
+      }
+    }
+
+    rmsValues.push(Math.sqrt(sumSquares / frameLength));
+    peakValues.push(peak);
+  }
+
+  if (rmsValues.length === 0) {
+    return {
+      hasSpeechLikeActivity: false,
+      voicedFrames: 0,
+      totalFrames: 0,
+      voicedRatio: 0,
+      longestVoicedRun: 0,
+      rmsThreshold: SILENCE_RMS_THRESHOLD,
+      peakThreshold: SILENCE_PEAK_THRESHOLD,
+    };
+  }
+
+  const rmsNoiseFloor = getPercentile(rmsValues, NOISE_FLOOR_PERCENTILE);
+  const peakNoiseFloor = getPercentile(peakValues, NOISE_FLOOR_PERCENTILE);
+  const rmsThreshold = Math.max(SILENCE_RMS_THRESHOLD * 1.8, rmsNoiseFloor * NOISE_RMS_MULTIPLIER);
+  const peakThreshold = Math.max(SILENCE_PEAK_THRESHOLD * 1.2, peakNoiseFloor * NOISE_PEAK_MULTIPLIER);
+
+  let voicedFrames = 0;
+  let currentVoicedRun = 0;
+  let longestVoicedRun = 0;
+
+  for (let i = 0; i < rmsValues.length; i++) {
+    const isVoicedFrame = rmsValues[i] >= rmsThreshold && peakValues[i] >= peakThreshold;
+
+    if (isVoicedFrame) {
+      voicedFrames += 1;
+      currentVoicedRun += 1;
+      longestVoicedRun = Math.max(longestVoicedRun, currentVoicedRun);
+    } else {
+      currentVoicedRun = 0;
     }
   }
 
-  const rms = Math.sqrt(sumSquares / samples.length);
-  return rms < SILENCE_RMS_THRESHOLD && peak < SILENCE_PEAK_THRESHOLD;
+  const totalFrames = rmsValues.length;
+  const voicedRatio = voicedFrames / totalFrames;
+  const hasSpeechLikeActivity =
+    longestVoicedRun >= MIN_VOICED_RUN_FRAMES &&
+    (voicedFrames >= MIN_TOTAL_VOICED_FRAMES || voicedRatio >= MIN_VOICED_RATIO);
+
+  return {
+    hasSpeechLikeActivity,
+    voicedFrames,
+    totalFrames,
+    voicedRatio,
+    longestVoicedRun,
+    rmsThreshold,
+    peakThreshold,
+  };
+}
+
+function markRecordingAsSilent(setTranscript: (value: string) => void, setError: (value: string | null) => void) {
+  setTranscript(SILENCE_MESSAGE);
+  setError(null);
 }
 
 // ---------------------------------------------------------------------------
+
+// Whisper API pricing (as of 2025)
+// $0.006 per minute of audio
+const WHISPER_PRICE_PER_MINUTE = 0.006;
+
+// Логирование использования API
+function logApiUsage(fileSize: number, durationSeconds: number, model: string) {
+  const durationMinutes = durationSeconds / 60;
+  const estimatedCost = durationMinutes * WHISPER_PRICE_PER_MINUTE;
+
+  console.group('🎤 Whisper API Request');
+  console.log('Model:', model);
+  console.log('File size:', (fileSize / 1024).toFixed(2), 'KB');
+  console.log('Duration:', durationSeconds.toFixed(2), 'seconds (' + durationMinutes.toFixed(3) + ' minutes)');
+  console.log('Estimated cost:', '$' + estimatedCost.toFixed(6));
+  console.log('Timestamp:', new Date().toISOString());
+  console.groupEnd();
+
+  // Сохраняем статистику в localStorage
+  try {
+    const stats = JSON.parse(localStorage.getItem('whisper_stats') ?? '{"totalRequests":0,"totalMinutes":0,"totalCost":0}');
+    stats.totalRequests++;
+    stats.totalMinutes += durationMinutes;
+    stats.totalCost += estimatedCost;
+    stats.lastUpdate = new Date().toISOString();
+    localStorage.setItem('whisper_stats', JSON.stringify(stats));
+    console.log('📊 Total stats:', stats.totalRequests + ' requests, ' + stats.totalMinutes.toFixed(2) + ' min, $' + stats.totalCost.toFixed(4));
+  } catch (e) {
+    // ignore
+  }
+}
 
 export function useRecording() {
   const [isRecording, setIsRecording] = useState(false);
@@ -116,7 +251,8 @@ export function useRecording() {
     }
 
     try {
-      await invoke('paste_text_to_active_window', { text });
+      const autoSend = localStorage.getItem('auto_send') === 'true';
+      await invoke('paste_text_to_active_window', { text, autoSend });
     } catch (err) {
       setError('Не удалось вставить текст в активное поле');
     }
@@ -131,6 +267,9 @@ export function useRecording() {
 
     setIsLoading(true);
     setError(null);
+
+    const startTime = Date.now();
+    const fileSize = file.size;
 
     try {
       const formData = new FormData();
@@ -150,6 +289,10 @@ export function useRecording() {
 
       const data = await response.json();
       let text = data.text ?? '';
+
+      // Логируем использование API
+      const requestDuration = (Date.now() - startTime) / 1000;
+      logApiUsage(fileSize, requestDuration, 'whisper-1');
 
       // Валидация: убираем мусор и короткие бесполезные фразы
       const cleanedText = text.trim().toLowerCase();
@@ -186,6 +329,7 @@ export function useRecording() {
       // Отправляем в окно записи, если есть валидный текст
       if (text) {
         emit('transcript-update', text).catch(() => {});
+        emitTo('recording', 'transcript-update', text).catch(() => {});
       }
     } catch (err) {
       setError('Ошибка: ' + (err instanceof Error ? err.message : String(err)));
@@ -203,17 +347,23 @@ export function useRecording() {
     const startToken = ++lifecycleTokenRef.current;
     setError(null);
 
-    // Мгновенный отклик - звук и UI обновляем сразу
-    playStartSound();
+    // UI обновляем сразу для отклика
     setIsRecording(true);
     setDuration(0);
 
-    // Уведомляем окно записи о старте сразу
-    emit('recording-state-changed', true).catch(() => {});
+    console.log('🎤 useRecording: starting recording, emitting events');
+
+    // Уведомляем все окна о старте записи
+    emit('recording-state-changed', true).catch((e) => console.error('emit error:', e));
+    emitTo('recording', 'recording-state-changed', true).catch((e) => console.error('emitTo recording error:', e));
     emit('transcript-update', '0:00').catch(() => {});
+    emitTo('recording', 'transcript-update', '0:00').catch(() => {});
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      // Играем звук ПОСЛЕ того как микрофон готов - избегаем хрипа
+      playStartSound();
 
       // Если за время ожидания старт был отменён, сразу освобождаем микрофон.
       if (startToken !== lifecycleTokenRef.current) {
@@ -271,6 +421,7 @@ export function useRecording() {
           const seconds = newDuration % 60;
           const timeStr = `${minutes}:${seconds.toString().padStart(2, '0')}`;
           emit('transcript-update', timeStr).catch(() => {});
+          emitTo('recording', 'transcript-update', timeStr).catch(() => {});
           return newDuration;
         });
       }, 1000);
@@ -319,8 +470,12 @@ export function useRecording() {
         timerRef.current = null;
       }
       setDuration(0);
-      emit('recording-state-changed', false).catch(() => {});
+      console.log('🎤 useRecording: stopping recording, emitting events');
+      // Уведомляем все окна об остановке записи
+      emit('recording-state-changed', false).catch((e) => console.error('emit error:', e));
+      emitTo('recording', 'recording-state-changed', false).catch((e) => console.error('emitTo recording error:', e));
       emit('transcript-update', '').catch(() => {});
+      emitTo('recording', 'transcript-update', '').catch(() => {});
 
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         await new Promise<void>((resolve) => {
@@ -361,10 +516,11 @@ export function useRecording() {
       // Играем приятный звук окончания
       playStopSound();
 
-      // 4. Кодируем WAV и отправляем
-      if (isSilentRecording(merged)) {
-        setTranscript(SILENCE_MESSAGE);
-        setError(null);
+      // Локально отсекаем тишину и короткий шум, чтобы не жечь платный Whisper.
+      const signalAnalysis = analyzeSpeechSignal(merged, sampleRate);
+      if (!signalAnalysis.hasSpeechLikeActivity) {
+        console.info('🎤 Skipping Whisper request: no speech-like audio detected locally', signalAnalysis);
+        markRecordingAsSilent(setTranscript, setError);
         recordedChunksRef.current = [];
         recordedMimeTypeRef.current = null;
         return;

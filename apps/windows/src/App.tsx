@@ -9,6 +9,8 @@ import { Settings } from './components/settings/Settings';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
+import { initAudioContext } from './utils/soundEffects';
+import { useRecordingIndicator } from './hooks/useRecordingIndicator';
 import { type TabId } from '@voca/shared';
 import './styles/global.css';
 
@@ -17,30 +19,49 @@ function AppContent() {
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
 
+  // Показываем индикатор записи при старте
+  useRecordingIndicator(isRecording);
+
   // Рефы на актуальные функции — без перерегистрации слушателей при каждом рендере
   const startRef = useRef(startRecording);
   const stopRef = useRef(stopRecording);
   useEffect(() => { startRef.current = startRecording; }, [startRecording]);
   useEffect(() => { stopRef.current = stopRecording; }, [stopRecording]);
 
+  // Инициализация AudioContext при первом рендере
+  useEffect(() => {
+    initAudioContext();
+  }, []);
+
   // Push-to-talk: Pressed → старт, Released → стоп
+  // 1. Глобальный хук от Rust (работает во всех приложениях)
   useEffect(() => {
     let unlistenStart: (() => void) | undefined;
     let unlistenStop: (() => void) | undefined;
     let disposed = false;
 
-    listen('recording-start', () => startRef.current()).then((fn) => {
+    console.log('🎤 Setting up hotkey listeners for Ctrl+Win...');
+
+    listen('recording-start', () => {
+      console.log('🎤 recording-start event received from Rust!');
+      return startRef.current();
+    }).then((fn) => {
       if (disposed) {
         fn();
       } else {
         unlistenStart = fn;
+        console.log('🎤 recording-start listener attached');
       }
     });
-    listen('recording-stop', () => stopRef.current()).then((fn) => {
+    listen('recording-stop', () => {
+      console.log('🎤 recording-stop event received from Rust!');
+      return stopRef.current();
+    }).then((fn) => {
       if (disposed) {
         fn();
       } else {
         unlistenStop = fn;
+        console.log('🎤 recording-stop listener attached');
       }
     });
 
@@ -50,6 +71,65 @@ function AppContent() {
       unlistenStop?.();
     };
   }, []);
+
+  // 2. Локальный хук для случая когда фокус на приложении WebView
+  // Используем ref для отслеживания состояния без перерегистрации
+  useEffect(() => {
+    // Отслеживаем состояние нажатия локально
+    let ctrlPressed = false;
+    let winPressed = false;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Отслеживаем Ctrl
+      if (e.key === 'Control') {
+        ctrlPressed = true;
+      }
+      // Отслеживаем Win (Meta)
+      if (e.key === 'Meta' || e.key === 'Process') {
+        winPressed = true;
+      }
+
+      // Если обе нажаты и запись не активна - стартуем
+      if (ctrlPressed && winPressed && !isRecording) {
+        console.log('🎤 Ctrl+Win pressed locally in WebView');
+        e.preventDefault();
+        startRef.current();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      // Обновляем состояние
+      if (e.key === 'Control') {
+        ctrlPressed = false;
+      }
+      if (e.key === 'Meta' || e.key === 'Process') {
+        winPressed = false;
+      }
+
+      // Если запись активна и отпустили любую из клавиш - стоп
+      if (isRecording && (!ctrlPressed || !winPressed)) {
+        console.log('🎤 Ctrl or Win released locally in WebView');
+        e.preventDefault();
+        stopRef.current();
+      }
+    };
+
+    // Сбрасываем состояние при потере фокуса окна
+    const handleBlur = () => {
+      ctrlPressed = false;
+      winPressed = false;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [isRecording]);
 
   const placeholderText = isLoading
     ? 'Распознаю...'

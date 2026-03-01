@@ -1,21 +1,52 @@
-import { useState } from 'react';
-import { Languages, Mic, Keyboard, Palette, Moon, Sun, Key } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Languages, Mic, Keyboard, Palette, Moon, Sun, Key, TrendingUp } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
+import { HOTKEYS } from '../../constants/hotkeys';
+
+interface WhisperStats {
+  totalRequests: number;
+  totalMinutes: number;
+  totalCost: number;
+  lastUpdate?: string;
+}
 
 export function Settings() {
   const { t, language, setLanguage } = useLanguage();
   const { theme, setTheme } = useTheme();
   const [recognitionLanguage, setRecognitionLanguage] = useState('ru');
   const [aiEnabled, setAiEnabled] = useState(true);
+  const [autoSend, setAutoSend] = useState(() => localStorage.getItem('auto_send') === 'true');
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('openai_api_key') ?? '');
   const [apiKeySaved, setApiKeySaved] = useState(false);
+  const [statsUpdate, setStatsUpdate] = useState(0);
+
+  // Загружаем статистику использования Whisper API
+  const whisperStats = useMemo(() => {
+    try {
+      const stats = JSON.parse(localStorage.getItem('whisper_stats') ?? '{}');
+      return stats as WhisperStats;
+    } catch {
+      return { totalRequests: 0, totalMinutes: 0, totalCost: 0 };
+    }
+  }, [apiKeySaved, statsUpdate]); // Пересчитываем когда сохраняется API ключ или обновляется статистика
+
+  // Функция для сброса статистики
+  const resetStats = () => {
+    localStorage.removeItem('whisper_stats');
+    setStatsUpdate(prev => prev + 1);
+  };
 
   const handleSaveApiKey = () => {
     localStorage.setItem('openai_api_key', apiKey.trim());
     setApiKeySaved(true);
     setTimeout(() => setApiKeySaved(false), 2000);
+  };
+
+  const handleAutoSendChange = (value: boolean) => {
+    setAutoSend(value);
+    localStorage.setItem('auto_send', value.toString());
   };
 
   const handleLanguageChange = (newLang: Language) => {
@@ -146,10 +177,29 @@ export function Settings() {
 
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
+              <div style={styles.settingName}>Автоотправка</div>
+              <div style={styles.settingDesc}>Нажимать Enter после вставки текста</div>
+            </div>
+            <button
+              style={{
+                ...styles.toggle,
+                ...(autoSend && styles.toggleActive),
+              }}
+              onClick={() => handleAutoSendChange(!autoSend)}
+            >
+              <div style={{
+                ...styles.toggleKnob,
+                ...(autoSend && styles.toggleKnobActive),
+              }} />
+            </button>
+          </div>
+
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
               <div style={styles.settingName}>{t.settings.globalHotkey}</div>
               <div style={styles.settingDesc}>{t.settings.globalHotkeyDesc}</div>
             </div>
-            <kbd style={styles.kbd}>Alt + Space</kbd>
+            <kbd style={styles.kbd}>{HOTKEYS.RECORDING.display}</kbd>
           </div>
         </div>
       </div>
@@ -163,7 +213,7 @@ export function Settings() {
           <div style={styles.hotkeyList}>
             <div style={styles.hotkeyItem}>
               <span style={styles.hotkeyAction}>{t.settings.startStopRecording}</span>
-              <kbd style={styles.kbd}>Alt + Space</kbd>
+              <kbd style={styles.kbd}>{HOTKEYS.RECORDING.display}</kbd>
             </div>
             <div style={styles.hotkeyItem}>
               <span style={styles.hotkeyAction}>{t.settings.undoLast}</span>
@@ -208,6 +258,39 @@ export function Settings() {
             Получить ключ можно на{' '}
             <span style={apiStyles.link}>platform.openai.com/api-keys</span>
           </div>
+
+          {/* Статистика использования */}
+          {whisperStats.totalRequests > 0 && (
+            <div style={apiStyles.statsContainer}>
+              <div style={apiStyles.statsHeader}>
+                <TrendingUp size={14} style={apiStyles.statsIcon} />
+                <span style={apiStyles.statsTitle}>Статистика использования</span>
+              </div>
+              <div style={apiStyles.statsGrid}>
+                <div style={apiStyles.statItem}>
+                  <div style={apiStyles.statValue}>{whisperStats.totalRequests}</div>
+                  <div style={apiStyles.statLabel}>запросов</div>
+                </div>
+                <div style={apiStyles.statItem}>
+                  <div style={apiStyles.statValue}>{whisperStats.totalMinutes.toFixed(1)}</div>
+                  <div style={apiStyles.statLabel}>минут</div>
+                </div>
+                <div style={apiStyles.statItem}>
+                  <div style={apiStyles.statValue}>${whisperStats.totalCost.toFixed(4)}</div>
+                  <div style={apiStyles.statLabel}>потрачено</div>
+                </div>
+              </div>
+              <div style={apiStyles.statsNote}>
+                Цены: Whisper $0.006/мин • Каждый запрос логируется в консоли (F12)
+              </div>
+              <button
+                style={apiStyles.resetBtn}
+                onClick={resetStats}
+              >
+                Сбросить статистику
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -446,5 +529,81 @@ const apiStyles = {
 
   link: {
     color: 'var(--accent)',
+  } as const,
+
+  statsContainer: {
+    marginTop: '16px',
+    padding: '12px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border)',
+    borderRadius: '8px',
+  } as const,
+
+  statsHeader: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+    marginBottom: '12px',
+    fontSize: '12px',
+    fontWeight: 500,
+    color: 'var(--text)',
+  } as const,
+
+  statsIcon: {
+    color: 'var(--accent)',
+    flexShrink: 0,
+  } as const,
+
+  statsTitle: {
+    fontSize: '12px',
+  } as const,
+
+  statsGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, 1fr)',
+    gap: '12px',
+    marginBottom: '10px',
+  } as const,
+
+  statItem: {
+    textAlign: 'center' as const,
+    padding: '8px',
+    background: 'var(--surface2)',
+    borderRadius: '6px',
+  } as const,
+
+  statValue: {
+    fontSize: '16px',
+    fontWeight: 600,
+    color: 'var(--text)',
+    marginBottom: '2px',
+  } as const,
+
+  statLabel: {
+    fontSize: '10px',
+    color: 'var(--muted)',
+    textTransform: 'uppercase' as const,
+    letterSpacing: '0.05em',
+  } as const,
+
+  statsNote: {
+    fontSize: '10px',
+    color: 'var(--muted)',
+    textAlign: 'center' as const,
+    lineHeight: 1.4,
+  } as const,
+
+  resetBtn: {
+    width: '100%',
+    padding: '6px 12px',
+    marginTop: '8px',
+    fontSize: '11px',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    background: 'transparent',
+    color: 'var(--muted)',
+    border: '1px dashed var(--border2)',
+    borderRadius: '6px',
+    transition: 'all 0.15s',
   } as const,
 };

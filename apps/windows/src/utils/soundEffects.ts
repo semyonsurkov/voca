@@ -1,38 +1,41 @@
 // Генерация мягких ненавязчивых звуков
 // Похоже на тихий "pop" - короткий и приятный
 
-const audioContext = new AudioContext();
+let audioContext: AudioContext | null = null;
+let isInitialized = false;
 
-export function playStartSound() {
-  const ctx = audioContext;
-  const now = ctx.currentTime;
+// Гарантируем, что AudioContext активирован
+async function getAudioContext(): Promise<AudioContext> {
+  if (!audioContext) {
+    audioContext = new AudioContext();
+  }
 
-  const oscillator = ctx.createOscillator();
-  const gainNode = ctx.createGain();
+  // Активируем контекст, если он в suspended состоянии
+  if (audioContext.state === 'suspended') {
+    await audioContext.resume();
+  }
 
-  oscillator.connect(gainNode);
-  gainNode.connect(ctx.destination);
-
-  // Sine - мягкая волна
-  oscillator.type = 'sine';
-
-  // Быстрое повышение частоты - похоже на "поп"
-  oscillator.frequency.setValueAtTime(400, now);
-  oscillator.frequency.exponentialRampToValueAtTime(600, now + 0.04);
-
-  // Короткий и чёткий
-  gainNode.gain.setValueAtTime(0, now);
-  gainNode.gain.linearRampToValueAtTime(0.08, now + 0.005);
-  gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-
-  oscillator.start(now);
-  oscillator.stop(now + 0.05);
+  return audioContext;
 }
 
-export function playStopSound() {
-  const ctx = audioContext;
-  const now = ctx.currentTime;
+async function playSound(frequencyStart: number, frequencyEnd: number, maxGain: number, duration: number) {
+  try {
+    const ctx = await getAudioContext();
+    playSoundWithReadyContext(ctx, frequencyStart, frequencyEnd, maxGain, duration);
+  } catch (e) {
+    // Игнорируем ошибки аудио (например, если пользователь не взаимодействовал со страницей)
+    console.debug('Audio play error:', e);
+  }
+}
 
+function playSoundWithReadyContext(
+  ctx: AudioContext,
+  frequencyStart: number,
+  frequencyEnd: number,
+  maxGain: number,
+  duration: number
+) {
+  const now = ctx.currentTime;
   const oscillator = ctx.createOscillator();
   const gainNode = ctx.createGain();
 
@@ -40,16 +43,30 @@ export function playStopSound() {
   gainNode.connect(ctx.destination);
 
   oscillator.type = 'sine';
+  oscillator.frequency.setValueAtTime(frequencyStart, now);
+  oscillator.frequency.exponentialRampToValueAtTime(frequencyEnd, now + 0.04);
 
-  // Быстрое понижение - мягкое завершение
-  oscillator.frequency.setValueAtTime(500, now);
-  oscillator.frequency.exponentialRampToValueAtTime(300, now + 0.05);
-
-  // Тихий и мягкий
+  // Плавная атака и затухание - eliminates clicks/pops
   gainNode.gain.setValueAtTime(0, now);
-  gainNode.gain.linearRampToValueAtTime(0.06, now + 0.005);
-  gainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+  gainNode.gain.linearRampToValueAtTime(maxGain, now + 0.01);
+  gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
   oscillator.start(now);
-  oscillator.stop(now + 0.06);
+  oscillator.stop(now + duration);
+}
+
+export async function playStartSound() {
+  await playSound(400, 600, 0.15, 0.05);
+}
+
+export async function playStopSound() {
+  await playSound(500, 300, 0.12, 0.06);
+}
+
+// Предварительная инициализация AudioContext
+export async function initAudioContext() {
+  if (isInitialized) return;
+
+  await getAudioContext();
+  isInitialized = true;
 }

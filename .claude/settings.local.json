@@ -22,7 +22,10 @@
       "Bash(npm run tauri build:*)",
       "Bash(npm run build:*)",
       "Bash(npx tsc --noEmit)",
-      "Bash(cargo check)"
+      "Bash(cargo check)",
+      "Bash(npm run tauri dev)",
+      "Bash(cargo add rdev)",
+      "Bash(cargo build)"
     ]
   }
 }
