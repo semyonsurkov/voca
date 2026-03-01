@@ -42,7 +42,17 @@ function AppContent() {
   const { t } = useLanguage();
   const { recordingHotkey } = useHotkey();
   const { showFlowBarAlways, showAppInTaskbar } = useAppPreferences();
-  const { isConfigured, isReady, mode, user, signOut } = useAuth();
+  const {
+    isConfigured,
+    isReady,
+    mode,
+    user,
+    signOut,
+    pendingLocalImportCount,
+    isImportingLocalHistory,
+    syncLocalHistoryIntoAccount,
+    dismissLocalHistoryImport,
+  } = useAuth();
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
@@ -356,6 +366,46 @@ function AppContent() {
     );
   };
 
+  const renderLocalImportBanner = () => {
+    if (mode !== 'account' || !user || pendingLocalImportCount === 0) {
+      return null;
+    }
+
+    const count = pendingLocalImportCount;
+    const description = t.auth.localImportDesc
+      .replace('{{count}}', String(count))
+      .replace('{{ending}}', count === 1 ? '' : 's');
+
+    return (
+      <div style={localImportStyles.banner}>
+        <div style={localImportStyles.content}>
+          <div style={localImportStyles.title}>{t.auth.localImportTitle}</div>
+          <div style={localImportStyles.text}>{description}</div>
+        </div>
+        <div style={localImportStyles.actions}>
+          <button
+            type="button"
+            style={localImportStyles.secondaryButton}
+            onClick={dismissLocalHistoryImport}
+            disabled={isImportingLocalHistory}
+          >
+            {t.auth.localImportSkip}
+          </button>
+          <button
+            type="button"
+            style={localImportStyles.primaryButton}
+            onClick={() => {
+              void syncLocalHistoryIntoAccount();
+            }}
+            disabled={isImportingLocalHistory}
+          >
+            {isImportingLocalHistory ? t.auth.localImportSyncing : t.auth.localImportSync}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const renderPageHeader = (title?: string, subtitle?: string) => (
     <div style={headerStyles.container}>
       {title ? (
@@ -376,6 +426,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader()}
+            {renderLocalImportBanner()}
             <DictationArea />
 
             <TranscriptBox
@@ -396,6 +447,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader(t.history.title, t.history.subtitle)}
+            {renderLocalImportBanner()}
             <History />
           </div>
         );
@@ -404,6 +456,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader(t.stats.title, t.stats.subtitle ?? uiText.statsSubtitle)}
+            {renderLocalImportBanner()}
             <Stats />
           </div>
         );
@@ -412,6 +465,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader()}
+            {renderLocalImportBanner()}
             <Settings />
           </div>
         );
@@ -420,6 +474,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader(t.integrations.title, t.integrations.subtitle)}
+            {renderLocalImportBanner()}
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>🔌</div>
               <div style={styles.placeholderTitle}>{t.integrations.comingSoon}</div>
@@ -432,6 +487,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader(t.aiCommands.title, t.aiCommands.subtitle)}
+            {renderLocalImportBanner()}
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>✨</div>
               <div style={styles.placeholderTitle}>{t.aiCommands.comingSoon}</div>
@@ -444,6 +500,7 @@ function AppContent() {
         return (
           <div style={pageStyles.container}>
             {renderPageHeader()}
+            {renderLocalImportBanner()}
             <div style={styles.placeholder}>
               <div style={styles.placeholderIcon}>🚧</div>
               <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
@@ -666,6 +723,72 @@ const pageStyles = {
     minWidth: 0,
     maxWidth: '100%',
     overflowX: 'hidden' as const,
+  } as const,
+};
+
+const localImportStyles = {
+  banner: {
+    margin: '0 20px 16px',
+    padding: '14px 16px',
+    borderRadius: '14px',
+    border: '1px solid var(--border2)',
+    background: 'linear-gradient(135deg, var(--surface2) 0%, var(--surface) 100%)',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: '14px',
+    flexWrap: 'wrap' as const,
+  } as const,
+
+  content: {
+    minWidth: 0,
+    flex: 1,
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '4px',
+  } as const,
+
+  title: {
+    fontSize: '13px',
+    fontWeight: 700,
+    color: 'var(--text)',
+  } as const,
+
+  text: {
+    fontSize: '12px',
+    lineHeight: 1.55,
+    color: 'var(--muted)',
+  } as const,
+
+  actions: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+    flexWrap: 'wrap' as const,
+  } as const,
+
+  secondaryButton: {
+    padding: '9px 12px',
+    borderRadius: '10px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    fontSize: '12px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+  } as const,
+
+  primaryButton: {
+    padding: '9px 12px',
+    borderRadius: '10px',
+    border: '1px solid var(--accent)',
+    background: 'var(--accent)',
+    color: 'white',
+    fontSize: '12px',
+    fontWeight: 700,
+    cursor: 'pointer',
+    fontFamily: 'inherit',
   } as const,
 };
 

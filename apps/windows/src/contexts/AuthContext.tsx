@@ -9,12 +9,17 @@ import type { Session, User } from '@supabase/supabase-js';
 import { getCurrent, onOpenUrl, register } from '@tauri-apps/plugin-deep-link';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getAuthRedirectUrl, getSupabaseClient, isSupabaseConfigured, isTauriApp } from '../lib/supabase';
-import { syncLocalHistoryToCloud } from '../lib/transcriptHistory';
+import {
+  getLocalHistoryImportSnapshot,
+  getPendingLocalHistoryImportCount,
+  syncLocalHistoryToCloud,
+} from '../lib/transcriptHistory';
 
 type OAuthProvider = 'google' | 'github';
 type AuthMode = 'account' | 'local';
 
 const AUTH_MODE_STORAGE_KEY = 'voca_auth_mode';
+const LOCAL_HISTORY_IMPORT_SKIPPED_PREFIX = 'voca_local_history_import_skipped:';
 
 function readStoredAuthMode(): AuthMode {
   const stored = localStorage.getItem(AUTH_MODE_STORAGE_KEY);
@@ -25,6 +30,18 @@ function persistAuthMode(mode: AuthMode) {
   localStorage.setItem(AUTH_MODE_STORAGE_KEY, mode);
 }
 
+function getLocalImportSkippedKey(userId: string) {
+  return `${LOCAL_HISTORY_IMPORT_SKIPPED_PREFIX}${userId}`;
+}
+
+function readSkippedLocalImportSignature(userId: string) {
+  return localStorage.getItem(getLocalImportSkippedKey(userId));
+}
+
+function persistSkippedLocalImportSignature(userId: string, signature: string) {
+  localStorage.setItem(getLocalImportSkippedKey(userId), `skip:${signature}`);
+}
+
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
@@ -32,9 +49,13 @@ interface AuthContextValue {
   isReady: boolean;
   isConfigured: boolean;
   error: string | null;
+  pendingLocalImportCount: number;
+  isImportingLocalHistory: boolean;
   clearError: () => void;
   continueLocally: () => void;
   useAccountMode: () => void;
+  syncLocalHistoryIntoAccount: () => Promise<void>;
+  dismissLocalHistoryImport: () => void;
   signInWithProvider: (provider: OAuthProvider) => Promise<boolean>;
   signInWithEmail: (email: string) => Promise<boolean>;
   signInWithPassword: (email: string, password: string) => Promise<boolean>;
@@ -50,23 +71,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<AuthMode>(() => readStoredAuthMode());
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hasSyncedLocal, setHasSyncedLocal] = useState(false);
+  const [pendingLocalImportCount, setPendingLocalImportCount] = useState(0);
+  const [isImportingLocalHistory, setIsImportingLocalHistory] = useState(false);
 
-  // Синхронизация локальных записей при появлении пользователя
   useEffect(() => {
-    if (!user || hasSyncedLocal) {
+    if (!user) {
+      setPendingLocalImportCount(0);
+      setIsImportingLocalHistory(false);
       return;
     }
 
-    setHasSyncedLocal(true);
-    syncLocalHistoryToCloud().then((count) => {
-      if (count > 0) {
-        console.log(`✅ Synced ${count} local entries to cloud`);
-      }
-    }).catch((err) => {
-      console.error('Failed to sync local history:', err);
-    });
-  }, [user, hasSyncedLocal]);
+    const snapshot = getLocalHistoryImportSnapshot();
+    if (!snapshot.signature || snapshot.count === 0) {
+      setPendingLocalImportCount(0);
+      return;
+    }
+
+    const skippedSignature = readSkippedLocalImportSignature(user.id);
+    if (skippedSignature === `skip:${snapshot.signature}`) {
+      setPendingLocalImportCount(0);
+      return;
+    }
+
+    let cancelled = false;
+
+    void getPendingLocalHistoryImportCount()
+      .then((count) => {
+        if (!cancelled) {
+          setPendingLocalImportCount(count);
+        }
+      })
+      .catch((importError) => {
+        console.error('Failed to check local import state:', importError);
+        if (!cancelled) {
+          setPendingLocalImportCount(snapshot.count);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -122,11 +167,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    const processedCallbackUrls = new Set<string>();
 
     const consumeAuthCallbackUrl = async (url: string) => {
       if (!url.startsWith('voca://auth-callback')) {
         return;
       }
+
+      if (processedCallbackUrls.has(url)) {
+        return;
+      }
+      processedCallbackUrls.add(url);
 
       try {
         const parsed = new URL(url);
@@ -328,6 +379,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const syncLocalHistoryIntoAccount = async () => {
+    if (!user) {
+      return;
+    }
+
+    const snapshot = getLocalHistoryImportSnapshot();
+    if (!snapshot.signature || snapshot.count === 0) {
+      setPendingLocalImportCount(0);
+      return;
+    }
+
+    setIsImportingLocalHistory(true);
+    setError(null);
+
+    try {
+      const { syncedCount, failedCount } = await syncLocalHistoryToCloud();
+      const remainingCount = await getPendingLocalHistoryImportCount();
+      setPendingLocalImportCount(remainingCount);
+
+      if (syncedCount > 0) {
+        console.log(`✅ Synced ${syncedCount} local entries to cloud`);
+      }
+
+      if (failedCount > 0) {
+        setError(
+          failedCount === 1
+            ? 'Не удалось перенести 1 локальную запись. Попробуйте ещё раз.'
+            : `Не удалось перенести ${failedCount} локальных записей. Попробуйте ещё раз.`,
+        );
+      }
+    } catch (syncError) {
+      const message =
+        syncError instanceof Error ? syncError.message : String(syncError);
+      setError(message);
+    } finally {
+      setIsImportingLocalHistory(false);
+    }
+  };
+
+  const dismissLocalHistoryImport = () => {
+    if (!user) {
+      return;
+    }
+
+    const snapshot = getLocalHistoryImportSnapshot();
+    if (snapshot.signature) {
+      persistSkippedLocalImportSignature(user.id, snapshot.signature);
+    }
+
+    setPendingLocalImportCount(0);
+    setError(null);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -337,6 +441,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isReady,
         isConfigured: isSupabaseConfigured(),
         error,
+        pendingLocalImportCount,
+        isImportingLocalHistory,
         clearError: () => setError(null),
         continueLocally: () => {
           setMode('local');
@@ -348,6 +454,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           persistAuthMode('account');
           setError(null);
         },
+        syncLocalHistoryIntoAccount,
+        dismissLocalHistoryImport,
         signInWithProvider,
         signInWithEmail,
         signInWithPassword,

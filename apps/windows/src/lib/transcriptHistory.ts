@@ -43,6 +43,11 @@ export interface AppUsageEntry {
   lastUsedAt: string;
 }
 
+export interface LocalHistoryImportSnapshot {
+  count: number;
+  signature: string | null;
+}
+
 interface SaveTranscriptRequestInput {
   transcript: string;
   durationSeconds: number;
@@ -113,6 +118,101 @@ function writeLocalHistory(entries: TranscriptHistoryEntry[]) {
   localStorage.setItem(LOCAL_HISTORY_STORAGE_KEY, JSON.stringify(entries));
 }
 
+export function getLocalHistoryImportSnapshot(): LocalHistoryImportSnapshot {
+  const entries = readLocalHistory();
+
+  if (entries.length === 0) {
+    return {
+      count: 0,
+      signature: null,
+    };
+  }
+
+  const signature = entries
+    .map((entry) => entry.id)
+    .sort()
+    .join('|');
+
+  return {
+    count: entries.length,
+    signature: `${entries.length}:${signature}`,
+  };
+}
+
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+}
+
+function toHex(value: number) {
+  return value.toString(16).padStart(8, '0');
+}
+
+function createStableCloudId(sourceId: string) {
+  if (isUuid(sourceId)) {
+    return sourceId;
+  }
+
+  let hashA = 0x811c9dc5;
+  let hashB = 0x01000193;
+  let hashC = 0x9e3779b9;
+  let hashD = 0x85ebca6b;
+
+  for (let index = 0; index < sourceId.length; index += 1) {
+    const code = sourceId.charCodeAt(index);
+    hashA = Math.imul(hashA ^ code, 0x01000193) >>> 0;
+    hashB = Math.imul(hashB ^ (code + index), 0x27d4eb2d) >>> 0;
+    hashC = Math.imul(hashC ^ (code * 17 + index), 0x165667b1) >>> 0;
+    hashD = Math.imul(hashD ^ (code * 31 + index), 0x85ebca77) >>> 0;
+  }
+
+  const hex = `${toHex(hashA)}${toHex(hashB)}${toHex(hashC)}${toHex(hashD)}`;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function fetchExistingCloudIds(normalizedIds: string[]): Promise<Set<string>> {
+  const auth = await getAuthenticatedClient();
+  if (!auth || normalizedIds.length === 0) {
+    return new Set();
+  }
+
+  const { data, error } = await auth.supabase
+    .from('transcript_requests')
+    .select('id')
+    .in('id', normalizedIds);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return new Set((data ?? []).map((entry) => entry.id));
+}
+
+export async function getPendingLocalHistoryImportCount(): Promise<number> {
+  const auth = await getAuthenticatedClient();
+  if (!auth) {
+    return 0;
+  }
+
+  const localEntries = readLocalHistory();
+  if (localEntries.length === 0) {
+    return 0;
+  }
+
+  const normalizedIds = Array.from(
+    new Set(localEntries.map((entry) => createStableCloudId(entry.id))),
+  );
+
+  try {
+    const existingIds = await fetchExistingCloudIds(normalizedIds);
+    return localEntries.filter((entry) => !existingIds.has(createStableCloudId(entry.id))).length;
+  } catch (error) {
+    console.error('Failed to check pending local history import:', error);
+    return localEntries.length;
+  }
+}
+
 function isSameLocalDay(left: Date, right: Date) {
   return (
     left.getFullYear() === right.getFullYear() &&
@@ -181,6 +281,8 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
 
   // Используем переданный ID или генерируем новый
   const id = input.id || createLocalHistoryId();
+  const audioFilePath =
+    input.transcriptionMode === 'offline' ? input.transcriptTimestampId ?? id : null;
 
   if (!auth) {
     const nextEntry: TranscriptHistoryEntry = {
@@ -201,8 +303,9 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
     return true;
   }
 
+  const cloudId = isUuid(id) ? id : createStableCloudId(id);
   const { error } = await auth.supabase.from('transcript_requests').insert({
-    id, // Используем тот же ID
+    id: cloudId,
     user_id: auth.user.id,
     transcript,
     word_count: metrics.wordCount,
@@ -211,6 +314,8 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
     transcription_mode: input.transcriptionMode,
     recognition_language: input.recognitionLanguage,
     target_app: input.targetApp ?? null,
+    audio_file_path: audioFilePath,
+    has_audio_file: Boolean(audioFilePath),
   });
 
   if (error) {
@@ -238,7 +343,7 @@ export async function listTranscriptHistory(): Promise<TranscriptHistoryEntry[]>
     throw new Error(error.message);
   }
 
-  return (data ?? []).map((entry) => ({
+  const cloudEntries = (data ?? []).map((entry) => ({
     id: entry.id,
     transcript: entry.transcript,
     wordCount: entry.word_count,
@@ -249,6 +354,15 @@ export async function listTranscriptHistory(): Promise<TranscriptHistoryEntry[]>
     targetApp: entry.target_app,
     createdAt: entry.created_at,
   }));
+
+  const cloudIds = new Set(cloudEntries.map((entry) => entry.id));
+  const localEntries = readLocalHistory().filter(
+    (entry) => !cloudIds.has(createStableCloudId(entry.id))
+  );
+
+  return [...cloudEntries, ...localEntries].sort(
+    (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+  );
 }
 
 // Поиск по истории с фильтрацией
@@ -281,7 +395,7 @@ export async function searchTranscriptHistory(query: string): Promise<Transcript
     throw new Error(error.message);
   }
 
-  return (data ?? []).map((entry) => ({
+  const cloudEntries = (data ?? []).map((entry) => ({
     id: entry.id,
     transcript: entry.transcript,
     wordCount: entry.word_count,
@@ -292,6 +406,18 @@ export async function searchTranscriptHistory(query: string): Promise<Transcript
     targetApp: entry.target_app,
     createdAt: entry.created_at,
   }));
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const cloudIds = new Set(cloudEntries.map((entry) => entry.id));
+  const localEntries = readLocalHistory()
+    .filter((entry) => !cloudIds.has(createStableCloudId(entry.id)))
+    .filter((entry) =>
+      normalizedQuery ? entry.transcript.toLowerCase().includes(normalizedQuery) : true
+    );
+
+  return [...cloudEntries, ...localEntries].sort(
+    (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+  );
 }
 
 export async function getUserUsageStats(): Promise<UserUsageStats | null> {
@@ -325,35 +451,33 @@ export async function getUserUsageStats(): Promise<UserUsageStats | null> {
 }
 
 // Синхронизирует локальные записи с облаком после логина
-export async function syncLocalHistoryToCloud(): Promise<number> {
+export async function syncLocalHistoryToCloud(): Promise<{ syncedCount: number; failedCount: number }> {
   const auth = await getAuthenticatedClient();
   if (!auth) {
-    return 0;
+    return { syncedCount: 0, failedCount: 0 };
   }
 
   const localEntries = readLocalHistory();
   if (localEntries.length === 0) {
-    return 0;
+    return { syncedCount: 0, failedCount: 0 };
   }
 
   let syncedCount = 0;
+  let failedCount = 0;
+  const normalizedIds = Array.from(
+    new Set(localEntries.map((entry) => createStableCloudId(entry.id))),
+  );
+  const existingIds = await fetchExistingCloudIds(normalizedIds);
 
   for (const entry of localEntries) {
-    // Проверяем, есть ли уже запись с таким id в БД
-    const { data: existing } = await auth.supabase
-      .from('transcript_requests')
-      .select('id')
-      .eq('id', entry.id)
-      .maybeSingle();
+    const cloudId = createStableCloudId(entry.id);
 
-    if (existing) {
-      // Запись уже существует, пропускаем
+    if (existingIds.has(cloudId)) {
       continue;
     }
 
-    // Вставляем новую запись
     const { error } = await auth.supabase.from('transcript_requests').insert({
-      id: entry.id,
+      id: cloudId,
       user_id: auth.user.id,
       transcript: entry.transcript,
       word_count: entry.wordCount,
@@ -363,10 +487,16 @@ export async function syncLocalHistoryToCloud(): Promise<number> {
       recognition_language: entry.recognitionLanguage,
       target_app: entry.targetApp,
       created_at: entry.createdAt,
+      audio_file_path: entry.transcriptionMode === 'offline' ? entry.id : null,
+      has_audio_file: entry.transcriptionMode === 'offline',
     });
 
     if (!error) {
       syncedCount++;
+      existingIds.add(cloudId);
+    } else {
+      failedCount++;
+      console.error(`Failed to sync local entry ${entry.id} -> ${cloudId}:`, error.message);
     }
   }
 
@@ -374,7 +504,7 @@ export async function syncLocalHistoryToCloud(): Promise<number> {
     emitHistoryUpdated();
   }
 
-  return syncedCount;
+  return { syncedCount, failedCount };
 }
 
 // Получить статистику использования по приложениям
@@ -418,23 +548,40 @@ export async function getAppUsageStats(): Promise<AppUsageEntry[]> {
 // Удалить запись из истории
 export async function deleteTranscriptEntry(id: string): Promise<boolean> {
   const auth = await getAuthenticatedClient();
+  const localEntries = readLocalHistory();
+  const cloudId = isUuid(id) ? id : createStableCloudId(id);
+  const relatedLocalIds = Array.from(
+    new Set(
+      localEntries
+        .filter((entry) => entry.id === id || createStableCloudId(entry.id) === cloudId)
+        .map((entry) => entry.id)
+    )
+  );
 
   // Сначала удаляем файлы из файловой системы
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('delete_transcript', { id });
-    console.log('✅ Deleted transcript files from file system');
-  } catch (error) {
-    console.error('Failed to delete transcript files:', error);
-    // Продолжаем удаление даже если файлы не удалились
+  if (relatedLocalIds.length > 0 || !isUuid(id)) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const fileIds = relatedLocalIds.length > 0 ? relatedLocalIds : [id];
+
+      for (const fileId of fileIds) {
+        await invoke('delete_transcript', { id: fileId });
+      }
+      console.log('✅ Deleted transcript files from file system');
+    } catch (error) {
+      console.error('Failed to delete transcript files:', error);
+      // Продолжаем удаление даже если файлы не удалились
+    }
   }
+
+  const filteredEntries = localEntries.filter(
+    (entry) => entry.id !== id && createStableCloudId(entry.id) !== cloudId
+  );
+  const removedLocalEntries = filteredEntries.length !== localEntries.length;
 
   if (!auth) {
     // Локальное удаление из localStorage
-    const entries = readLocalHistory();
-    const filteredEntries = entries.filter((entry) => entry.id !== id);
-
-    if (filteredEntries.length === entries.length) {
+    if (!removedLocalEntries) {
       return false; // Запись не найдена
     }
 
@@ -443,11 +590,15 @@ export async function deleteTranscriptEntry(id: string): Promise<boolean> {
     return true;
   }
 
+  if (removedLocalEntries) {
+    writeLocalHistory(filteredEntries);
+  }
+
   // Удаление из Supabase
   const { error } = await auth.supabase
     .from('transcript_requests')
     .delete()
-    .eq('id', id);
+    .eq('id', cloudId);
 
   if (error) {
     throw new Error(error.message);
@@ -461,6 +612,10 @@ export async function deleteTranscriptEntry(id: string): Promise<boolean> {
 export async function syncHistoryWithFileSystem(): Promise<number> {
   const auth = await getAuthenticatedClient();
 
+  if (auth) {
+    return 0;
+  }
+
   // Получаем список реально существующих папок
   let existingIds: string[] = [];
   try {
@@ -471,62 +626,22 @@ export async function syncHistoryWithFileSystem(): Promise<number> {
     return 0;
   }
 
-  if (!auth) {
-    // Локальная синхронизация
-    const entries = readLocalHistory();
-    const entriesToDelete = entries.filter(
-      (entry) => entry.transcriptionMode === 'offline' && !existingIds.includes(entry.id)
-    );
-
-    if (entriesToDelete.length === 0) {
-      return 0;
-    }
-
-    const idsToDelete = new Set(entriesToDelete.map((e) => e.id));
-    const filteredEntries = entries.filter((entry) => !idsToDelete.has(entry.id));
-
-    writeLocalHistory(filteredEntries);
-
-    if (entriesToDelete.length > 0) {
-      console.log(`🗑️ Removed ${entriesToDelete.length} deleted transcripts from history`);
-      emitHistoryUpdated();
-    }
-
-    return entriesToDelete.length;
-  }
-
-  // Для Supabase - получаем все записи и удаляем те, папок которых нет
-  const { data: allEntries, error } = await auth.supabase
-    .from('transcript_requests')
-    .select('id, transcription_mode')
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    console.error('Failed to fetch entries for sync:', error);
-    return 0;
-  }
-
-  const entriesToDelete = (allEntries ?? []).filter(
-    (entry) => entry.transcription_mode === 'offline' && !existingIds.includes(entry.id)
+  // Локальная синхронизация
+  const entries = readLocalHistory();
+  const entriesToDelete = entries.filter(
+    (entry) => entry.transcriptionMode === 'offline' && !existingIds.includes(entry.id)
   );
 
   if (entriesToDelete.length === 0) {
     return 0;
   }
 
-  // Удаляем из Supabase
-  const idsToDelete = entriesToDelete.map((e) => e.id);
-  const { error: deleteError } = await auth.supabase
-    .from('transcript_requests')
-    .delete()
-    .in('id', idsToDelete);
+  const idsToDelete = new Set(entriesToDelete.map((e) => e.id));
+  const filteredEntries = entries.filter((entry) => !idsToDelete.has(entry.id));
 
-  if (deleteError) {
-    console.error('Failed to delete orphaned entries:', deleteError);
-    return 0;
-  }
+  writeLocalHistory(filteredEntries);
 
-  console.log(`🗑️ Removed ${entriesToDelete.length} deleted transcripts from cloud`);
+  console.log(`🗑️ Removed ${entriesToDelete.length} deleted transcripts from history`);
   emitHistoryUpdated();
   return entriesToDelete.length;
 }
