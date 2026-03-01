@@ -1282,6 +1282,114 @@ async fn download_model(model_name: &str, url: &str, expected_size: Option<u64>,
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OnlineTranscriptionRequest {
+    endpoint: String,
+    api_key: String,
+    model: String,
+    file_name: String,
+    language: Option<String>,
+    audio_bytes: Vec<u8>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OnlineTranscriptionResponse {
+    text: String,
+    remaining_requests: Option<u32>,
+    limit_requests: Option<u32>,
+    reset_requests: Option<String>,
+}
+
+#[tauri::command]
+async fn transcribe_online_audio(request: OnlineTranscriptionRequest) -> Result<OnlineTranscriptionResponse, String> {
+    let file_part = reqwest::multipart::Part::bytes(request.audio_bytes)
+        .file_name(request.file_name.clone())
+        .mime_str("audio/wav")
+        .map_err(|error| format!("Failed to prepare audio payload: {}", error))?;
+
+    let mut form = reqwest::multipart::Form::new()
+        .part("file", file_part)
+        .text("model", request.model.clone());
+
+    if let Some(language) = request.language.as_ref().map(|value| value.trim()).filter(|value| !value.is_empty()) {
+        form = form.text("language", language.to_string());
+    }
+
+    let client = reqwest::Client::new();
+    let response = client
+        .post(&request.endpoint)
+        .bearer_auth(&request.api_key)
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|error| format!("Failed to send transcription request: {}", error))?;
+
+    let headers = response.headers().clone();
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|error| format!("Failed to read transcription response: {}", error))?;
+
+    if !status.is_success() {
+        let message = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("error")
+                    .and_then(|error| {
+                        if let Some(message) = error.as_str() {
+                            Some(message.to_string())
+                        } else {
+                            error
+                                .get("message")
+                                .and_then(|message| message.as_str())
+                                .map(|message| message.to_string())
+                        }
+                    })
+                    .or_else(|| value.get("message").and_then(|message| message.as_str()).map(|message| message.to_string()))
+            })
+            .unwrap_or_else(|| body.clone());
+
+        return Err(format!("HTTP {}: {}", status, message));
+    }
+
+    let payload = serde_json::from_str::<serde_json::Value>(&body)
+        .map_err(|error| format!("Failed to parse transcription response: {}", error))?;
+
+    let text = payload
+        .get("text")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    let read_header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+
+    let remaining_requests = read_header("x-ratelimit-remaining-requests")
+        .or_else(|| read_header("ratelimit-remaining-requests"))
+        .and_then(|value| value.parse::<u32>().ok());
+    let limit_requests = read_header("x-ratelimit-limit-requests")
+        .or_else(|| read_header("ratelimit-limit-requests"))
+        .and_then(|value| value.parse::<u32>().ok());
+    let reset_requests = read_header("x-ratelimit-reset-requests")
+        .or_else(|| read_header("ratelimit-reset-requests"));
+
+    Ok(OnlineTranscriptionResponse {
+        text,
+        remaining_requests,
+        limit_requests,
+        reset_requests,
+    })
+}
+
 /// Получить размер модели в байтах
 #[tauri::command]
 fn get_model_size(model_name: &str) -> Result<u64, String> {
@@ -1846,6 +1954,7 @@ pub fn run() {
             delete_model,
             get_model_size,
             download_model,
+            transcribe_online_audio,
             get_available_repositories,
             get_available_models,
             transcribe_offline,

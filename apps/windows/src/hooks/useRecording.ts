@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, emitTo } from '@tauri-apps/api/event';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
+import { getSelectedSpeechProfileConfig, setStoredSpeechRateLimitSnapshot } from '../lib/aiProviders';
 import { saveTranscriptRequest } from '../lib/transcriptHistory';
 import { getQueueManager } from '../lib/queueManager';
 
@@ -53,7 +54,8 @@ function getUiText() {
     ? {
         silence: 'Voca did not detect any spoken words, so this transcription is empty.',
         pasteError: 'Could not paste text into the active field',
-        apiKeyMissing: 'OpenAI API key is not set. Add it in Settings or enable offline mode.',
+        apiKeyMissing: 'The selected online provider key is not set. Add it in Settings or enable offline mode.',
+        endpointMissing: 'A compatible provider URL is not set. Add it in Settings before using online mode.',
         genericError: 'Error: ',
         modelMissing: 'No model selected. Choose a model in Settings.',
         offlineError: 'Offline transcription error: ',
@@ -62,7 +64,8 @@ function getUiText() {
     : {
         silence: 'Voca не обнаружил слов в диктовке, поэтому это распознавание пусто.',
         pasteError: 'Не удалось вставить текст в активное поле',
-        apiKeyMissing: 'OpenAI API ключ не задан — добавьте в Настройках или включите оффлайн-режим',
+        apiKeyMissing: 'Ключ выбранного онлайн-провайдера не задан — добавьте его в Настройках или включите оффлайн-режим',
+        endpointMissing: 'URL совместимого провайдера не задан — добавьте его в Настройках перед онлайн-режимом',
         genericError: 'Ошибка: ',
         modelMissing: 'Модель не выбрана — выберите модель в Настройках',
         offlineError: 'Ошибка оффлайн-распознавания: ',
@@ -285,15 +288,25 @@ async function syncTranscriptRequest(
 const WHISPER_PRICE_PER_MINUTE = 0.006;
 
 // Логирование использования API
-function logApiUsage(fileSize: number, durationSeconds: number, model: string) {
+function logApiUsage(
+  fileSize: number,
+  durationSeconds: number,
+  providerLabel: string,
+  model: string,
+  estimatedPricePerMinute: number | null = WHISPER_PRICE_PER_MINUTE
+) {
   const durationMinutes = durationSeconds / 60;
-  const estimatedCost = durationMinutes * WHISPER_PRICE_PER_MINUTE;
+  const estimatedCost = estimatedPricePerMinute ? durationMinutes * estimatedPricePerMinute : 0;
 
   console.group('🎤 Whisper API Request');
+  console.log('Provider:', providerLabel);
   console.log('Model:', model);
   console.log('File size:', (fileSize / 1024).toFixed(2), 'KB');
   console.log('Duration:', durationSeconds.toFixed(2), 'seconds (' + durationMinutes.toFixed(3) + ' minutes)');
-  console.log('Estimated cost:', '$' + estimatedCost.toFixed(6));
+  console.log(
+    'Estimated cost:',
+    estimatedPricePerMinute ? '$' + estimatedCost.toFixed(6) : 'Not tracked for this provider'
+  );
   console.log('Timestamp:', new Date().toISOString());
   console.groupEnd();
 
@@ -459,10 +472,14 @@ export function useRecording() {
       return;
     }
 
-    // Онлайн-режим через OpenAI API
-    const apiKey = localStorage.getItem('openai_api_key');
-    if (!apiKey) {
+    const providerConfig = getSelectedSpeechProfileConfig();
+    if (!providerConfig.apiKey) {
       setError(getUiText().apiKeyMissing);
+      return;
+    }
+
+    if (providerConfig.id === 'openrouter' && !providerConfig.endpoint) {
+      setError(getUiText().endpointMissing);
       return;
     }
 
@@ -473,32 +490,47 @@ export function useRecording() {
     const fileSize = file.size;
 
     try {
-      const formData = new FormData();
-      formData.append('file', file, fileName);
-      formData.append('model', 'whisper-1');
-
       const recognitionLanguage = getRecognitionLanguage();
-      if (recognitionLanguage) {
-        formData.append('language', recognitionLanguage);
-      }
-
-      const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: formData,
+      const fileBuffer = await file.arrayBuffer();
+      const data = await invoke<{
+        text?: string;
+        remainingRequests?: number | null;
+        limitRequests?: number | null;
+        resetRequests?: string | null;
+      }>('transcribe_online_audio', {
+        request: {
+          endpoint: providerConfig.endpoint,
+          apiKey: providerConfig.apiKey,
+          model: providerConfig.model,
+          fileName: fileName,
+          language: recognitionLanguage,
+          audioBytes: Array.from(new Uint8Array(fileBuffer)),
+        },
       });
 
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err?.error?.message ?? `HTTP ${response.status}`);
+      if (data.remainingRequests !== undefined || data.limitRequests !== undefined || data.resetRequests) {
+        setStoredSpeechRateLimitSnapshot({
+          providerId: providerConfig.id,
+          profileId: providerConfig.profileId,
+          remainingRequests: data.remainingRequests ?? null,
+          limitRequests: data.limitRequests ?? null,
+          resetRequests: data.resetRequests ?? null,
+          updatedAt: new Date().toISOString(),
+        });
+        window.dispatchEvent(new Event('speech-rate-limit-updated'));
       }
 
-      const data = await response.json();
       let text = normalizeTranscriptText(data.text ?? '');
 
       // Логируем использование API
       const requestDuration = (Date.now() - startTime) / 1000;
-      logApiUsage(fileSize, requestDuration, 'whisper-1');
+      logApiUsage(
+        fileSize,
+        requestDuration,
+        providerConfig.label,
+        providerConfig.model,
+        providerConfig.estimatedPricePerMinute
+      );
 
       // Валидация: убираем мусор и короткие бесполезные фразы
       const cleanedText = text.trim().toLowerCase();
@@ -541,7 +573,21 @@ export function useRecording() {
         emitTo('recording', 'transcript-update', finalText).catch(() => {});
       }
     } catch (err) {
-      setError(getUiText().genericError + (err instanceof Error ? err.message : String(err)));
+      const message = err instanceof Error ? err.message : String(err);
+
+      if (
+        providerConfig.id === 'groq' &&
+        message.includes('HTTP 403') &&
+        message.toLowerCase().includes('access denied')
+      ) {
+        setError(
+          getUiLanguage() === 'en'
+            ? 'Groq blocked this request from your current network or IP. Disable VPN/proxy, try a different network, or switch to OpenAI / OpenRouter.'
+            : 'Groq заблокировал этот запрос с вашей текущей сети или IP. Отключите VPN/прокси, попробуйте другую сеть или переключитесь на OpenAI / OpenRouter.'
+        );
+      } else {
+        setError(getUiText().genericError + message);
+      }
     } finally {
       setIsLoading(false);
     }

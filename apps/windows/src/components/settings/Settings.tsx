@@ -3,11 +3,29 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud, Volume2 } from 'lucide-react';
+import { SiAnthropic, SiGooglegemini, SiOpenai } from 'react-icons/si';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useHotkey } from '../../contexts/HotkeyContext';
 import { useAppPreferences } from '../../contexts/AppPreferencesContext';
 import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
+import {
+  AI_PROVIDERS,
+  type AIProviderId,
+  type AIProviderDefinition,
+  getCompatibleSpeechEndpoint,
+  getCompatibleSpeechModel,
+  getSpeechProfileOptions,
+  getStoredProviderKeys,
+  getStoredSpeechRateLimitSnapshot,
+  getStoredSpeechProfile,
+  setCompatibleSpeechEndpoint as persistCompatibleSpeechEndpoint,
+  setCompatibleSpeechModel as persistCompatibleSpeechModel,
+  setStoredProviderKey,
+  setStoredSpeechProfile as persistStoredSpeechProfile,
+  type SpeechRateLimitSnapshot,
+  type SpeechProfileId,
+} from '../../lib/aiProviders';
 import {
   createRecordingHotkeyConfig,
   formatHotkeyDisplay,
@@ -89,8 +107,14 @@ export function Settings() {
   );
   const [aiEnabled, setAiEnabled] = useState(true);
   const [autoSend, setAutoSend] = useState(() => localStorage.getItem('auto_send') === 'true');
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('openai_api_key') ?? '');
-  const [apiKeySaved, setApiKeySaved] = useState(false);
+  const [providerKeys, setProviderKeys] = useState(() => getStoredProviderKeys());
+  const [savedProviderId, setSavedProviderId] = useState<AIProviderId | null>(null);
+  const [selectedSpeechProfile, setSelectedSpeechProfile] = useState<SpeechProfileId>(() => getStoredSpeechProfile());
+  const [speechRateLimitSnapshot, setSpeechRateLimitSnapshot] = useState<SpeechRateLimitSnapshot | null>(
+    () => getStoredSpeechRateLimitSnapshot()
+  );
+  const [compatibleSpeechEndpoint, setCompatibleSpeechEndpoint] = useState(() => getCompatibleSpeechEndpoint());
+  const [compatibleSpeechModel, setCompatibleSpeechModel] = useState(() => getCompatibleSpeechModel());
   const [statsUpdate, setStatsUpdate] = useState(0);
   const [isCapturingHotkey, setIsCapturingHotkey] = useState(false);
   const [hotkeyCapturePreview, setHotkeyCapturePreview] = useState('');
@@ -221,7 +245,7 @@ export function Settings() {
     } catch {
       return { totalRequests: 0, totalMinutes: 0, totalCost: 0 };
     }
-  }, [apiKeySaved, statsUpdate]); // Пересчитываем когда сохраняется API ключ или обновляется статистика
+  }, [savedProviderId, statsUpdate]); // Пересчитываем когда сохраняется ключ или обновляется статистика
 
   // Функция для сброса статистики
   const resetStats = () => {
@@ -244,16 +268,30 @@ export function Settings() {
   const uiText = language === 'ru'
     ? {
         russian: 'Русский',
-        apiKey: 'API ключ',
-        apiKeyDesc: 'Используется для транскрибации через Whisper',
+        apiProviders: 'AI-провайдеры',
+        apiProvidersDesc: 'Храните ключи разных AI-сервисов и выбирайте, через кого работает онлайн-режим',
+        providerKey: 'API ключ',
+        providerKeyDesc: 'Можно хранить сразу несколько ключей и переключаться без повторного ввода',
+        speechProvider: 'Онлайн-модель',
+        speechProviderDesc: 'Один список для выбора и сервиса, и конкретной нейронки. В списке остаются только варианты, для которых уже сохранён ключ. Groq whisper-large-v3-turbo — рекомендуемый вариант для быстрого онлайн-режима.',
+        rateLimitTitle: 'Лимит API',
+        rateLimitRemaining: 'Осталось запросов',
+        rateLimitMax: 'Лимит',
+        rateLimitReset: 'Сброс',
+        rateLimitUpdated: 'Обновлено',
+        rateLimitUnavailable: 'Провайдер не прислал данные о лимите в последнем успешном ответе.',
+        compatibleEndpoint: 'Совместимый endpoint',
+        compatibleEndpointDesc: 'Нужен для OpenRouter и любого OpenAI-совместимого gateway',
+        compatibleModel: 'Модель совместимого провайдера',
+        compatibleModelDesc: 'Если провайдер ждёт другое имя модели — задайте его здесь',
         save: 'Сохранить',
         saved: '✓ Сохранено',
-        apiKeyHint: 'Получить ключ можно на',
+        providerDashboard: 'Открыть кабинет',
         usageStats: 'Статистика использования',
         requests: 'запросов',
         minutes: 'минут',
         spent: 'потрачено',
-        pricingNote: 'Цены: Whisper $0.006/мин • Каждый запрос логируется в консоли (F12)',
+        pricingNote: 'Стоимость считается только для OpenAI по Whisper $0.006/мин • Каждый запрос логируется в консоли (F12)',
         resetStats: 'Сбросить статистику',
         online: 'Онлайн',
         modelRepository: 'Репозиторий моделей',
@@ -263,16 +301,30 @@ export function Settings() {
       }
     : {
         russian: 'Russian',
-        apiKey: 'API key',
-        apiKeyDesc: 'Used for Whisper transcription',
+        apiProviders: 'AI providers',
+        apiProvidersDesc: 'Keep multiple AI keys in one place and choose which provider powers online mode',
+        providerKey: 'API key',
+        providerKeyDesc: 'Store multiple keys at once and switch providers without re-entering them',
+        speechProvider: 'Online model',
+        speechProviderDesc: 'A single list for both the service and the exact model. The list automatically narrows down to providers with saved keys. Groq whisper-large-v3-turbo is the recommended fast online option.',
+        rateLimitTitle: 'API limit',
+        rateLimitRemaining: 'Requests left',
+        rateLimitMax: 'Limit',
+        rateLimitReset: 'Reset',
+        rateLimitUpdated: 'Updated',
+        rateLimitUnavailable: 'The provider did not return rate-limit data in the last successful response.',
+        compatibleEndpoint: 'Compatible endpoint',
+        compatibleEndpointDesc: 'Required for OpenRouter and any OpenAI-compatible gateway',
+        compatibleModel: 'Compatible provider model',
+        compatibleModelDesc: 'Use this when the gateway expects a custom model name',
         save: 'Save',
         saved: '✓ Saved',
-        apiKeyHint: 'Get your key at',
+        providerDashboard: 'Open dashboard',
         usageStats: 'Usage statistics',
         requests: 'requests',
         minutes: 'minutes',
         spent: 'spent',
-        pricingNote: 'Pricing: Whisper $0.006/min • Every request is logged in the console (F12)',
+        pricingNote: 'Cost is estimated only for OpenAI at Whisper $0.006/min • Every request is logged in the console (F12)',
         resetStats: 'Reset statistics',
         online: 'Online',
         modelRepository: 'Model repository',
@@ -421,14 +473,77 @@ export function Settings() {
     }
   };
 
-  const handleSaveApiKey = () => {
-    localStorage.setItem('openai_api_key', apiKey.trim());
-    setApiKeySaved(true);
-    setTimeout(() => setApiKeySaved(false), 2000);
+  const handleProviderKeyChange = (providerId: AIProviderId, value: string) => {
+    setProviderKeys((current) => ({
+      ...current,
+      [providerId]: value,
+    }));
   };
 
-  const handleOpenApiKeys = async () => {
-    const url = 'https://platform.openai.com/api-keys';
+  const handleSaveProviderKey = (providerId: AIProviderId) => {
+    setStoredProviderKey(providerId, providerKeys[providerId] ?? '');
+    setSavedProviderId(providerId);
+    setTimeout(() => setSavedProviderId((current) => (current === providerId ? null : current)), 2000);
+  };
+
+  const handleSpeechProfileChange = (profileId: SpeechProfileId) => {
+    setSelectedSpeechProfile(profileId);
+    persistStoredSpeechProfile(profileId);
+  };
+
+  const handleCompatibleEndpointChange = (value: string) => {
+    setCompatibleSpeechEndpoint(value);
+    persistCompatibleSpeechEndpoint(value);
+  };
+
+  const handleCompatibleModelChange = (value: string) => {
+    setCompatibleSpeechModel(value);
+    persistCompatibleSpeechModel(value);
+  };
+
+  const speechProfileOptions = useMemo(
+    () => getSpeechProfileOptions(providerKeys),
+    [providerKeys]
+  );
+  const currentSpeechProfile = useMemo(
+    () => speechProfileOptions.find((option) => option.id === selectedSpeechProfile) ?? null,
+    [selectedSpeechProfile, speechProfileOptions]
+  );
+  const visibleRateLimitSnapshot = useMemo(() => {
+    if (!speechRateLimitSnapshot || !currentSpeechProfile) {
+      return null;
+    }
+
+    return speechRateLimitSnapshot.profileId === currentSpeechProfile.id ? speechRateLimitSnapshot : null;
+  }, [speechRateLimitSnapshot, currentSpeechProfile]);
+
+  useEffect(() => {
+    if (speechProfileOptions.some((option) => option.id === selectedSpeechProfile)) {
+      return;
+    }
+
+    const fallback = speechProfileOptions[0];
+    if (!fallback) {
+      return;
+    }
+
+    setSelectedSpeechProfile(fallback.id);
+    persistStoredSpeechProfile(fallback.id);
+  }, [selectedSpeechProfile, speechProfileOptions]);
+
+  useEffect(() => {
+    const refreshSnapshot = () => {
+      setSpeechRateLimitSnapshot(getStoredSpeechRateLimitSnapshot());
+    };
+
+    window.addEventListener('speech-rate-limit-updated', refreshSnapshot);
+    return () => window.removeEventListener('speech-rate-limit-updated', refreshSnapshot);
+  }, []);
+
+  const handleOpenProviderDashboard = async (url?: string) => {
+    if (!url) {
+      return;
+    }
 
     try {
       if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
@@ -438,8 +553,50 @@ export function Settings() {
 
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (error) {
-      console.error('Failed to open OpenAI API keys page:', error);
+      console.error('Failed to open provider dashboard:', error);
     }
+  };
+
+  const renderProviderIcon = (provider: AIProviderDefinition) => {
+    const iconProps = { size: 16 };
+
+    if (provider.id === 'openai') {
+      return <SiOpenai {...iconProps} />;
+    }
+
+    if (provider.id === 'anthropic') {
+      return <SiAnthropic {...iconProps} />;
+    }
+
+    if (provider.id === 'gemini') {
+      return <SiGooglegemini {...iconProps} />;
+    }
+
+    if (provider.id === 'groq') {
+      return <span style={apiStyles.providerBadgeText}>GQ</span>;
+    }
+
+    if (provider.id === 'openrouter') {
+      return <span style={apiStyles.providerBadgeText}>OR</span>;
+    }
+
+    if (provider.id === 'mistral') {
+      return <span style={apiStyles.providerBadgeText}>MI</span>;
+    }
+
+    if (provider.id === 'together') {
+      return <span style={apiStyles.providerBadgeText}>TG</span>;
+    }
+
+    if (provider.id === 'deepinfra') {
+      return <span style={apiStyles.providerBadgeText}>DI</span>;
+    }
+
+    if (provider.id === 'fireworks') {
+      return <span style={apiStyles.providerBadgeText}>FW</span>;
+    }
+
+    return <Cloud size={16} />;
   };
 
   const handleAutoSendChange = (value: boolean) => {
@@ -859,43 +1016,144 @@ export function Settings() {
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
           <Key size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>OpenAI API</span>
+          <span style={styles.sectionTitle}>{uiText.apiProviders}</span>
         </div>
         <div style={styles.sectionContent}>
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>{uiText.apiKey}</div>
-              <div style={styles.settingDesc}>{uiText.apiKeyDesc}</div>
+              <div style={styles.settingName}>{uiText.speechProvider}</div>
+              <div style={styles.settingDesc}>{uiText.speechProviderDesc}</div>
             </div>
           </div>
-          <div style={apiStyles.inputRow}>
-            <input
-              type="password"
-              placeholder="sk-..."
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              style={apiStyles.input}
-              onKeyDown={(e) => e.key === 'Enter' && handleSaveApiKey()}
-            />
-            <button
-              style={{
-                ...apiStyles.saveBtn,
-                ...(apiKeySaved && apiStyles.saveBtnSaved),
-              }}
-              onClick={handleSaveApiKey}
-            >
-              {apiKeySaved ? uiText.saved : uiText.save}
-            </button>
+          <select
+            style={styles.select}
+            value={selectedSpeechProfile}
+            onChange={(e) => handleSpeechProfileChange(e.target.value as SpeechProfileId)}
+          >
+            {speechProfileOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+
+          <div style={apiStyles.rateLimitCard}>
+            <div style={apiStyles.rateLimitHeader}>
+              <TrendingUp size={14} style={apiStyles.statsIcon} />
+              <span style={apiStyles.statsTitle}>{uiText.rateLimitTitle}</span>
+            </div>
+            {visibleRateLimitSnapshot ? (
+              <>
+                <div style={apiStyles.rateLimitGrid}>
+                  <div style={apiStyles.rateLimitItem}>
+                    <div style={apiStyles.rateLimitValue}>
+                      {visibleRateLimitSnapshot.remainingRequests ?? '—'}
+                    </div>
+                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitRemaining}</div>
+                  </div>
+                  <div style={apiStyles.rateLimitItem}>
+                    <div style={apiStyles.rateLimitValue}>
+                      {visibleRateLimitSnapshot.limitRequests ?? '—'}
+                    </div>
+                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitMax}</div>
+                  </div>
+                  <div style={apiStyles.rateLimitItem}>
+                    <div style={apiStyles.rateLimitValue}>
+                      {visibleRateLimitSnapshot.resetRequests ?? '—'}
+                    </div>
+                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitReset}</div>
+                  </div>
+                </div>
+                <div style={apiStyles.rateLimitMeta}>
+                  {uiText.rateLimitUpdated}:{' '}
+                  {new Date(visibleRateLimitSnapshot.updatedAt).toLocaleString(
+                    language === 'ru' ? 'ru-RU' : 'en-US'
+                  )}
+                </div>
+              </>
+            ) : (
+              <div style={apiStyles.rateLimitMeta}>{uiText.rateLimitUnavailable}</div>
+            )}
           </div>
-          <div style={apiStyles.hint}>
-            {uiText.apiKeyHint}{' '}
-            <button
-              type="button"
-              style={apiStyles.linkButton}
-              onClick={() => void handleOpenApiKeys()}
-            >
-              platform.openai.com/api-keys
-            </button>
+
+          {selectedSpeechProfile === 'openrouter:custom' && (
+            <div style={apiStyles.compatiblePanel}>
+              <div style={styles.settingRow}>
+                <div style={styles.settingLabel}>
+                  <div style={styles.settingName}>{uiText.compatibleEndpoint}</div>
+                  <div style={styles.settingDesc}>{uiText.compatibleEndpointDesc}</div>
+                </div>
+              </div>
+              <input
+                type="text"
+                placeholder="https://your-gateway.example.com/v1/audio/transcriptions"
+                value={compatibleSpeechEndpoint}
+                onChange={(e) => handleCompatibleEndpointChange(e.target.value)}
+                style={apiStyles.input}
+              />
+              <div style={styles.settingRow}>
+                <div style={styles.settingLabel}>
+                  <div style={styles.settingName}>{uiText.compatibleModel}</div>
+                  <div style={styles.settingDesc}>{uiText.compatibleModelDesc}</div>
+                </div>
+              </div>
+              <input
+                type="text"
+                placeholder="whisper-1"
+                value={compatibleSpeechModel}
+                onChange={(e) => handleCompatibleModelChange(e.target.value)}
+                style={apiStyles.input}
+              />
+            </div>
+          )}
+
+          <div style={apiStyles.providersHint}>{uiText.apiProvidersDesc}</div>
+          <div style={apiStyles.providerGrid}>
+            {AI_PROVIDERS.map((provider) => (
+              <div key={provider.id} style={apiStyles.providerCard}>
+                <div style={apiStyles.providerCardHeader}>
+                  <div style={apiStyles.providerTitleGroup}>
+                    <div style={apiStyles.providerIconWrap}>{renderProviderIcon(provider)}</div>
+                    <div style={apiStyles.providerMeta}>
+                      <div style={apiStyles.providerName}>{provider.name}</div>
+                      <div style={apiStyles.providerSubtitle}>
+                        {provider.supportsSpeech ? uiText.speechProvider : uiText.providerKeyDesc}
+                      </div>
+                    </div>
+                  </div>
+                  {provider.dashboardUrl && (
+                    <button
+                      type="button"
+                      style={apiStyles.providerLinkButton}
+                      onClick={() => void handleOpenProviderDashboard(provider.dashboardUrl)}
+                    >
+                      {uiText.providerDashboard}
+                    </button>
+                  )}
+                </div>
+
+                <div style={apiStyles.inputRow}>
+                  <input
+                    type="password"
+                    placeholder={provider.keyPlaceholder}
+                    value={providerKeys[provider.id]}
+                    onChange={(e) => handleProviderKeyChange(provider.id, e.target.value)}
+                    style={apiStyles.input}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSaveProviderKey(provider.id)}
+                  />
+                  <button
+                    type="button"
+                    style={{
+                      ...apiStyles.saveBtn,
+                      ...(savedProviderId === provider.id ? apiStyles.saveBtnSaved : {}),
+                    }}
+                    onClick={() => handleSaveProviderKey(provider.id)}
+                  >
+                    {savedProviderId === provider.id ? uiText.saved : uiText.save}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Статистика использования */}
@@ -1402,6 +1660,151 @@ const styles = {
 };
 
 const apiStyles = {
+  compatiblePanel: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '10px',
+    padding: '12px',
+    borderRadius: '10px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+  } as const,
+
+  rateLimitCard: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '10px',
+    padding: '12px',
+    borderRadius: '10px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+  } as const,
+
+  rateLimitHeader: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+  } as const,
+
+  rateLimitGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gap: '8px',
+  } as const,
+
+  rateLimitItem: {
+    padding: '10px',
+    borderRadius: '8px',
+    background: 'var(--surface2)',
+    border: '1px solid var(--border)',
+  } as const,
+
+  rateLimitValue: {
+    fontSize: '15px',
+    fontWeight: 700,
+    color: 'var(--text)',
+    marginBottom: '4px',
+    lineHeight: 1.2,
+  } as const,
+
+  rateLimitLabel: {
+    fontSize: '10px',
+    textTransform: 'uppercase' as const,
+    letterSpacing: '0.05em',
+    color: 'var(--muted)',
+    lineHeight: 1.4,
+  } as const,
+
+  rateLimitMeta: {
+    fontSize: '11px',
+    lineHeight: 1.5,
+    color: 'var(--muted)',
+  } as const,
+
+  providersHint: {
+    fontSize: '12px',
+    lineHeight: 1.6,
+    color: 'var(--muted)',
+  } as const,
+
+  providerGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+    gap: '12px',
+  } as const,
+
+  providerCard: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '12px',
+    padding: '14px',
+    borderRadius: '10px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+  } as const,
+
+  providerCardHeader: {
+    display: 'flex',
+    alignItems: 'flex-start' as const,
+    justifyContent: 'space-between' as const,
+    gap: '12px',
+  } as const,
+
+  providerTitleGroup: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '10px',
+    minWidth: 0,
+  } as const,
+
+  providerIconWrap: {
+    width: '34px',
+    height: '34px',
+    borderRadius: '10px',
+    border: '1px solid var(--border2)',
+    background: 'linear-gradient(135deg, var(--accent-muted), var(--accent-warm-muted))',
+    color: 'var(--accent)',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    flexShrink: 0,
+  } as const,
+
+  providerBadgeText: {
+    fontSize: '11px',
+    fontWeight: 700,
+    letterSpacing: '0.04em',
+  } as const,
+
+  providerMeta: {
+    minWidth: 0,
+  } as const,
+
+  providerName: {
+    fontSize: '13px',
+    fontWeight: 600,
+    color: 'var(--text)',
+  } as const,
+
+  providerSubtitle: {
+    marginTop: '3px',
+    fontSize: '11px',
+    lineHeight: 1.5,
+    color: 'var(--muted)',
+  } as const,
+
+  providerLinkButton: {
+    border: '1px solid var(--border2)',
+    background: 'transparent',
+    color: 'var(--muted)',
+    borderRadius: '8px',
+    padding: '6px 8px',
+    fontSize: '11px',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    flexShrink: 0,
+  } as const,
+
   inputRow: {
     display: 'flex',
     gap: '8px',
@@ -1434,22 +1837,6 @@ const apiStyles = {
 
   saveBtnSaved: {
     background: '#22c55e',
-  } as const,
-
-  hint: {
-    fontSize: '11px',
-    color: 'var(--muted)',
-  } as const,
-
-  linkButton: {
-    color: 'var(--accent)',
-    background: 'transparent',
-    border: 'none',
-    padding: 0,
-    margin: 0,
-    cursor: 'pointer',
-    font: 'inherit',
-    textDecoration: 'underline',
   } as const,
 
   statsContainer: {
