@@ -136,13 +136,14 @@ export function Stats() {
 
 const styles = {
   container: {
-    margin: '0 16px 20px',
+    margin: '0 0 20px',
     display: 'flex',
     flexDirection: 'column' as const,
     gap: '10px',
   } as const,
 
   card: {
+    margin: '0 24px',
     background: 'var(--surface2)',
     border: '1px solid var(--border2)',
     borderRadius: '10px',

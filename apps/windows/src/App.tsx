@@ -180,10 +180,6 @@ function AppContent() {
       case 'dictation':
         return (
           <div style={pageStyles.container}>
-            <div style={headerStyles.container}>
-              <div style={headerStyles.logo}>Voca</div>
-            </div>
-
             <DictationArea />
 
             <TranscriptBox
@@ -314,7 +310,6 @@ function App() {
 const headerStyles = {
   container: {
     padding: '16px 20px 12px',
-    borderBottom: '1px solid var(--border)',
     display: 'flex',
     alignItems: 'center' as const,
   } as const,

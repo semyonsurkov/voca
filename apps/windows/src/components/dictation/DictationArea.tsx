@@ -89,7 +89,6 @@ const styles = {
     flexDirection: 'column' as const,
     alignItems: 'center',
     gap: '24px',
-    borderBottom: '1px solid var(--border)',
   } as const,
 
   containerCompact: {

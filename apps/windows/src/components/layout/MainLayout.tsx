@@ -123,7 +123,9 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
       </aside>
 
       <main style={styles.content}>
-        {children}
+        <div style={styles.contentInner}>
+          {children}
+        </div>
       </main>
     </div>
   );
@@ -145,7 +147,6 @@ const styles = {
   } as const,
 
   sidebarContent: {
-    padding: '4px 0',
     display: 'flex',
     flexDirection: 'column' as const,
     gap: '2px',
@@ -224,5 +225,12 @@ const styles = {
     flex: 1,
     overflow: 'auto',
     minWidth: 0,
+    padding: '0',
+  } as const,
+
+  contentInner: {
+    maxWidth: '1200px',
+    width: '100%',
+    margin: '0 auto',
   } as const,
 };

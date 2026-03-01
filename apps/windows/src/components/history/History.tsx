@@ -258,17 +258,6 @@ export function History() {
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          style={styles.secondaryButton}
-          onClick={() => {
-            setSearch('');
-            setTimeframe('all');
-          }}
-        >
-          {t.history.viewAll}
-        </button>
       </div>
 
       {isLoading ? (
