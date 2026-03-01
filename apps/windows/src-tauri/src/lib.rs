@@ -5,6 +5,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::io::Write;
+use std::time::UNIX_EPOCH;
 
 use rdev::{EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager};
@@ -178,6 +179,189 @@ fn get_models_dir() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&models_dir).map_err(|e| format!("Failed to create models directory: {}", e))?;
 
     Ok(models_dir)
+}
+
+/// Получить путь к директории с транскрипциями
+fn get_transcripts_dir() -> Result<PathBuf, String> {
+    let data_dir = dirs::data_local_dir()
+        .ok_or("Failed to get data directory")?;
+    let voca_dir = data_dir.join("voca");
+    let transcripts_dir = voca_dir.join("transcripts");
+
+    std::fs::create_dir_all(&voca_dir).map_err(|e| format!("Failed to create voca directory: {}", e))?;
+    std::fs::create_dir_all(&transcripts_dir).map_err(|e| format!("Failed to create transcripts directory: {}", e))?;
+
+    Ok(transcripts_dir)
+}
+
+/// Форматировать timestamp в читаемую дату для имени папки
+fn format_timestamp_for_folder(timestamp_ms: u128) -> String {
+    use std::time::Duration;
+
+    let duration = Duration::from_millis(timestamp_ms as u64);
+    if let Some(datetime) = UNIX_EPOCH.checked_add(duration) {
+        let secs_since_epoch = datetime.duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        // Используем time crate для форматирования, или ручной расчёт
+        // Для простоты используем стандартный формат через chrono-подобный расчёт
+        let total_secs = secs_since_epoch;
+        let days_since_epoch = total_secs / 86400;
+        let seconds_in_day = total_secs % 86400;
+
+        // Расчёт даты (приближённый, но достаточный для имен папок)
+        // Учитываем високосные годы примерно
+        let year = 1970 + (days_since_epoch / 365) as u32;
+        let mut remaining_days = (days_since_epoch % 365) as u32;
+
+        // Корректировка на високосные годы (приближённо)
+        let leap_years = ((year - 1972) / 4).max(0) - ((year - 2000) / 100).max(0) + ((year - 2000) / 400).max(0);
+        remaining_days = remaining_days.saturating_sub(leap_years as u32);
+
+        let month_days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        let mut month = 1;
+        for (i, &days) in month_days.iter().enumerate() {
+            if remaining_days < days as u32 + 1 {
+                month = (i + 1) as u32;
+                break;
+            }
+            remaining_days -= days as u32 + 1;
+        }
+
+        let day = remaining_days + 1;
+        let hour = (seconds_in_day / 3600) as u32;
+        let minute = ((seconds_in_day % 3600) / 60) as u32;
+        let second = (seconds_in_day % 60) as u32;
+
+        return format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", year, month, day, hour, minute, second);
+    }
+    // Fallback: просто timestamp
+    format!("{}", timestamp_ms)
+}
+
+/// Метаданные транскрипции для сохранения
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TranscriptMetadata {
+    id: String,
+    transcript: String,
+    word_count: u32,
+    character_count: u32,
+    duration_seconds: u32,
+    transcription_mode: String,
+    recognition_language: Option<String>,
+    target_app: Option<String>,
+    created_at: String,
+}
+
+/// Сохранить транскрипцию с аудио в файл
+#[tauri::command]
+async fn save_transcript_with_audio(
+    _transcript: String,
+    audio_data: Vec<u8>,
+    metadata: TranscriptMetadata,
+) -> Result<String, String> {
+    let transcripts_dir = get_transcripts_dir()?;
+    let transcript_dir = transcripts_dir.join(&metadata.id);
+
+    // Создаём директорию для этой транскрипции
+    std::fs::create_dir_all(&transcript_dir)
+        .map_err(|e| format!("Failed to create transcript directory: {}", e))?;
+
+    // Сохраняем аудио файл
+    let audio_path = transcript_dir.join("audio.wav");
+    std::fs::write(&audio_path, audio_data)
+        .map_err(|e| format!("Failed to write audio file: {}", e))?;
+
+    // Сохраняем метаданные в JSON
+    let metadata_json = serde_json::to_string_pretty(&metadata)
+        .map_err(|e| format!("Failed to serialize metadata: {}", e))?;
+    let metadata_path = transcript_dir.join("metadata.json");
+    std::fs::write(&metadata_path, metadata_json)
+        .map_err(|e| format!("Failed to write metadata file: {}", e))?;
+
+    println!("✅ Saved transcript with audio to: {:?}", transcript_dir);
+
+    Ok(transcript_dir.to_string_lossy().to_string())
+}
+
+/// Удалить транскрипцию по ID
+#[tauri::command]
+async fn delete_transcript(id: String) -> Result<bool, String> {
+    let transcripts_dir = get_transcripts_dir()?;
+    let transcript_dir = transcripts_dir.join(&id);
+
+    if transcript_dir.exists() {
+        std::fs::remove_dir_all(&transcript_dir)
+            .map_err(|e| format!("Failed to delete transcript directory: {}", e))?;
+        println!("🗑️ Deleted transcript: {}", id);
+        Ok(true)
+    } else {
+        Ok(false) // Директория не существует
+    }
+}
+
+/// Открыть папку с транскрипциями в проводнике
+#[tauri::command]
+async fn open_transcripts_folder() -> Result<(), String> {
+    let transcripts_dir = get_transcripts_dir()?;
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(transcripts_dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        // Для macOS и Linux используем open
+        std::process::Command::new("open")
+            .arg(transcripts_dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// Открыть папку конкретной транскрипции в проводнике
+#[tauri::command]
+async fn open_transcript_folder(id: String) -> Result<(), String> {
+    let transcripts_dir = get_transcripts_dir()?;
+    let transcript_dir = transcripts_dir.join(&id);
+
+    if !transcript_dir.exists() {
+        return Err("Transcript folder not found".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&transcript_dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("open")
+            .arg(&transcript_dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    }
+
+    Ok(())
+}
+
+/// Проверить существование папки конкретной транскрипции
+#[tauri::command]
+async fn check_transcript_folder_exists(id: String) -> Result<bool, String> {
+    let transcripts_dir = get_transcripts_dir()?;
+    let transcript_dir = transcripts_dir.join(&id);
+
+    Ok(transcript_dir.exists())
 }
 
 /// Получить путь к файлу модели
@@ -678,6 +862,13 @@ fn format_model_name(id: &str) -> String {
     }
 }
 
+/// Результат транскрибации с ID
+#[derive(serde::Serialize)]
+struct TranscriptionResult {
+    text: String,
+    id: String,
+}
+
 /// Транскрибация аудио через Whisper CLI (оффлайн)
 #[tauri::command]
 async fn transcribe_offline(
@@ -686,7 +877,7 @@ async fn transcribe_offline(
     app: AppHandle,
     fast_mode: Option<bool>,
     recognition_language: Option<String>,
-) -> Result<String, String> {
+) -> Result<TranscriptionResult, String> {
     println!("🎤 Starting offline transcription with model: {}", model_name);
     println!("📁 Audio data size: {} bytes", audio_data.len());
 
@@ -829,8 +1020,22 @@ async fn transcribe_offline(
         }
     };
 
-    // Убираем временные файлы
-    cleanup_transcription_temp_files(&audio_path, &output_base);
+    // Перемещаем аудио файл в папку transcripts
+    let transcripts_dir = get_transcripts_dir()?;
+    // Создаём папку с читаемым именем даты
+    let folder_name = format_timestamp_for_folder(timestamp);
+    let transcript_dir = transcripts_dir.join(&folder_name);
+    std::fs::create_dir_all(&transcript_dir)
+        .map_err(|e| format!("Failed to create transcript directory: {}", e))?;
+
+    let final_audio_path = transcript_dir.join("audio.wav");
+    std::fs::copy(&audio_path, &final_audio_path)
+        .map_err(|e| format!("Failed to copy audio file: {}", e))?;
+    println!("💾 Saved audio to: {:?}", final_audio_path);
+
+    // Убираем временные файлы из temp папки
+    cleanup_transcription_output_files(&output_base);
+    let _ = std::fs::remove_file(&audio_path);
 
     // Пост-обработка текста: убираем лишние пробелы и переносы, объединяем в одну строку
     let result: String = text
@@ -841,9 +1046,13 @@ async fn transcribe_offline(
         .join(" ");
 
     println!("✅ Transcription complete: {} characters", result.len());
+    println!("📁 Transcript folder: {}", folder_name);
 
     let _ = app.emit("transcription-progress", 100.0);
-    Ok(result)
+    Ok(TranscriptionResult {
+        text: result,
+        id: folder_name,
+    })
 }
 
 /// Проверить наличие whisper.exe
@@ -954,7 +1163,12 @@ pub fn run() {
             get_available_models,
             transcribe_offline,
             check_whisper,
-            download_whisper
+            download_whisper,
+            save_transcript_with_audio,
+            delete_transcript,
+            open_transcripts_folder,
+            open_transcript_folder,
+            check_transcript_folder_exists
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

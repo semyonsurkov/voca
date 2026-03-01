@@ -159,7 +159,7 @@ export function Stats() {
   };
 
   return (
-    <div ref={containerRef} style={styles.container}>
+    <div ref={containerRef} style={{ ...styles.container, ...(isCompact ? styles.containerCompact : {}) }}>
       <div style={{ ...styles.card, ...(isCompact && styles.cardCompact) }}>
         {statItems.map((stat) => (
           <div key={stat.label} style={styles.item}>
@@ -191,14 +191,18 @@ export function Stats() {
 
 const styles = {
   container: {
-    marginBottom: '20px',
+    margin: '0 24px 20px',
     display: 'flex',
     flexDirection: 'column' as const,
     gap: '10px',
   } as const,
 
+  containerCompact: {
+    margin: '0 16px 20px',
+  } as const,
+
   card: {
-    margin: '0 24px',
+    margin: '0',
     background: 'var(--surface2)',
     border: '1px solid var(--border2)',
     borderRadius: '10px',
@@ -249,7 +253,8 @@ const styles = {
   } as const,
 
   appUsageCard: {
-    margin: '0 24px',
+    margin: '0',
+    marginBottom: '10px',
     background: 'var(--surface2)',
     border: '1px solid var(--border2)',
     borderRadius: '10px',

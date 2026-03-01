@@ -247,7 +247,8 @@ async function syncTranscriptRequest(
   transcript: string,
   durationSeconds: number,
   transcriptionMode: 'online' | 'offline',
-  recognitionLanguage: string | null
+  recognitionLanguage: string | null,
+  transcriptId: string | null = null
 ) {
   const storedTranscript = transcript === getUiText().silence ? '' : transcript.trim();
 
@@ -259,6 +260,9 @@ async function syncTranscriptRequest(
     console.error('Failed to get active window info:', error);
   }
 
+  // Используем переданный ID или генерируем новый
+  const id = transcriptId || crypto.randomUUID();
+
   try {
     await saveTranscriptRequest({
       transcript: storedTranscript,
@@ -266,6 +270,7 @@ async function syncTranscriptRequest(
       transcriptionMode,
       recognitionLanguage,
       targetApp,
+      id, // Передаем ID
     });
   } catch (error) {
     console.error('Failed to sync transcript request:', error);
@@ -423,7 +428,7 @@ export function useRecording() {
       const finalText = isEmpty ? getUiText().silence : text;
 
       setTranscript(finalText);
-      await syncTranscriptRequest(finalText, recordingDurationSeconds, 'online', recognitionLanguage);
+      await syncTranscriptRequest(finalText, recordingDurationSeconds, 'online', recognitionLanguage, null);
       await pasteIntoActiveInput(finalText);
 
       // Отправляем в окно записи, если есть валидный текст
@@ -459,15 +464,15 @@ export function useRecording() {
       const fastMode = localStorage.getItem('whisper_fast_mode') === 'true';
       const recognitionLanguage = getRecognitionLanguage();
 
-      // Вызываем Rust команду для транскрибации
-      const text = await invoke<string>('transcribe_offline', {
+      // Вызываем Rust команду для транскрибации - теперь возвращает {text, id}
+      const result = await invoke<{text: string, id: string}>('transcribe_offline', {
         audioData: Array.from(audioData),
         modelName: selectedModel,
         fastMode,
         recognitionLanguage,
       });
 
-      const normalizedText = normalizeTranscriptText(text);
+      const normalizedText = normalizeTranscriptText(result.text);
 
       // Валидация: убираем мусор и короткие бесполезные фразы
       const cleanedText = normalizedText.toLowerCase();
@@ -497,7 +502,7 @@ export function useRecording() {
       const finalText = isEmpty ? getUiText().silence : normalizedText;
 
       setTranscript(finalText);
-      await syncTranscriptRequest(finalText, recordingDurationSeconds, 'offline', recognitionLanguage);
+      await syncTranscriptRequest(finalText, recordingDurationSeconds, 'offline', recognitionLanguage, result.id);
       await pasteIntoActiveInput(finalText);
 
       // Отправляем в окно записи, если есть валидный текст
@@ -526,6 +531,7 @@ export function useRecording() {
     isStartingRef.current = true;
     const startToken = ++lifecycleTokenRef.current;
     setError(null);
+    setTranscript(''); // Очищаем предыдущий результат
 
     // UI обновляем сразу для отклика
     setIsRecording(true);
@@ -705,7 +711,8 @@ export function useRecording() {
           getUiText().silence,
           durationInSeconds,
           localStorage.getItem('offline_mode') === 'true' ? 'offline' : 'online',
-          getRecognitionLanguage()
+          getRecognitionLanguage(),
+          null
         );
         recordedChunksRef.current = [];
         recordedMimeTypeRef.current = null;

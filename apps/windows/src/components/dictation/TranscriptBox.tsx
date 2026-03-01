@@ -108,6 +108,7 @@ export function TranscriptBox({
           >
             <FileText size={18} style={styles.headerIcon} />
             {t.transcript.title}
+            {isLive && <span style={styles.tagLiveInline}>● Live</span>}
           </div>
           <button
             style={{
@@ -139,7 +140,6 @@ export function TranscriptBox({
           </button>
         </div>
         <div style={styles.tags}>
-          {isLive && <span style={styles.tagLive}>● Live</span>}
         </div>
       </div>
 
@@ -270,6 +270,16 @@ const styles = {
     fontWeight: 500,
     background: 'rgba(239,68,68,0.15)',
     color: '#f87171',
+  } as const,
+
+  tagLiveInline: {
+    fontSize: '10px',
+    padding: '2px 8px',
+    borderRadius: '4px',
+    fontWeight: 500,
+    background: 'rgba(239,68,68,0.15)',
+    color: '#f87171',
+    marginLeft: '8px',
   } as const,
 
   tagAi: {

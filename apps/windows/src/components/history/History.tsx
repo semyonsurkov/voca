@@ -1,10 +1,12 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { ChevronDown, ChevronUp, Copy, Check } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Check, Trash2, FolderOpen, X } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   listTranscriptHistory,
   searchTranscriptHistory,
+  deleteTranscriptEntry,
   TRANSCRIPT_HISTORY_UPDATED_EVENT,
   type TranscriptHistoryEntry,
 } from '../../lib/transcriptHistory';
@@ -12,36 +14,53 @@ import {
 type HistoryWindow = 'all' | 'today' | 'week' | 'month';
 
 function formatRelativeTime(value: string, language: 'ru' | 'en') {
-  const diffMs = new Date(value).getTime() - Date.now();
-  const diffSeconds = Math.round(diffMs / 1000);
-  const absSeconds = Math.abs(diffSeconds);
-  const rtf = new Intl.RelativeTimeFormat(language === 'ru' ? 'ru-RU' : 'en-US', {
-    numeric: 'auto',
+  const date = new Date(value);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  // Сегодня — показываем время
+  const isToday = date.toDateString() === now.toDateString();
+  // Вчера
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const isYesterday = date.toDateString() === yesterday.toDateString();
+
+  if (isToday) {
+    // Формат: "Сегодня в 14:30" или просто "14:30"
+    const time = date.toLocaleTimeString(language === 'ru' ? 'ru-RU' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return language === 'ru' ? `Сегодня, ${time}` : time;
+  }
+
+  if (isYesterday) {
+    const time = date.toLocaleTimeString(language === 'ru' ? 'ru-RU' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return language === 'ru' ? `Вчера, ${time}` : (language === 'en' ? `Yesterday, ${time}` : time);
+  }
+
+  // Если меньше 7 дней — показываем день недели
+  if (diffDays < 7) {
+    const dayOfWeek = date.toLocaleDateString(language === 'ru' ? 'ru-RU' : 'en-US', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    });
+    return dayOfWeek;
+  }
+
+  // Иначе — полная дата
+  return date.toLocaleDateString(language === 'ru' ? 'ru-RU' : 'en-US', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
   });
-
-  if (absSeconds < 60) {
-    return rtf.format(diffSeconds, 'second');
-  }
-
-  const diffMinutes = Math.round(diffSeconds / 60);
-  if (Math.abs(diffMinutes) < 60) {
-    return rtf.format(diffMinutes, 'minute');
-  }
-
-  const diffHours = Math.round(diffSeconds / 3600);
-  if (Math.abs(diffHours) < 24) {
-    return rtf.format(diffHours, 'hour');
-  }
-
-  const diffDays = Math.round(diffSeconds / 86400);
-  if (Math.abs(diffDays) < 30) {
-    return rtf.format(diffDays, 'day');
-  }
-
-  return new Intl.DateTimeFormat(language === 'ru' ? 'ru-RU' : 'en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value));
 }
 
 function isWithinWindow(value: string, timeframe: HistoryWindow) {
@@ -84,6 +103,7 @@ function HistoryItemCard({
   charactersLabel,
   modeOnlineLabel,
   modeOfflineLabel,
+  onDeleteClick,
 }: {
   item: TranscriptHistoryEntry;
   language: 'ru' | 'en';
@@ -91,14 +111,29 @@ function HistoryItemCard({
   charactersLabel: string;
   modeOnlineLabel: string;
   modeOfflineLabel: string;
+  onDeleteClick: (id: string) => void;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showCopyPopup, setShowCopyPopup] = useState(false);
+  const [hasAudioFile, setHasAudioFile] = useState(false);
   const displayText = item.transcript || (language === 'ru' ? 'Пустое распознавание' : 'Empty transcription');
   const canCopy = Boolean(item.transcript);
   const canExpand = displayText.length > 180;
   const appName = formatAppName(item.targetApp, language);
+
+  // Check if transcript has audio file
+  useEffect(() => {
+    const checkAudioFile = async () => {
+      try {
+        await invoke('check_transcript_folder_exists', { id: item.id });
+        setHasAudioFile(true);
+      } catch {
+        setHasAudioFile(false);
+      }
+    };
+    checkAudioFile();
+  }, [item.id]);
 
   const handleCopy = async (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -117,6 +152,59 @@ function HistoryItemCard({
     } catch (error) {
       console.error('Failed to copy transcript:', error);
     }
+  };
+
+  const handleCopyMouseEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (!canCopy) return;
+    e.currentTarget.style.background = 'var(--surface)';
+    e.currentTarget.style.color = 'var(--text)';
+    e.currentTarget.style.borderColor = 'var(--accent)';
+  };
+
+  const handleCopyMouseLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'transparent';
+    e.currentTarget.style.color = 'var(--muted)';
+    e.currentTarget.style.borderColor = 'var(--border2)';
+  };
+
+  const handleDelete = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    onDeleteClick(item.id);
+  };
+
+  const handleOpenFolder = async (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (!hasAudioFile) return;
+    try {
+      await invoke('open_transcript_folder', { id: item.id });
+    } catch (error) {
+      console.error('Failed to open transcript folder:', error);
+    }
+  };
+
+  const handleFolderMouseEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (!hasAudioFile) return;
+    e.currentTarget.style.background = 'var(--surface)';
+    e.currentTarget.style.color = 'var(--text)';
+    e.currentTarget.style.borderColor = 'var(--accent)';
+  };
+
+  const handleFolderMouseLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'transparent';
+    e.currentTarget.style.color = hasAudioFile ? 'var(--muted)' : 'var(--border)';
+    e.currentTarget.style.borderColor = 'var(--border2)';
+  };
+
+  const handleDeleteMouseEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'rgba(239,68,68,0.2)';
+    e.currentTarget.style.borderColor = 'rgba(239,68,68,0.5)';
+    e.currentTarget.style.color = '#f87171';
+  };
+
+  const handleDeleteMouseLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = 'rgba(239,68,68,0.1)';
+    e.currentTarget.style.borderColor = 'var(--border2)';
+    e.currentTarget.style.color = '#f87171';
   };
 
   return (
@@ -167,6 +255,8 @@ function HistoryItemCard({
               ...(canCopy ? {} : styles.copyButtonDisabled),
             }}
             onClick={handleCopy}
+            onMouseEnter={handleCopyMouseEnter}
+            onMouseLeave={handleCopyMouseLeave}
             disabled={!canCopy}
             title={canCopy ? (copied ? (language === 'ru' ? 'Скопировано!' : 'Copied!') : (language === 'ru' ? 'Копировать' : 'Copy')) : undefined}
           >
@@ -178,6 +268,34 @@ function HistoryItemCard({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          style={{
+            ...styles.copyIconButton,
+            ...(!hasAudioFile && styles.copyButtonDisabled),
+          }}
+          onClick={handleOpenFolder}
+          onMouseEnter={handleFolderMouseEnter}
+          onMouseLeave={handleFolderMouseLeave}
+          disabled={!hasAudioFile}
+          title={hasAudioFile
+            ? (language === 'ru' ? 'Открыть папку' : 'Open folder')
+            : (language === 'ru' ? 'Нет аудио файла' : 'No audio file')}
+        >
+          <FolderOpen size={16} />
+        </button>
+
+        <button
+          type="button"
+          style={styles.deleteButton}
+          onClick={handleDelete}
+          onMouseEnter={handleDeleteMouseEnter}
+          onMouseLeave={handleDeleteMouseLeave}
+          title={language === 'ru' ? 'Удалить' : 'Delete'}
+        >
+          <Trash2 size={16} />
+        </button>
       </div>
     </div>
   );
@@ -192,6 +310,7 @@ export function History() {
   const [search, setSearch] = useState('');
   const [timeframe, setTimeframe] = useState<HistoryWindow>('all');
   const [refreshTick, setRefreshTick] = useState(0);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
     const handleRefresh = () => setRefreshTick((value) => value + 1);
@@ -250,73 +369,157 @@ export function History() {
 
   const hasVisibleHistory = filteredItems.length > 0;
 
+  const handleDeleteClick = (id: string) => {
+    setDeleteConfirmId(id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirmId) return;
+
+    try {
+      await deleteTranscriptEntry(deleteConfirmId);
+      setDeleteConfirmId(null);
+      setRefreshTick((prev) => prev + 1);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const handleCancelDelete = () => {
+    setDeleteConfirmId(null);
+  };
+
+  const handleOpenFolder = async () => {
+    try {
+      await invoke('open_transcripts_folder');
+    } catch (error) {
+      console.error('Failed to open folder:', error);
+    }
+  };
+
   return (
-    <div style={styles.container}>
-      {!user && (
-        <div style={styles.localBanner}>
-          <div>
-            <div style={styles.localBannerTitle}>{t.auth.localModeTitle}</div>
-            <div style={styles.localBannerText}>{t.auth.localModeDesc}</div>
+    <>
+      <div style={styles.container}>
+        {!user && (
+          <div style={styles.localBanner}>
+            <div>
+              <div style={styles.localBannerTitle}>{t.auth.localModeTitle}</div>
+              <div style={styles.localBannerText}>{t.auth.localModeDesc}</div>
+            </div>
+            <button
+              type="button"
+              style={styles.secondaryButton}
+              onClick={() => useAccountMode()}
+            >
+              {t.auth.switchToAccount}
+            </button>
           </div>
+        )}
+
+        <div style={styles.toolbar}>
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.currentTarget.value)}
+            placeholder={t.history.search}
+            style={styles.searchInput}
+          />
+
+          <div style={styles.filterGroup}>
+            {filters.map((filter) => (
+              <button
+                key={filter.id}
+                type="button"
+                style={{
+                  ...styles.filterButton,
+                  ...(timeframe === filter.id ? styles.filterButtonActive : {}),
+                }}
+                onClick={() => setTimeframe(filter.id)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div style={styles.emptyState}>{t.history.loading}</div>
+        ) : loadError ? (
+          <div style={styles.error}>{loadError}</div>
+        ) : hasVisibleHistory ? (
+          <div style={styles.list}>
+            {filteredItems.map((item) => (
+              <HistoryItemCard
+                key={item.id}
+                item={item}
+                language={language}
+                wordsLabel={t.history.words}
+                charactersLabel={t.history.characters}
+                modeOnlineLabel={t.history.modeOnline}
+                modeOfflineLabel={t.history.modeOffline}
+                onDeleteClick={handleDeleteClick}
+              />
+            ))}
+          </div>
+        ) : (
+          <div style={styles.emptyState}>
+            {items.length === 0 ? t.history.empty : t.history.noResults}
+          </div>
+        )}
+
+        {/* Кнопка открытия папки с записями */}
+        <div style={styles.folderButtonContainer}>
           <button
             type="button"
-            style={styles.secondaryButton}
-            onClick={() => useAccountMode()}
+            style={styles.folderButtonGlobal}
+            onClick={handleOpenFolder}
           >
-            {t.auth.switchToAccount}
+            <FolderOpen size={16} style={styles.folderButtonIcon} />
+            {language === 'ru' ? 'Открыть папку с записями' : 'Open transcripts folder'}
           </button>
-        </div>
-      )}
-
-      <div style={styles.toolbar}>
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
-          placeholder={t.history.search}
-          style={styles.searchInput}
-        />
-
-        <div style={styles.filterGroup}>
-          {filters.map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              style={{
-                ...styles.filterButton,
-                ...(timeframe === filter.id ? styles.filterButtonActive : {}),
-              }}
-              onClick={() => setTimeframe(filter.id)}
-            >
-              {filter.label}
-            </button>
-          ))}
         </div>
       </div>
 
-      {isLoading ? (
-        <div style={styles.emptyState}>{t.history.loading}</div>
-      ) : loadError ? (
-        <div style={styles.error}>{loadError}</div>
-      ) : hasVisibleHistory ? (
-        <div style={styles.list}>
-          {filteredItems.map((item) => (
-            <HistoryItemCard
-              key={item.id}
-              item={item}
-              language={language}
-              wordsLabel={t.history.words}
-              charactersLabel={t.history.characters}
-              modeOnlineLabel={t.history.modeOnline}
-              modeOfflineLabel={t.history.modeOffline}
-            />
-          ))}
-        </div>
-      ) : (
-        <div style={styles.emptyState}>
-          {items.length === 0 ? t.history.empty : t.history.noResults}
+      {/* Модальное окно подтверждения удаления - вне контейнера */}
+      {deleteConfirmId && (
+        <div style={styles.modalOverlay} onClick={handleCancelDelete}>
+          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <h3 style={styles.modalTitle}>
+                {language === 'ru' ? 'Удалить запись?' : 'Delete entry?'}
+              </h3>
+              <button
+                type="button"
+                style={styles.modalClose}
+                onClick={handleCancelDelete}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <p style={styles.modalText}>
+              {language === 'ru'
+                ? 'Вы действительно хотите удалить эту запись? Это действие нельзя отменить.'
+                : 'Are you sure you want to delete this entry? This action cannot be undone.'}
+            </p>
+            <div style={styles.modalActions}>
+              <button
+                type="button"
+                style={styles.modalButtonCancel}
+                onClick={handleCancelDelete}
+              >
+                {language === 'ru' ? 'Отмена' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                style={styles.modalButtonDelete}
+                onClick={handleConfirmDelete}
+              >
+                {language === 'ru' ? 'Удалить' : 'Delete'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -527,13 +730,14 @@ const styles = {
     padding: '8px',
     borderRadius: '8px',
     border: '1px solid var(--border2)',
-    background: 'var(--surface)',
-    color: 'var(--text)',
+    background: 'transparent',
+    color: 'var(--muted)',
     cursor: 'pointer',
     display: 'flex',
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     transition: 'all 0.15s',
+    marginLeft: '8px',
   } as const,
 
   copyButtonDisabled: {
@@ -568,6 +772,61 @@ const styles = {
     fontFamily: 'inherit',
   } as const,
 
+  deleteButtonWrapper: {
+    position: 'relative' as const,
+    display: 'inline-block',
+    marginLeft: '8px',
+  } as const,
+
+  deleteIconButton: {
+    padding: '8px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--muted)',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    transition: 'all 0.15s',
+  } as const,
+
+  deleteIconButtonConfirm: {
+    background: 'rgba(239,68,68,0.15)',
+    borderColor: 'rgba(239,68,68,0.4)',
+    color: '#f87171',
+  } as const,
+
+  deletePopup: {
+    position: 'absolute' as const,
+    top: '100%',
+    right: 0,
+    marginTop: '6px',
+    padding: '6px 10px',
+    borderRadius: '6px',
+    background: 'var(--text)',
+    color: 'var(--surface)',
+    fontSize: '11px',
+    fontWeight: 500,
+    whiteSpace: 'nowrap' as const,
+    animation: 'fadeIn 0.2s ease-out',
+    pointerEvents: 'none' as const,
+  } as const,
+
+  deleteButton: {
+    padding: '8px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'rgba(239,68,68,0.1)',
+    color: '#f87171',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    transition: 'all 0.15s',
+    marginLeft: '8px',
+  } as const,
+
   emptyState: {
     padding: '20px',
     borderRadius: '10px',
@@ -576,5 +835,117 @@ const styles = {
     textAlign: 'center' as const,
     fontSize: '13px',
     background: 'var(--surface2)',
+  } as const,
+
+  folderButtonContainer: {
+    display: 'flex',
+    justifyContent: 'center' as const,
+    padding: '16px 0 8px',
+  } as const,
+
+  folderButtonGlobal: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+    padding: '10px 16px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface2)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+    fontSize: '13px',
+    fontFamily: 'inherit',
+    transition: 'all 0.15s',
+  } as const,
+
+  folderButtonIcon: {
+    flexShrink: 0,
+  } as const,
+
+  modalOverlay: {
+    position: 'fixed' as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    background: 'rgba(0, 0, 0, 0.6)',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    zIndex: 1000,
+    padding: '20px',
+  } as const,
+
+  modalContent: {
+    background: 'var(--surface)',
+    borderRadius: '12px',
+    border: '1px solid var(--border2)',
+    padding: '24px',
+    minWidth: '320px',
+    maxWidth: '400px',
+    width: '100%',
+  } as const,
+
+  modalHeader: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    marginBottom: '16px',
+  } as const,
+
+  modalTitle: {
+    margin: 0,
+    fontSize: '16px',
+    fontWeight: 600,
+    color: 'var(--text)',
+  } as const,
+
+  modalClose: {
+    padding: '4px',
+    borderRadius: '6px',
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--muted)',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center' as const,
+    transition: 'all 0.15s',
+  } as const,
+
+  modalText: {
+    margin: '0 0 20px',
+    fontSize: '14px',
+    lineHeight: 1.5,
+    color: 'var(--text)',
+  } as const,
+
+  modalActions: {
+    display: 'flex',
+    gap: '10px',
+    justifyContent: 'flex-end' as const,
+  } as const,
+
+  modalButtonCancel: {
+    padding: '10px 16px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface2)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+    fontSize: '13px',
+    fontFamily: 'inherit',
+    transition: 'all 0.15s',
+  } as const,
+
+  modalButtonDelete: {
+    padding: '10px 16px',
+    borderRadius: '8px',
+    border: '1px solid rgba(239,68,68,0.4)',
+    background: 'rgba(239,68,68,0.15)',
+    color: '#f87171',
+    cursor: 'pointer',
+    fontSize: '13px',
+    fontFamily: 'inherit',
+    transition: 'all 0.15s',
   } as const,
 };

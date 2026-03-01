@@ -49,6 +49,8 @@ interface SaveTranscriptRequestInput {
   transcriptionMode: TranscriptionMode;
   recognitionLanguage: string | null;
   targetApp?: string | null;
+  id?: string; // Опциональный ID для записи (используется timestamp из Rust)
+  transcriptTimestampId?: string; // ID папки с аудио (timestamp) для оффлайн режима
 }
 
 function emitHistoryUpdated() {
@@ -177,9 +179,12 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
   const metrics = getTranscriptMetrics(transcript);
   const auth = await getAuthenticatedClient();
 
+  // Используем переданный ID или генерируем новый
+  const id = input.id || createLocalHistoryId();
+
   if (!auth) {
     const nextEntry: TranscriptHistoryEntry = {
-      id: createLocalHistoryId(),
+      id,
       transcript,
       wordCount: metrics.wordCount,
       characterCount: metrics.characterCount,
@@ -197,6 +202,7 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
   }
 
   const { error } = await auth.supabase.from('transcript_requests').insert({
+    id, // Используем тот же ID
     user_id: auth.user.id,
     transcript,
     word_count: metrics.wordCount,
@@ -407,4 +413,46 @@ export async function getAppUsageStats(): Promise<AppUsageEntry[]> {
     usageCount: entry.usage_count,
     lastUsedAt: entry.last_used_at,
   }));
+}
+
+// Удалить запись из истории
+export async function deleteTranscriptEntry(id: string): Promise<boolean> {
+  const auth = await getAuthenticatedClient();
+
+  // Сначала удаляем файлы из файловой системы
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('delete_transcript', { id });
+    console.log('✅ Deleted transcript files from file system');
+  } catch (error) {
+    console.error('Failed to delete transcript files:', error);
+    // Продолжаем удаление даже если файлы не удалились
+  }
+
+  if (!auth) {
+    // Локальное удаление из localStorage
+    const entries = readLocalHistory();
+    const filteredEntries = entries.filter((entry) => entry.id !== id);
+
+    if (filteredEntries.length === entries.length) {
+      return false; // Запись не найдена
+    }
+
+    writeLocalHistory(filteredEntries);
+    emitHistoryUpdated();
+    return true;
+  }
+
+  // Удаление из Supabase
+  const { error } = await auth.supabase
+    .from('transcript_requests')
+    .delete()
+    .eq('id', id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  emitHistoryUpdated();
+  return true;
 }
