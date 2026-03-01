@@ -15,7 +15,14 @@ use std::os::windows::process::CommandExt;
 use rdev::{EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use windows::core::PCSTR;
-use windows::Win32::Media::Audio::{PlaySoundA, SND_MEMORY, SND_NODEFAULT};
+use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Media::Audio::{
+    PlaySoundA, IMMDeviceEnumerator, MMDeviceEnumerator, SND_MEMORY, SND_NODEFAULT, eMultimedia, eRender,
+};
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_RETURN,
 };
@@ -81,6 +88,99 @@ impl Default for HotkeyRuntime {
             capture_active: AtomicBool::new(false),
         }
     }
+}
+
+#[derive(Default)]
+struct AudioDuckingRuntime {
+    state: Mutex<AudioDuckingSnapshot>,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioDuckingSnapshot {
+    active: bool,
+    original_volume: Option<f32>,
+}
+
+fn with_default_audio_endpoint_volume<T>(
+    operation: impl FnOnce(&IAudioEndpointVolume) -> Result<T, String>,
+) -> Result<T, String> {
+    let init_result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let should_uninitialize = init_result.is_ok();
+
+    if !should_uninitialize && init_result != RPC_E_CHANGED_MODE {
+        return Err(format!("Failed to initialize COM for audio control: {}", init_result));
+    }
+
+    let result = (|| {
+        let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+            .map_err(|error| format!("Failed to create audio device enumerator: {}", error))?;
+        let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) }
+            .map_err(|error| format!("Failed to get default audio endpoint: {}", error))?;
+        let endpoint: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None) }
+            .map_err(|error| format!("Failed to activate audio endpoint volume: {}", error))?;
+
+        operation(&endpoint)
+    })();
+
+    if should_uninitialize {
+        unsafe { CoUninitialize() };
+    }
+
+    result
+}
+
+fn get_audio_ducking_state_path() -> Result<PathBuf, String> {
+    Ok(get_data_dir()?.join("audio_ducking_state.json"))
+}
+
+fn persist_audio_ducking_state(snapshot: &AudioDuckingSnapshot) -> Result<(), String> {
+    let path = get_audio_ducking_state_path()?;
+    let payload = serde_json::to_string(snapshot)
+        .map_err(|error| format!("Failed to serialize audio ducking state: {}", error))?;
+
+    std::fs::write(path, payload)
+        .map_err(|error| format!("Failed to persist audio ducking state: {}", error))
+}
+
+fn clear_audio_ducking_state_file() {
+    if let Ok(path) = get_audio_ducking_state_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn read_persisted_audio_ducking_state() -> Option<AudioDuckingSnapshot> {
+    let path = get_audio_ducking_state_path().ok()?;
+    let content = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<AudioDuckingSnapshot>(&content).ok()
+}
+
+fn restore_audio_ducking_volume(target_volume: f32) -> Result<(), String> {
+    with_default_audio_endpoint_volume(|endpoint| unsafe {
+        endpoint
+            .SetMasterVolumeLevelScalar(target_volume, std::ptr::null())
+            .map_err(|error| format!("Failed to restore audio volume: {}", error))
+    })
+}
+
+fn recover_audio_ducking_state_on_startup() {
+    let Some(state) = read_persisted_audio_ducking_state() else {
+        return;
+    };
+
+    if !state.active {
+        clear_audio_ducking_state_file();
+        return;
+    }
+
+    if let Some(original_volume) = state.original_volume {
+        if let Err(error) = restore_audio_ducking_volume(original_volume) {
+            eprintln!("Failed to recover audio volume on startup: {}", error);
+            return;
+        }
+    }
+
+    clear_audio_ducking_state_file();
 }
 
 fn normalize_hotkey_token(value: &str) -> Option<String> {
@@ -366,8 +466,8 @@ enum RecordingFeedbackSound {
 fn play_recording_feedback(sound: RecordingFeedbackSound) -> Result<(), String> {
     thread::spawn(move || {
         let pattern: &[(f32, u32, f32, u32)] = match sound {
-            // Мягкий короткий восходящий старт.
-            RecordingFeedbackSound::Start => &[(460.0, 24, 0.045, 6), (620.0, 40, 0.035, 0)],
+            // Мягкий короткий восходящий старт, но чуть заметнее на фоне рабочего аудио.
+            RecordingFeedbackSound::Start => &[(440.0, 24, 0.058, 6), (590.0, 42, 0.046, 0)],
             // Более глухой и тёплый нисходящий стоп.
             RecordingFeedbackSound::Stop => &[(360.0, 24, 0.038, 6), (285.0, 48, 0.03, 0)],
         };
@@ -380,6 +480,69 @@ fn play_recording_feedback(sound: RecordingFeedbackSound) -> Result<(), String> 
             eprintln!("Failed to play recording feedback sound");
         }
     });
+
+    Ok(())
+}
+
+#[tauri::command]
+fn begin_audio_ducking(runtime: State<'_, AudioDuckingRuntime>) -> Result<(), String> {
+    let mut state = runtime
+        .state
+        .lock()
+        .map_err(|_| "Failed to lock audio ducking state".to_string())?;
+
+    if state.active {
+        return Ok(());
+    }
+
+    let original_volume = with_default_audio_endpoint_volume(|endpoint| unsafe {
+        endpoint
+            .GetMasterVolumeLevelScalar()
+            .map_err(|error| format!("Failed to read system volume: {}", error))
+    })?;
+
+    let ducked_volume = if original_volume <= 0.06 {
+        original_volume
+    } else {
+        (original_volume * 0.22).max(0.03).min(original_volume)
+    };
+
+    with_default_audio_endpoint_volume(|endpoint| unsafe {
+        endpoint
+            .SetMasterVolumeLevelScalar(ducked_volume, std::ptr::null())
+            .map_err(|error| format!("Failed to lower system volume: {}", error))
+    })?;
+
+    state.active = true;
+    state.original_volume = Some(original_volume);
+    persist_audio_ducking_state(&state.clone())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+fn end_audio_ducking(runtime: State<'_, AudioDuckingRuntime>) -> Result<(), String> {
+    let mut state = runtime
+        .state
+        .lock()
+        .map_err(|_| "Failed to lock audio ducking state".to_string())?;
+
+    let restore_volume = if state.active {
+        state.original_volume
+    } else {
+        read_persisted_audio_ducking_state().and_then(|snapshot| snapshot.original_volume)
+    };
+
+    let Some(original_volume) = restore_volume else {
+        clear_audio_ducking_state_file();
+        return Ok(());
+    };
+
+    restore_audio_ducking_volume(original_volume)?;
+
+    state.active = false;
+    state.original_volume = None;
+    clear_audio_ducking_state_file();
 
     Ok(())
 }
@@ -1508,10 +1671,13 @@ fn db_get_stats() -> Result<database::StatsRecord, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let hotkey_runtime = Arc::new(HotkeyRuntime::default());
+    let audio_ducking_runtime = AudioDuckingRuntime::default();
 
     tauri::Builder::default()
         .manage(hotkey_runtime)
+        .manage(audio_ducking_runtime)
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -1534,6 +1700,8 @@ pub fn run() {
             if let Err(e) = database::init_database() {
                 eprintln!("Failed to initialize database: {}", e);
             }
+
+            recover_audio_ducking_state_on_startup();
 
             // Инициализация глобального хука на настраиваемую горячую клавишу
             let app_handle = app.handle().clone();
@@ -1621,6 +1789,8 @@ pub fn run() {
             set_recording_hotkey,
             set_hotkey_capture_state,
             play_recording_feedback,
+            begin_audio_ducking,
+            end_audio_ducking,
             paste_text_to_active_window,
             get_active_window_info,
             open_recording_window,

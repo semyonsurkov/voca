@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, emitTo } from '@tauri-apps/api/event';
+import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import { saveTranscriptRequest } from '../lib/transcriptHistory';
 import { getQueueManager } from '../lib/queueManager';
 
@@ -311,6 +312,7 @@ function logApiUsage(fileSize: number, durationSeconds: number, model: string) {
 }
 
 export function useRecording() {
+  const { dictationSoundEffects, muteMusicWhileDictating } = useAppPreferences();
   const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -330,11 +332,21 @@ export function useRecording() {
   const isStoppingRef = useRef(false);
   const isLoadingRef = useRef(false);
   const lifecycleTokenRef = useRef(0);
+  const dictationSoundEffectsRef = useRef(dictationSoundEffects);
+  const muteMusicWhileDictatingRef = useRef(muteMusicWhileDictating);
 
   const queueManager = getQueueManager();
   const [queueLength, setQueueLength] = useState(0);
 
   isLoadingRef.current = isLoading;
+
+  useEffect(() => {
+    dictationSoundEffectsRef.current = dictationSoundEffects;
+  }, [dictationSoundEffects]);
+
+  useEffect(() => {
+    muteMusicWhileDictatingRef.current = muteMusicWhileDictating;
+  }, [muteMusicWhileDictating]);
 
   // Подписываемся на изменения очереди
   useEffect(() => {
@@ -608,7 +620,15 @@ export function useRecording() {
         return;
       }
 
-      void invoke('play_recording_feedback', { sound: 'start' }).catch(() => {});
+      if (dictationSoundEffectsRef.current) {
+        void invoke('play_recording_feedback', { sound: 'start' }).catch(() => {});
+      }
+
+      if (muteMusicWhileDictatingRef.current) {
+        void invoke('begin_audio_ducking').catch((duckingError) => {
+          console.error('Failed to lower system volume:', duckingError);
+        });
+      }
 
       streamRef.current = stream;
       recordedChunksRef.current = [];
@@ -716,7 +736,9 @@ export function useRecording() {
       emit('transcript-update', '').catch(() => {});
       emitTo('recording', 'transcript-update', '').catch(() => {});
 
-      void invoke('play_recording_feedback', { sound: 'stop' }).catch(() => {});
+      if (dictationSoundEffectsRef.current) {
+        void invoke('play_recording_feedback', { sound: 'stop' }).catch(() => {});
+      }
 
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         await new Promise<void>((resolve) => {
@@ -807,6 +829,9 @@ export function useRecording() {
         await transcribeAudio(new Blob([wav], { type: 'audio/wav' }), 'audio.wav', durationInSeconds);
       }
     } finally {
+      void invoke('end_audio_ducking').catch((duckingError) => {
+        console.error('Failed to restore system volume:', duckingError);
+      });
       isStoppingRef.current = false;
     }
   }, []);

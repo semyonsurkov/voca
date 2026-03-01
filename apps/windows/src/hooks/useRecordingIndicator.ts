@@ -5,6 +5,10 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 let indicatorWindow: WebviewWindow | null = null;
 let isCreating = false;
 
+function reportWindowOpError(operation: string, error: unknown) {
+  console.error(`🎤 Failed to ${operation} indicator window`, error);
+}
+
 async function getInitialOverlayPosition(width: number, height: number) {
   const trayOffset = 10;
   const monitor = await currentMonitor();
@@ -22,9 +26,9 @@ async function getInitialOverlayPosition(width: number, height: number) {
   };
 }
 
-async function createIndicatorWindow() {
+async function createIndicatorWindow(shouldShow: boolean) {
   if (indicatorWindow || isCreating) {
-    return;
+    return indicatorWindow;
   }
 
   isCreating = true;
@@ -37,13 +41,17 @@ async function createIndicatorWindow() {
     const existing = await WebviewWindow.getByLabel('recording');
     if (existing) {
       existing.setFocusable(false).catch(() => {});
-      existing.setAlwaysOnTop(true).catch(() => {});
+      existing.setAlwaysOnTop(true).catch((error) => reportWindowOpError('pin', error));
       existing.setSize(new LogicalSize(width, height)).catch(() => {});
       existing.setPosition(new LogicalPosition(x, y)).catch(() => {});
-      existing.unminimize().catch(() => {});
-      existing.show().catch(() => {});
+      if (shouldShow) {
+        existing.unminimize().catch((error) => reportWindowOpError('restore', error));
+        existing.show().catch((error) => reportWindowOpError('show', error));
+      } else {
+        existing.hide().catch((error) => reportWindowOpError('hide', error));
+      }
       indicatorWindow = existing;
-      return;
+      return existing;
     }
 
     const nextWindow = new WebviewWindow('recording', {
@@ -61,14 +69,16 @@ async function createIndicatorWindow() {
       preventOverflow: true,
       skipTaskbar: true,
       resizable: false,
-      visible: true,
+      visible: shouldShow,
     });
 
     nextWindow.once('tauri://created', () => {
       console.log('🎤 Indicator window created');
       nextWindow.setFocusable(false).catch(() => {});
-      nextWindow.setAlwaysOnTop(true).catch(() => {});
-      nextWindow.show().catch(() => {});
+      nextWindow.setAlwaysOnTop(true).catch((error) => reportWindowOpError('pin', error));
+      if (shouldShow) {
+        nextWindow.show().catch((error) => reportWindowOpError('show', error));
+      }
     });
 
     nextWindow.once('tauri://error', (event) => {
@@ -78,24 +88,44 @@ async function createIndicatorWindow() {
     });
 
     indicatorWindow = nextWindow;
+    return nextWindow;
   } finally {
     isCreating = false;
   }
 }
 
-export function useRecordingIndicator(_isRecording: boolean) {
+async function syncIndicatorVisibility(isRecording: boolean, showFlowBarAlways: boolean) {
+  const shouldShow = showFlowBarAlways || isRecording;
+  const windowHandle = indicatorWindow ?? await createIndicatorWindow(shouldShow);
+
+  if (!windowHandle) {
+    return;
+  }
+
+  if (shouldShow) {
+    windowHandle.unminimize().catch((error) => reportWindowOpError('restore', error));
+    windowHandle.show().catch((error) => reportWindowOpError('show', error));
+    windowHandle.setAlwaysOnTop(true).catch((error) => reportWindowOpError('pin', error));
+  } else {
+    windowHandle.hide().catch((error) => reportWindowOpError('hide', error));
+  }
+}
+
+export function useRecordingIndicator(isRecording: boolean, showFlowBarAlways: boolean) {
   const initializedRef = useRef(false);
 
   useEffect(() => {
     if (!initializedRef.current) {
       initializedRef.current = true;
-      createIndicatorWindow().catch((error) => {
+      const shouldShow = showFlowBarAlways || isRecording;
+
+      createIndicatorWindow(shouldShow).catch((error) => {
         console.error('🎤 Indicator window bootstrap failed', error);
       });
 
       const retryTimer = window.setTimeout(() => {
         if (!indicatorWindow) {
-          createIndicatorWindow().catch((error) => {
+          createIndicatorWindow(shouldShow).catch((error) => {
             console.error('🎤 Indicator window retry failed', error);
           });
         }
@@ -105,5 +135,15 @@ export function useRecordingIndicator(_isRecording: boolean) {
         window.clearTimeout(retryTimer);
       };
     }
-  }, []);
+  }, [isRecording, showFlowBarAlways]);
+
+  useEffect(() => {
+    if (!initializedRef.current) {
+      return;
+    }
+
+    syncIndicatorVisibility(isRecording, showFlowBarAlways).catch((error) => {
+      console.error('🎤 Failed to update indicator visibility', error);
+    });
+  }, [isRecording, showFlowBarAlways]);
 }

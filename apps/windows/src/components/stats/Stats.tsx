@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
+import { formatAppName } from '../../lib/formatAppName';
 import {
   EMPTY_USAGE_STATS,
   getUserUsageStats,
@@ -144,20 +145,6 @@ export function Stats() {
     footerText = t.history.empty;
   }
 
-  // Форматируем название приложения для отображения
-  const formatAppName = (appName: string) => {
-    if (appName === 'unknown' || !appName) {
-      return language === 'ru' ? 'Неизвестно' : 'Unknown';
-    }
-    // Если путь к exe, извлекаем только имя файла
-    if (appName.includes('\\')) {
-      const parts = appName.split('\\');
-      const filename = parts[parts.length - 1];
-      return filename.replace('.exe', '');
-    }
-    return appName;
-  };
-
   return (
     <div ref={containerRef} style={{ ...styles.container, ...(isCompact ? styles.containerCompact : {}) }}>
       <div style={{ ...styles.card, ...(isCompact && styles.cardCompact) }}>
@@ -176,7 +163,7 @@ export function Stats() {
           <div style={styles.appUsageList}>
             {appUsage.slice(0, 5).map((app) => (
               <div key={app.targetApp} style={styles.appUsageItem}>
-                <div style={styles.appUsageName}>{formatAppName(app.targetApp)}</div>
+                <div style={styles.appUsageName}>{formatAppName(app.targetApp, language)}</div>
                 <div style={styles.appUsageCount}>{app.usageCount}</div>
               </div>
             ))}

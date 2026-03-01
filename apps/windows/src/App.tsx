@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogOut, SlidersHorizontal } from 'lucide-react';
 import { MainLayout } from './components/layout/MainLayout';
 import { DictationArea } from './components/dictation/DictationArea';
@@ -11,6 +12,7 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { HotkeyProvider, useHotkey } from './contexts/HotkeyContext';
+import { AppPreferencesProvider, useAppPreferences } from './contexts/AppPreferencesContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
 import { QueueProvider } from './contexts/QueueContext';
@@ -38,6 +40,7 @@ function readIdentityAvatar(user: NonNullable<ReturnType<typeof useAuth>['user']
 function AppContent() {
   const { t } = useLanguage();
   const { recordingHotkey } = useHotkey();
+  const { showFlowBarAlways, showAppInTaskbar } = useAppPreferences();
   const { isConfigured, isReady, mode, user, signOut } = useAuth();
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
@@ -59,7 +62,17 @@ function AppContent() {
       };
 
   // Показываем индикатор записи при старте
-  useRecordingIndicator(isRecording);
+  useRecordingIndicator(isRecording, showFlowBarAlways);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+      return;
+    }
+
+    void getCurrentWindow().setSkipTaskbar(!showAppInTaskbar).catch((taskbarError) => {
+      console.error('Failed to update taskbar visibility:', taskbarError);
+    });
+  }, [showAppInTaskbar]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -466,13 +479,15 @@ function App() {
     <ThemeProvider>
       <LanguageProvider>
         <HotkeyProvider>
-          <AuthProvider>
-            <RecordingProvider>
-              <QueueProvider>
-                <AppContent />
-              </QueueProvider>
-            </RecordingProvider>
-          </AuthProvider>
+          <AppPreferencesProvider>
+            <AuthProvider>
+              <RecordingProvider>
+                <QueueProvider>
+                  <AppContent />
+                </QueueProvider>
+              </RecordingProvider>
+            </AuthProvider>
+          </AppPreferencesProvider>
         </HotkeyProvider>
       </LanguageProvider>
     </ThemeProvider>

@@ -1,9 +1,11 @@
 import { useState, useMemo, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud } from 'lucide-react';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud, Volume2 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useHotkey } from '../../contexts/HotkeyContext';
+import { useAppPreferences } from '../../contexts/AppPreferencesContext';
 import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
 import {
@@ -69,6 +71,18 @@ function getModelSupport(modelId: string, language: Language): string {
 export function Settings() {
   const { t, language, setLanguage } = useLanguage();
   const { recordingHotkey, setRecordingHotkey, resetRecordingHotkey } = useHotkey();
+  const {
+    launchAtLogin,
+    showFlowBarAlways,
+    showAppInTaskbar,
+    dictationSoundEffects,
+    muteMusicWhileDictating,
+    setLaunchAtLogin,
+    setShowFlowBarAlways,
+    setShowAppInTaskbar,
+    setDictationSoundEffects,
+    setMuteMusicWhileDictating,
+  } = useAppPreferences();
   const { theme, setTheme } = useTheme();
   const [recognitionLanguage, setRecognitionLanguage] = useState(
     () => localStorage.getItem('recognition_language') ?? 'auto'
@@ -413,6 +427,21 @@ export function Settings() {
     setTimeout(() => setApiKeySaved(false), 2000);
   };
 
+  const handleOpenApiKeys = async () => {
+    const url = 'https://platform.openai.com/api-keys';
+
+    try {
+      if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+        await openUrl(url);
+        return;
+      }
+
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      console.error('Failed to open OpenAI API keys page:', error);
+    }
+  };
+
   const handleAutoSendChange = (value: boolean) => {
     setAutoSend(value);
     localStorage.setItem('auto_send', value.toString());
@@ -718,6 +747,117 @@ export function Settings() {
 
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
+          <Cloud size={18} style={styles.sectionIcon} />
+          <span style={styles.sectionTitle}>{t.settings.appSettings}</span>
+        </div>
+        <div style={styles.sectionContent}>
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.launchAtLogin}</div>
+              <div style={styles.settingDesc}>{t.settings.launchAtLoginDesc}</div>
+            </div>
+            <button
+              style={{
+                ...styles.toggle,
+                ...(launchAtLogin && styles.toggleActive),
+              }}
+              onClick={() => void setLaunchAtLogin(!launchAtLogin)}
+            >
+              <div style={{
+                ...styles.toggleKnob,
+                ...(launchAtLogin && styles.toggleKnobActive),
+              }} />
+            </button>
+          </div>
+
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.showFlowBarAlways}</div>
+              <div style={styles.settingDesc}>{t.settings.showFlowBarAlwaysDesc}</div>
+            </div>
+            <button
+              style={{
+                ...styles.toggle,
+                ...(showFlowBarAlways && styles.toggleActive),
+              }}
+              onClick={() => setShowFlowBarAlways(!showFlowBarAlways)}
+            >
+              <div style={{
+                ...styles.toggleKnob,
+                ...(showFlowBarAlways && styles.toggleKnobActive),
+              }} />
+            </button>
+          </div>
+
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.showAppInTaskbar}</div>
+              <div style={styles.settingDesc}>{t.settings.showAppInTaskbarDesc}</div>
+            </div>
+            <button
+              style={{
+                ...styles.toggle,
+                ...(showAppInTaskbar && styles.toggleActive),
+              }}
+              onClick={() => setShowAppInTaskbar(!showAppInTaskbar)}
+            >
+              <div style={{
+                ...styles.toggleKnob,
+                ...(showAppInTaskbar && styles.toggleKnobActive),
+              }} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <Volume2 size={18} style={styles.sectionIcon} />
+          <span style={styles.sectionTitle}>{t.settings.sound}</span>
+        </div>
+        <div style={styles.sectionContent}>
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.dictationSoundEffects}</div>
+              <div style={styles.settingDesc}>{t.settings.dictationSoundEffectsDesc}</div>
+            </div>
+            <button
+              style={{
+                ...styles.toggle,
+                ...(dictationSoundEffects && styles.toggleActive),
+              }}
+              onClick={() => setDictationSoundEffects(!dictationSoundEffects)}
+            >
+              <div style={{
+                ...styles.toggleKnob,
+                ...(dictationSoundEffects && styles.toggleKnobActive),
+              }} />
+            </button>
+          </div>
+
+          <div style={styles.settingRow}>
+            <div style={styles.settingLabel}>
+              <div style={styles.settingName}>{t.settings.muteMusicWhileDictating}</div>
+              <div style={styles.settingDesc}>{t.settings.muteMusicWhileDictatingDesc}</div>
+            </div>
+            <button
+              style={{
+                ...styles.toggle,
+                ...(muteMusicWhileDictating && styles.toggleActive),
+              }}
+              onClick={() => setMuteMusicWhileDictating(!muteMusicWhileDictating)}
+            >
+              <div style={{
+                ...styles.toggleKnob,
+                ...(muteMusicWhileDictating && styles.toggleKnobActive),
+              }} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div style={styles.section}>
+        <div style={styles.sectionHeader}>
           <Key size={18} style={styles.sectionIcon} />
           <span style={styles.sectionTitle}>OpenAI API</span>
         </div>
@@ -749,7 +889,13 @@ export function Settings() {
           </div>
           <div style={apiStyles.hint}>
             {uiText.apiKeyHint}{' '}
-            <span style={apiStyles.link}>platform.openai.com/api-keys</span>
+            <button
+              type="button"
+              style={apiStyles.linkButton}
+              onClick={() => void handleOpenApiKeys()}
+            >
+              platform.openai.com/api-keys
+            </button>
           </div>
 
           {/* Статистика использования */}
@@ -1295,8 +1441,15 @@ const apiStyles = {
     color: 'var(--muted)',
   } as const,
 
-  link: {
+  linkButton: {
     color: 'var(--accent)',
+    background: 'transparent',
+    border: 'none',
+    padding: 0,
+    margin: 0,
+    cursor: 'pointer',
+    font: 'inherit',
+    textDecoration: 'underline',
   } as const,
 
   statsContainer: {

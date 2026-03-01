@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Copy, Check, Trash2, FolderOpen, X } from 'luci
 import { invoke } from '@tauri-apps/api/core';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
+import { formatAppName } from '../../lib/formatAppName';
 import {
   listTranscriptHistory,
   searchTranscriptHistory,
@@ -82,19 +83,6 @@ function isWithinWindow(value: string, timeframe: HistoryWindow) {
   }
 
   return diffMs <= 30 * 24 * 60 * 60 * 1000;
-}
-
-function formatAppName(appName: string | null, language: 'ru' | 'en'): string {
-  if (!appName || appName === 'unknown') {
-    return language === 'ru' ? 'Неизвестно' : 'Unknown';
-  }
-  // Если путь к exe, извлекаем только имя файла
-  if (appName.includes('\\')) {
-    const parts = appName.split('\\');
-    const filename = parts[parts.length - 1];
-    return filename.replace('.exe', '');
-  }
-  return appName;
 }
 
 function HistoryItemCard({
