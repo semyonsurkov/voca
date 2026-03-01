@@ -262,3 +262,55 @@ export async function getUserUsageStats(): Promise<UserUsageStats | null> {
     lastRequestAt: data.last_request_at,
   };
 }
+
+// Синхронизирует локальные записи с облаком после логина
+export async function syncLocalHistoryToCloud(): Promise<number> {
+  const auth = await getAuthenticatedClient();
+  if (!auth) {
+    return 0;
+  }
+
+  const localEntries = readLocalHistory();
+  if (localEntries.length === 0) {
+    return 0;
+  }
+
+  let syncedCount = 0;
+
+  for (const entry of localEntries) {
+    // Проверяем, есть ли уже запись с таким id в БД
+    const { data: existing } = await auth.supabase
+      .from('transcript_requests')
+      .select('id')
+      .eq('id', entry.id)
+      .maybeSingle();
+
+    if (existing) {
+      // Запись уже существует, пропускаем
+      continue;
+    }
+
+    // Вставляем новую запись
+    const { error } = await auth.supabase.from('transcript_requests').insert({
+      id: entry.id,
+      user_id: auth.user.id,
+      transcript: entry.transcript,
+      word_count: entry.wordCount,
+      character_count: entry.characterCount,
+      duration_seconds: entry.durationSeconds,
+      transcription_mode: entry.transcriptionMode,
+      recognition_language: entry.recognitionLanguage,
+      created_at: entry.createdAt,
+    });
+
+    if (!error) {
+      syncedCount++;
+    }
+  }
+
+  if (syncedCount > 0) {
+    emitHistoryUpdated();
+  }
+
+  return syncedCount;
+}

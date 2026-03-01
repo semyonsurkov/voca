@@ -38,8 +38,11 @@ fn paste_text_to_active_window(text: String, auto_send: bool) -> Result<(), Stri
         return Ok(());
     }
 
-    // Копируем текст в буфер обмена
+    // Сохраняем текущий буфер обмена пользователя
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let original_clipboard = clipboard.get_text().ok();
+
+    // Устанавливаем наш текст для вставки
     clipboard.set_text(&text).map_err(|e| e.to_string())?;
 
     // Небольшая задержка, чтобы буфер обмена обновился
@@ -71,6 +74,11 @@ fn paste_text_to_active_window(text: String, auto_send: bool) -> Result<(), Stri
         if enter_sent != enter_inputs.len() as u32 {
             return Err("Failed to send Enter to the active window".to_string());
         }
+    }
+
+    // Восстанавливаем оригинальный буфер обмена пользователя
+    if let Some(original_text) = original_clipboard {
+        let _ = clipboard.set_text(&original_text);
     }
 
     Ok(())

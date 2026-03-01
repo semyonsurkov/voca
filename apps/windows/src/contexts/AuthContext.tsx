@@ -7,6 +7,7 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { getAuthRedirectUrl, getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
+import { syncLocalHistoryToCloud } from '../lib/transcriptHistory';
 
 type OAuthProvider = 'google' | 'apple';
 type AuthMode = 'account' | 'local';
@@ -47,6 +48,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<AuthMode>(() => readStoredAuthMode());
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasSyncedLocal, setHasSyncedLocal] = useState(false);
+
+  // Синхронизация локальных записей при появлении пользователя
+  useEffect(() => {
+    if (!user || hasSyncedLocal) {
+      return;
+    }
+
+    setHasSyncedLocal(true);
+    syncLocalHistoryToCloud().then((count) => {
+      if (count > 0) {
+        console.log(`✅ Synced ${count} local entries to cloud`);
+      }
+    }).catch((err) => {
+      console.error('Failed to sync local history:', err);
+    });
+  }, [user, hasSyncedLocal]);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
