@@ -370,13 +370,8 @@ export function useRecording() {
         id: resultId,
       });
 
-      // Если это последняя запись — вставляем в активное поле
-      // (только если это последняя добавленная в очередь)
-      const queue = queueManager.getQueue();
-      const allCompleted = queue.items.every((i) => i.status === 'completed');
-      if (allCompleted) {
-        pasteIntoActiveInput(transcript).catch(console.error);
-      }
+      // Вставляем каждый завершённый элемент в активное поле
+      pasteIntoActiveInput(transcript).catch(console.error);
     };
 
     const handleQueueItemFailed = (e: Event) => {

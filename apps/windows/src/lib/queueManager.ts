@@ -157,7 +157,15 @@ class TranscriptionQueueManager {
         recognitionLanguage: nextItem.recognitionLanguage || undefined,
       });
 
-      // Emit completion event
+      // Update item status BEFORE emitting event
+      nextItem.status = 'completed';
+      nextItem.transcript = result.text;
+      nextItem.resultId = result.id;
+
+      // Notify subscribers of status change
+      this.notifyChange();
+
+      // Emit completion event AFTER status is updated
       window.dispatchEvent(new CustomEvent('queue-item-completed', {
         detail: {
           id: nextItem.id,
@@ -170,22 +178,19 @@ class TranscriptionQueueManager {
         },
       }));
 
-      // Update item
-      nextItem.status = 'completed';
-      nextItem.transcript = result.text;
-      nextItem.resultId = result.id;
-
     } catch (error) {
       console.error('Transcription failed:', error);
       nextItem.status = 'failed';
       nextItem.errorMessage = error instanceof Error ? error.message : String(error);
+
+      // Notify subscribers of status change
+      this.notifyChange();
 
       window.dispatchEvent(new CustomEvent('queue-item-failed', {
         detail: { id: nextItem.id, error: nextItem.errorMessage },
       }));
     } finally {
       this.isProcessing = false;
-      this.notifyChange();
 
       // Process next item
       this.processNext().catch(console.error);
