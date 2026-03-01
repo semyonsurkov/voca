@@ -287,22 +287,43 @@ async function syncTranscriptRequest(
 // $0.006 per minute of audio
 const WHISPER_PRICE_PER_MINUTE = 0.006;
 
+interface StoredApiUsageEntry {
+  providerLabel: string;
+  model: string;
+  totalRequests: number;
+  totalMinutes: number;
+  totalCost: number;
+  lastUpdate?: string;
+}
+
+interface StoredApiUsageStats {
+  totalRequests: number;
+  totalMinutes: number;
+  totalCost: number;
+  lastUpdate?: string;
+  breakdown: Record<string, StoredApiUsageEntry>;
+}
+
 // Логирование использования API
 function logApiUsage(
   fileSize: number,
-  durationSeconds: number,
+  audioDurationSeconds: number,
   providerLabel: string,
   model: string,
-  estimatedPricePerMinute: number | null = WHISPER_PRICE_PER_MINUTE
+  estimatedPricePerMinute: number | null = WHISPER_PRICE_PER_MINUTE,
+  requestLatencySeconds?: number
 ) {
-  const durationMinutes = durationSeconds / 60;
+  const durationMinutes = audioDurationSeconds / 60;
   const estimatedCost = estimatedPricePerMinute ? durationMinutes * estimatedPricePerMinute : 0;
 
   console.group('🎤 Whisper API Request');
   console.log('Provider:', providerLabel);
   console.log('Model:', model);
   console.log('File size:', (fileSize / 1024).toFixed(2), 'KB');
-  console.log('Duration:', durationSeconds.toFixed(2), 'seconds (' + durationMinutes.toFixed(3) + ' minutes)');
+  console.log('Audio duration:', audioDurationSeconds.toFixed(2), 'seconds (' + durationMinutes.toFixed(3) + ' minutes)');
+  if (typeof requestLatencySeconds === 'number') {
+    console.log('API latency:', requestLatencySeconds.toFixed(2), 'seconds');
+  }
   console.log(
     'Estimated cost:',
     estimatedPricePerMinute ? '$' + estimatedCost.toFixed(6) : 'Not tracked for this provider'
@@ -312,13 +333,47 @@ function logApiUsage(
 
   // Сохраняем статистику в localStorage
   try {
-    const stats = JSON.parse(localStorage.getItem('whisper_stats') ?? '{"totalRequests":0,"totalMinutes":0,"totalCost":0}');
-    stats.totalRequests++;
-    stats.totalMinutes += durationMinutes;
-    stats.totalCost += estimatedCost;
-    stats.lastUpdate = new Date().toISOString();
-    localStorage.setItem('whisper_stats', JSON.stringify(stats));
-    console.log('📊 Total stats:', stats.totalRequests + ' requests, ' + stats.totalMinutes.toFixed(2) + ' min, $' + stats.totalCost.toFixed(4));
+    const parsed = JSON.parse(localStorage.getItem('whisper_stats') ?? '{}') as Partial<StoredApiUsageStats>;
+    const entryKey = `${providerLabel}::${model}`;
+    const breakdown =
+      parsed.breakdown && typeof parsed.breakdown === 'object'
+        ? { ...parsed.breakdown }
+        : {};
+    const currentEntry = breakdown[entryKey] ?? {
+      providerLabel,
+      model,
+      totalRequests: 0,
+      totalMinutes: 0,
+      totalCost: 0,
+    };
+    const now = new Date().toISOString();
+
+    const nextStats: StoredApiUsageStats = {
+      totalRequests: Number(parsed.totalRequests ?? 0) + 1,
+      totalMinutes: Number(parsed.totalMinutes ?? 0) + durationMinutes,
+      totalCost: Number(parsed.totalCost ?? 0) + estimatedCost,
+      lastUpdate: now,
+      breakdown: {
+        ...breakdown,
+        [entryKey]: {
+          providerLabel,
+          model,
+          totalRequests: Number(currentEntry.totalRequests ?? 0) + 1,
+          totalMinutes: Number(currentEntry.totalMinutes ?? 0) + durationMinutes,
+          totalCost: Number(currentEntry.totalCost ?? 0) + estimatedCost,
+          lastUpdate: now,
+        },
+      },
+    };
+
+    localStorage.setItem('whisper_stats', JSON.stringify(nextStats));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('api-usage-stats-updated'));
+    }
+    console.log(
+      '📊 Total stats:',
+      nextStats.totalRequests + ' requests, ' + nextStats.totalMinutes.toFixed(2) + ' min, $' + nextStats.totalCost.toFixed(4)
+    );
   } catch (e) {
     // ignore
   }
@@ -494,9 +549,10 @@ export function useRecording() {
       const fileBuffer = await file.arrayBuffer();
       const data = await invoke<{
         text?: string;
-        remainingRequests?: number | null;
-        limitRequests?: number | null;
+        remainingRequests?: string | null;
+        limitRequests?: string | null;
         resetRequests?: string | null;
+        remainingTokens?: string | null;
       }>('transcribe_online_audio', {
         request: {
           endpoint: providerConfig.endpoint,
@@ -508,13 +564,19 @@ export function useRecording() {
         },
       });
 
-      if (data.remainingRequests !== undefined || data.limitRequests !== undefined || data.resetRequests) {
+      if (
+        data.remainingRequests !== undefined ||
+        data.limitRequests !== undefined ||
+        data.resetRequests ||
+        data.remainingTokens !== undefined
+      ) {
         setStoredSpeechRateLimitSnapshot({
           providerId: providerConfig.id,
           profileId: providerConfig.profileId,
           remainingRequests: data.remainingRequests ?? null,
           limitRequests: data.limitRequests ?? null,
           resetRequests: data.resetRequests ?? null,
+          remainingTokens: data.remainingTokens ?? null,
           updatedAt: new Date().toISOString(),
         });
         window.dispatchEvent(new Event('speech-rate-limit-updated'));
@@ -526,10 +588,11 @@ export function useRecording() {
       const requestDuration = (Date.now() - startTime) / 1000;
       logApiUsage(
         fileSize,
-        requestDuration,
+        recordingDurationSeconds,
         providerConfig.label,
         providerConfig.model,
-        providerConfig.estimatedPricePerMinute
+        providerConfig.estimatedPricePerMinute,
+        requestDuration
       );
 
       // Валидация: убираем мусор и короткие бесполезные фразы

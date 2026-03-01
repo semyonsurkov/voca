@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud, Volume2 } from 'lucide-react';
+import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, HardDrive, Download, Cloud, Volume2 } from 'lucide-react';
 import { SiAnthropic, SiGooglegemini, SiOpenai } from 'react-icons/si';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useHotkey } from '../../contexts/HotkeyContext';
@@ -34,11 +34,21 @@ import {
   normalizeKeyboardEventKey,
 } from '../../constants/hotkeys';
 
-interface WhisperStats {
+interface ApiUsageEntry {
+  providerLabel: string;
+  model: string;
   totalRequests: number;
   totalMinutes: number;
   totalCost: number;
   lastUpdate?: string;
+}
+
+interface ApiUsageStats {
+  totalRequests: number;
+  totalMinutes: number;
+  totalCost: number;
+  lastUpdate?: string;
+  breakdown: Record<string, ApiUsageEntry>;
 }
 
 // Helper functions to determine model characteristics
@@ -105,9 +115,9 @@ export function Settings() {
   const [recognitionLanguage, setRecognitionLanguage] = useState(
     () => localStorage.getItem('recognition_language') ?? 'auto'
   );
-  const [aiEnabled, setAiEnabled] = useState(true);
   const [autoSend, setAutoSend] = useState(() => localStorage.getItem('auto_send') === 'true');
   const [providerKeys, setProviderKeys] = useState(() => getStoredProviderKeys());
+  const [storedProviderKeysSnapshot, setStoredProviderKeysSnapshot] = useState(() => getStoredProviderKeys());
   const [savedProviderId, setSavedProviderId] = useState<AIProviderId | null>(null);
   const [selectedSpeechProfile, setSelectedSpeechProfile] = useState<SpeechProfileId>(() => getStoredSpeechProfile());
   const [speechRateLimitSnapshot, setSpeechRateLimitSnapshot] = useState<SpeechRateLimitSnapshot | null>(
@@ -237,15 +247,52 @@ export function Settings() {
     };
   }, []);
 
-  // Загружаем статистику использования Whisper API
-  const whisperStats = useMemo(() => {
+  // Загружаем статистику использования online API
+  const apiUsageStats = useMemo(() => {
     try {
-      const stats = JSON.parse(localStorage.getItem('whisper_stats') ?? '{}');
-      return stats as WhisperStats;
+      const stats = JSON.parse(localStorage.getItem('whisper_stats') ?? '{}') as Partial<ApiUsageStats>;
+      const breakdown =
+        stats.breakdown && typeof stats.breakdown === 'object'
+          ? Object.fromEntries(
+              Object.entries(stats.breakdown).map(([key, value]) => {
+                const entry = value as Partial<ApiUsageEntry>;
+                return [
+                  key,
+                  {
+                    providerLabel: entry.providerLabel ?? 'Unknown',
+                    model: entry.model ?? 'unknown',
+                    totalRequests: Number(entry.totalRequests ?? 0),
+                    totalMinutes: Number(entry.totalMinutes ?? 0),
+                    totalCost: Number(entry.totalCost ?? 0),
+                    lastUpdate: entry.lastUpdate,
+                  } satisfies ApiUsageEntry,
+                ];
+              })
+            )
+          : {};
+
+      return {
+        totalRequests: Number(stats.totalRequests ?? 0),
+        totalMinutes: Number(stats.totalMinutes ?? 0),
+        totalCost: Number(stats.totalCost ?? 0),
+        lastUpdate: stats.lastUpdate,
+        breakdown,
+      } satisfies ApiUsageStats;
     } catch {
-      return { totalRequests: 0, totalMinutes: 0, totalCost: 0 };
+      return { totalRequests: 0, totalMinutes: 0, totalCost: 0, breakdown: {} } satisfies ApiUsageStats;
     }
   }, [savedProviderId, statsUpdate]); // Пересчитываем когда сохраняется ключ или обновляется статистика
+
+  const apiUsageEntries = useMemo(
+    () =>
+      Object.values(apiUsageStats.breakdown).sort((a, b) => {
+        if ((b.lastUpdate ?? '') !== (a.lastUpdate ?? '')) {
+          return (b.lastUpdate ?? '').localeCompare(a.lastUpdate ?? '');
+        }
+        return b.totalRequests - a.totalRequests;
+      }),
+    [apiUsageStats]
+  );
 
   // Функция для сброса статистики
   const resetStats = () => {
@@ -274,24 +321,27 @@ export function Settings() {
         providerKeyDesc: 'Можно хранить сразу несколько ключей и переключаться без повторного ввода',
         speechProvider: 'Онлайн-модель',
         speechProviderDesc: 'Один список для выбора и сервиса, и конкретной нейронки. В списке остаются только варианты, для которых уже сохранён ключ. Groq whisper-large-v3-turbo — рекомендуемый вариант для быстрого онлайн-режима.',
-        rateLimitTitle: 'Лимит API',
-        rateLimitRemaining: 'Осталось запросов',
-        rateLimitMax: 'Лимит',
-        rateLimitReset: 'Сброс',
+        rateLimitTitle: 'Rate-limit заголовки API',
+        rateLimitRemaining: 'x-ratelimit-remaining-requests',
+        rateLimitMax: 'x-ratelimit-limit-requests',
+        rateLimitReset: 'x-ratelimit-reset-requests',
+        rateLimitTokens: 'x-ratelimit-remaining-tokens',
         rateLimitUpdated: 'Обновлено',
-        rateLimitUnavailable: 'Провайдер не прислал данные о лимите в последнем успешном ответе.',
+        rateLimitUnavailable: 'Провайдер не прислал rate-limit заголовки в последнем успешном ответе.',
         compatibleEndpoint: 'Совместимый endpoint',
         compatibleEndpointDesc: 'Нужен для OpenRouter и любого OpenAI-совместимого gateway',
         compatibleModel: 'Модель совместимого провайдера',
         compatibleModelDesc: 'Если провайдер ждёт другое имя модели — задайте его здесь',
         save: 'Сохранить',
         saved: '✓ Сохранено',
+        noChanges: 'Без изменений',
         providerDashboard: 'Открыть кабинет',
-        usageStats: 'Статистика использования',
+        usageStats: 'Статистика использования API',
+        usageBreakdown: 'Разбивка по провайдерам и моделям',
         requests: 'запросов',
         minutes: 'минут',
         spent: 'потрачено',
-        pricingNote: 'Стоимость считается только для OpenAI по Whisper $0.006/мин • Каждый запрос логируется в консоли (F12)',
+        pricingNote: 'Считаем все online-запросы и минуты по всем API. Стоимость отображается только там, где для провайдера известен тариф.',
         resetStats: 'Сбросить статистику',
         online: 'Онлайн',
         modelRepository: 'Репозиторий моделей',
@@ -307,24 +357,27 @@ export function Settings() {
         providerKeyDesc: 'Store multiple keys at once and switch providers without re-entering them',
         speechProvider: 'Online model',
         speechProviderDesc: 'A single list for both the service and the exact model. The list automatically narrows down to providers with saved keys. Groq whisper-large-v3-turbo is the recommended fast online option.',
-        rateLimitTitle: 'API limit',
-        rateLimitRemaining: 'Requests left',
-        rateLimitMax: 'Limit',
-        rateLimitReset: 'Reset',
+        rateLimitTitle: 'API rate-limit headers',
+        rateLimitRemaining: 'x-ratelimit-remaining-requests',
+        rateLimitMax: 'x-ratelimit-limit-requests',
+        rateLimitReset: 'x-ratelimit-reset-requests',
+        rateLimitTokens: 'x-ratelimit-remaining-tokens',
         rateLimitUpdated: 'Updated',
-        rateLimitUnavailable: 'The provider did not return rate-limit data in the last successful response.',
+        rateLimitUnavailable: 'The provider did not return rate-limit headers in the last successful response.',
         compatibleEndpoint: 'Compatible endpoint',
         compatibleEndpointDesc: 'Required for OpenRouter and any OpenAI-compatible gateway',
         compatibleModel: 'Compatible provider model',
         compatibleModelDesc: 'Use this when the gateway expects a custom model name',
         save: 'Save',
         saved: '✓ Saved',
+        noChanges: 'No changes',
         providerDashboard: 'Open dashboard',
-        usageStats: 'Usage statistics',
+        usageStats: 'API usage statistics',
+        usageBreakdown: 'Provider and model breakdown',
         requests: 'requests',
         minutes: 'minutes',
         spent: 'spent',
-        pricingNote: 'Cost is estimated only for OpenAI at Whisper $0.006/min • Every request is logged in the console (F12)',
+        pricingNote: 'All online API requests and minutes are counted. Cost is shown only for providers with a known price.',
         resetStats: 'Reset statistics',
         online: 'Online',
         modelRepository: 'Model repository',
@@ -481,7 +534,19 @@ export function Settings() {
   };
 
   const handleSaveProviderKey = (providerId: AIProviderId) => {
-    setStoredProviderKey(providerId, providerKeys[providerId] ?? '');
+    const normalizedValue = (providerKeys[providerId] ?? '').trim();
+    if (normalizedValue === storedProviderKeysSnapshot[providerId]) {
+      return;
+    }
+    setStoredProviderKey(providerId, normalizedValue);
+    setStoredProviderKeysSnapshot((current) => ({
+      ...current,
+      [providerId]: normalizedValue,
+    }));
+    setProviderKeys((current) => ({
+      ...current,
+      [providerId]: normalizedValue,
+    }));
     setSavedProviderId(providerId);
     setTimeout(() => setSavedProviderId((current) => (current === providerId ? null : current)), 2000);
   };
@@ -538,6 +603,15 @@ export function Settings() {
 
     window.addEventListener('speech-rate-limit-updated', refreshSnapshot);
     return () => window.removeEventListener('speech-rate-limit-updated', refreshSnapshot);
+  }, []);
+
+  useEffect(() => {
+    const refreshUsageStats = () => {
+      setStatsUpdate((prev) => prev + 1);
+    };
+
+    window.addEventListener('api-usage-stats-updated', refreshUsageStats);
+    return () => window.removeEventListener('api-usage-stats-updated', refreshUsageStats);
   }, []);
 
   const handleOpenProviderDashboard = async (url?: string) => {
@@ -833,25 +907,6 @@ export function Settings() {
         <div style={styles.sectionContent}>
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
-              <div style={styles.settingName}>{t.settings.aiCorrection}</div>
-              <div style={styles.settingDesc}>{t.settings.aiCorrectionDesc}</div>
-            </div>
-            <button
-              style={{
-                ...styles.toggle,
-                ...(aiEnabled && styles.toggleActive),
-              }}
-              onClick={() => setAiEnabled(!aiEnabled)}
-            >
-              <div style={{
-                ...styles.toggleKnob,
-                ...(aiEnabled && styles.toggleKnobActive),
-              }} />
-            </button>
-          </div>
-
-          <div style={styles.settingRow}>
-            <div style={styles.settingLabel}>
               <div style={styles.settingName}>{t.dictation.autoSend}</div>
               <div style={styles.settingDesc}>{t.dictation.autoSendDesc}</div>
             </div>
@@ -1063,6 +1118,12 @@ export function Settings() {
                     </div>
                     <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitReset}</div>
                   </div>
+                  <div style={apiStyles.rateLimitItem}>
+                    <div style={apiStyles.rateLimitValue}>
+                      {visibleRateLimitSnapshot.remainingTokens ?? '—'}
+                    </div>
+                    <div style={apiStyles.rateLimitLabel}>{uiText.rateLimitTokens}</div>
+                  </div>
                 </div>
                 <div style={apiStyles.rateLimitMeta}>
                   {uiText.rateLimitUpdated}:{' '}
@@ -1145,11 +1206,21 @@ export function Settings() {
                     type="button"
                     style={{
                       ...apiStyles.saveBtn,
+                      ...(
+                        (providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]
+                          ? apiStyles.saveBtnDisabled
+                          : {}
+                      ),
                       ...(savedProviderId === provider.id ? apiStyles.saveBtnSaved : {}),
                     }}
+                    disabled={(providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]}
                     onClick={() => handleSaveProviderKey(provider.id)}
                   >
-                    {savedProviderId === provider.id ? uiText.saved : uiText.save}
+                    {savedProviderId === provider.id
+                      ? uiText.saved
+                      : (providerKeys[provider.id] ?? '').trim() === storedProviderKeysSnapshot[provider.id]
+                        ? uiText.noChanges
+                        : uiText.save}
                   </button>
                 </div>
               </div>
@@ -1157,7 +1228,7 @@ export function Settings() {
           </div>
 
           {/* Статистика использования */}
-          {whisperStats.totalRequests > 0 && (
+          {apiUsageStats.totalRequests > 0 && (
             <div style={apiStyles.statsContainer}>
               <div style={apiStyles.statsHeader}>
                 <TrendingUp size={14} style={apiStyles.statsIcon} />
@@ -1165,21 +1236,40 @@ export function Settings() {
               </div>
               <div style={apiStyles.statsGrid}>
                 <div style={apiStyles.statItem}>
-                  <div style={apiStyles.statValue}>{whisperStats.totalRequests}</div>
+                  <div style={apiStyles.statValue}>{apiUsageStats.totalRequests}</div>
                   <div style={apiStyles.statLabel}>{uiText.requests}</div>
                 </div>
                 <div style={apiStyles.statItem}>
-                  <div style={apiStyles.statValue}>{whisperStats.totalMinutes.toFixed(1)}</div>
+                  <div style={apiStyles.statValue}>{apiUsageStats.totalMinutes.toFixed(1)}</div>
                   <div style={apiStyles.statLabel}>{uiText.minutes}</div>
                 </div>
                 <div style={apiStyles.statItem}>
-                  <div style={apiStyles.statValue}>${whisperStats.totalCost.toFixed(4)}</div>
+                  <div style={apiStyles.statValue}>${apiUsageStats.totalCost.toFixed(4)}</div>
                   <div style={apiStyles.statLabel}>{uiText.spent}</div>
                 </div>
               </div>
               <div style={apiStyles.statsNote}>
                 {uiText.pricingNote}
               </div>
+              {apiUsageEntries.length > 0 && (
+                <div style={apiStyles.usageBreakdown}>
+                  <div style={apiStyles.usageBreakdownTitle}>{uiText.usageBreakdown}</div>
+                  <div style={apiStyles.usageBreakdownList}>
+                    {apiUsageEntries.map((entry) => (
+                      <div key={`${entry.providerLabel}:${entry.model}`} style={apiStyles.usageBreakdownItem}>
+                        <div style={apiStyles.usageBreakdownRow}>
+                          <span style={apiStyles.usageBreakdownProvider}>{entry.providerLabel}</span>
+                          <span style={apiStyles.usageBreakdownModel}>{entry.model}</span>
+                        </div>
+                        <div style={apiStyles.usageBreakdownMeta}>
+                          {entry.totalRequests} {uiText.requests} • {entry.totalMinutes.toFixed(1)} {uiText.minutes} • $
+                          {entry.totalCost.toFixed(4)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <button
                 style={apiStyles.resetBtn}
                 onClick={resetStats}
@@ -1194,7 +1284,7 @@ export function Settings() {
       {/* Оффлайн режим с Whisper.cpp */}
       <div style={styles.section}>
         <div style={styles.sectionHeader}>
-          <Wifi size={18} style={styles.sectionIcon} />
+          <HardDrive size={18} style={styles.sectionIcon} />
           <span style={styles.sectionTitle}>{t.settings.offlineMode}</span>
         </div>
         <div style={styles.sectionContent}>
@@ -1204,7 +1294,7 @@ export function Settings() {
               <div style={styles.settingDesc}>
                 {offlineMode
                   ? t.settings.offlineModeDesc
-                  : t.settings.aiCorrectionDesc}
+                  : uiText.online}
               </div>
             </div>
             <div style={styles.buttonGroup}>
@@ -1228,7 +1318,7 @@ export function Settings() {
                 onClick={() => handleOfflineModeChange(true)}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Wifi size={14} />
+                  <HardDrive size={14} />
                   {t.settings.offlineMode}
                 </span>
               </button>
@@ -1688,7 +1778,7 @@ const apiStyles = {
 
   rateLimitGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
     gap: '8px',
   } as const,
 
@@ -1835,6 +1925,11 @@ const apiStyles = {
     flexShrink: 0,
   } as const,
 
+  saveBtnDisabled: {
+    opacity: 0.5,
+    cursor: 'not-allowed',
+  } as const,
+
   saveBtnSaved: {
     background: '#22c55e',
   } as const,
@@ -1899,6 +1994,62 @@ const apiStyles = {
     color: 'var(--muted)',
     textAlign: 'center' as const,
     lineHeight: 1.4,
+  } as const,
+
+  usageBreakdown: {
+    marginTop: '12px',
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '8px',
+  } as const,
+
+  usageBreakdownTitle: {
+    fontSize: '10px',
+    fontWeight: 700,
+    color: 'var(--muted)',
+    textTransform: 'uppercase' as const,
+    letterSpacing: '0.05em',
+  } as const,
+
+  usageBreakdownList: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '8px',
+  } as const,
+
+  usageBreakdownItem: {
+    padding: '9px 10px',
+    background: 'var(--surface2)',
+    borderRadius: '6px',
+    border: '1px solid var(--border)',
+  } as const,
+
+  usageBreakdownRow: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: '8px',
+  } as const,
+
+  usageBreakdownProvider: {
+    fontSize: '12px',
+    fontWeight: 600,
+    color: 'var(--text)',
+    minWidth: 0,
+  } as const,
+
+  usageBreakdownModel: {
+    fontSize: '10px',
+    color: 'var(--accent)',
+    whiteSpace: 'nowrap' as const,
+    marginLeft: '8px',
+  } as const,
+
+  usageBreakdownMeta: {
+    marginTop: '4px',
+    fontSize: '10px',
+    lineHeight: 1.5,
+    color: 'var(--muted)',
   } as const,
 
   resetBtn: {

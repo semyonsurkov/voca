@@ -1297,9 +1297,10 @@ struct OnlineTranscriptionRequest {
 #[serde(rename_all = "camelCase")]
 struct OnlineTranscriptionResponse {
     text: String,
-    remaining_requests: Option<u32>,
-    limit_requests: Option<u32>,
+    remaining_requests: Option<String>,
+    limit_requests: Option<String>,
     reset_requests: Option<String>,
+    remaining_tokens: Option<String>,
 }
 
 #[tauri::command]
@@ -1374,19 +1375,20 @@ async fn transcribe_online_audio(request: OnlineTranscriptionRequest) -> Result<
     };
 
     let remaining_requests = read_header("x-ratelimit-remaining-requests")
-        .or_else(|| read_header("ratelimit-remaining-requests"))
-        .and_then(|value| value.parse::<u32>().ok());
+        .or_else(|| read_header("ratelimit-remaining-requests"));
     let limit_requests = read_header("x-ratelimit-limit-requests")
-        .or_else(|| read_header("ratelimit-limit-requests"))
-        .and_then(|value| value.parse::<u32>().ok());
+        .or_else(|| read_header("ratelimit-limit-requests"));
     let reset_requests = read_header("x-ratelimit-reset-requests")
         .or_else(|| read_header("ratelimit-reset-requests"));
+    let remaining_tokens = read_header("x-ratelimit-remaining-tokens")
+        .or_else(|| read_header("ratelimit-remaining-tokens"));
 
     Ok(OnlineTranscriptionResponse {
         text,
         remaining_requests,
         limit_requests,
         reset_requests,
+        remaining_tokens,
     })
 }
 

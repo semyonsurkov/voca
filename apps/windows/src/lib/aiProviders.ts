@@ -57,9 +57,10 @@ export interface SpeechProviderConfig {
 export interface SpeechRateLimitSnapshot {
   providerId: SpeechProviderId;
   profileId: SpeechProfileId;
-  remainingRequests: number | null;
-  limitRequests: number | null;
+  remainingRequests: string | null;
+  limitRequests: string | null;
   resetRequests: string | null;
+  remainingTokens: string | null;
   updatedAt: string;
 }
 

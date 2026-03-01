@@ -655,8 +655,10 @@ const styles = {
     fontSize: '10px',
     padding: '3px 8px',
     borderRadius: '999px',
-    background: 'rgba(124,106,245,0.16)',
-    color: 'var(--accent2)',
+    background: 'var(--accent-muted)',
+    border: '1px solid rgba(255, 95, 109, 0.18)',
+    color: 'var(--accent)',
+    fontWeight: 600,
   } as const,
 
   appChip: {

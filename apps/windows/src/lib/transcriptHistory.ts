@@ -474,7 +474,9 @@ export async function syncHistoryWithFileSystem(): Promise<number> {
   if (!auth) {
     // Локальная синхронизация
     const entries = readLocalHistory();
-    const entriesToDelete = entries.filter((entry) => !existingIds.includes(entry.id));
+    const entriesToDelete = entries.filter(
+      (entry) => entry.transcriptionMode === 'offline' && !existingIds.includes(entry.id)
+    );
 
     if (entriesToDelete.length === 0) {
       return 0;
@@ -496,7 +498,7 @@ export async function syncHistoryWithFileSystem(): Promise<number> {
   // Для Supabase - получаем все записи и удаляем те, папок которых нет
   const { data: allEntries, error } = await auth.supabase
     .from('transcript_requests')
-    .select('id')
+    .select('id, transcription_mode')
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -504,7 +506,9 @@ export async function syncHistoryWithFileSystem(): Promise<number> {
     return 0;
   }
 
-  const entriesToDelete = (allEntries ?? []).filter((entry) => !existingIds.includes(entry.id));
+  const entriesToDelete = (allEntries ?? []).filter(
+    (entry) => entry.transcription_mode === 'offline' && !existingIds.includes(entry.id)
+  );
 
   if (entriesToDelete.length === 0) {
     return 0;
