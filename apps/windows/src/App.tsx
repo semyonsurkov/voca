@@ -6,8 +6,10 @@ import { TranscriptBox } from './components/dictation/TranscriptBox';
 import { History } from './components/history/History';
 import { Stats } from './components/stats/Stats';
 import { Settings } from './components/settings/Settings';
+import { AuthScreen } from './components/auth/AuthScreen';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
 import { initAudioContext } from './utils/soundEffects';
 import { invoke } from '@tauri-apps/api/core';
@@ -17,6 +19,7 @@ import './styles/global.css';
 
 function AppContent() {
   const { t } = useLanguage();
+  const { isConfigured, isReady, mode, user } = useAuth();
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
   const uiText = t.sidebar.dictation === 'Dictation'
@@ -215,15 +218,11 @@ function AppContent() {
           <div style={pageStyles.container}>
             <div style={headerStyles.container}>
               <div>
-                <div style={headerStyles.title}>{t.stats.title ?? t.stats.wordsToday}</div>
+                <div style={headerStyles.title}>{t.stats.title}</div>
                 <div style={headerStyles.subtitle}>{t.stats.subtitle ?? uiText.statsSubtitle}</div>
               </div>
             </div>
-            <div style={styles.placeholder}>
-              <div style={styles.placeholderIcon}>📊</div>
-              <div style={styles.placeholderTitle}>{t.common.inDevelopment}</div>
-              <div style={styles.placeholderText}>{t.stats.totalWords ?? uiText.statsPlaceholder}</div>
-            </div>
+            <Stats />
           </div>
         );
 
@@ -279,6 +278,18 @@ function AppContent() {
     }
   };
 
+  if (isConfigured && mode === 'account' && !isReady) {
+    return (
+      <div style={styles.authState}>
+        <div style={styles.authStateTitle}>{t.auth.loading}</div>
+      </div>
+    );
+  }
+
+  if (isConfigured && mode === 'account' && !user) {
+    return <AuthScreen />;
+  }
+
   return (
     <MainLayout activeTab={activeTab} onTabChange={setActiveTab}>
       {renderContent()}
@@ -290,9 +301,11 @@ function App() {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <RecordingProvider>
-          <AppContent />
-        </RecordingProvider>
+        <AuthProvider>
+          <RecordingProvider>
+            <AppContent />
+          </RecordingProvider>
+        </AuthProvider>
       </LanguageProvider>
     </ThemeProvider>
   );
@@ -364,6 +377,21 @@ const styles = {
     color: 'var(--muted)',
     textAlign: 'center' as const,
     lineHeight: 1.6,
+  } as const,
+
+  authState: {
+    minHeight: '100vh',
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    background: 'linear-gradient(135deg, var(--surface) 0%, var(--surface2) 100%)',
+    color: 'var(--text)',
+    padding: '24px',
+  } as const,
+
+  authStateTitle: {
+    fontSize: '16px',
+    fontWeight: 600,
   } as const,
 };
 

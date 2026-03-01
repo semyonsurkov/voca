@@ -9,6 +9,13 @@ interface MainLayoutProps {
   onTabChange: (tab: TabId) => void;
 }
 
+interface SidebarTab {
+  id: TabId;
+  labelKey: 'dictation' | 'history' | 'aiCommands' | 'stats' | 'integrations' | 'settings';
+  icon: typeof Mic;
+  badge?: string;
+}
+
 export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps) {
   const { t } = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -44,9 +51,9 @@ export function MainLayout({ children, activeTab, onTabChange }: MainLayoutProps
     return 'minmax(180px, 220px)';
   }, [isMobile, isTablet, isSidebarCollapsed]);
 
-  const tabs = [
+  const tabs: SidebarTab[] = [
     { id: 'dictation' as TabId, labelKey: 'dictation' as const, icon: Mic },
-    { id: 'history' as TabId, labelKey: 'history' as const, icon: History, badge: '24' },
+    { id: 'history' as TabId, labelKey: 'history' as const, icon: History },
     { id: 'ai-commands' as TabId, labelKey: 'aiCommands' as const, icon: Sparkles },
     { id: 'stats' as TabId, labelKey: 'stats' as const, icon: BarChart3 },
     { id: 'integrations' as TabId, labelKey: 'integrations' as const, icon: Plug },
