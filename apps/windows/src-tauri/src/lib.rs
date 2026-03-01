@@ -8,6 +8,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::io::Write;
 
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
 use rdev::{EventType, Key, listen};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -34,6 +37,14 @@ fn keyboard_input(vk: VIRTUAL_KEY, key_up: bool) -> INPUT {
                 dwExtraInfo: 0,
             },
         },
+    }
+}
+
+fn configure_hidden_command(command: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
 }
 
@@ -510,7 +521,9 @@ async fn install_whisper_binary() -> Result<PathBuf, String> {
 
     println!("📦 Extracting whisper runtime...");
 
-    let output = Command::new("powershell")
+    let mut unzip_command = Command::new("powershell");
+    configure_hidden_command(&mut unzip_command);
+    let output = unzip_command
         .arg("-NoProfile")
         .arg("-Command")
         .arg(format!(
@@ -973,6 +986,7 @@ async fn transcribe_offline(
     // -np = no-prints (не выводить в консоль)
     // -nt = no-timestamps (не выводить временные метки в файл)
     let mut cmd = Command::new(&exe_path);
+    configure_hidden_command(&mut cmd);
     cmd.arg("-m")
        .arg(&model_path)
        .arg("-f")

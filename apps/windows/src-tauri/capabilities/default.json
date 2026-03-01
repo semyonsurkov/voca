@@ -15,6 +15,9 @@
     "core:event:allow-listen",
     "core:event:allow-emit",
     "opener:default",
+    "deep-link:default",
+    "deep-link:allow-register",
+    "deep-link:allow-is-registered",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
     "global-shortcut:allow-is-registered"
