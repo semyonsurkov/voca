@@ -11,6 +11,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_RETURN,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -82,6 +85,45 @@ fn paste_text_to_active_window(text: String, auto_send: bool) -> Result<(), Stri
     }
 
     Ok(())
+}
+
+/// Получить информацию об активном окне (имя приложения)
+#[tauri::command]
+fn get_active_window_info() -> Result<String, String> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_invalid() {
+            return Ok("unknown".to_string());
+        }
+
+        let mut process_id: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+
+        if process_id == 0 {
+            return Ok("unknown".to_string());
+        }
+
+        // Не получаем info для нашего собственного процесса
+        let current_pid = GetCurrentProcessId();
+        if process_id == current_pid {
+            return Ok("voca".to_string());
+        }
+
+        // Открываем процесс для получения пути к exe
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, process_id);
+
+        if let Ok(h) = handle {
+            let mut buffer = [0u16; 520]; // MAX_PATH + некоторое пространство
+            let len = GetModuleFileNameExW(Some(h), None, &mut buffer);
+
+            if len > 0 {
+                let path = String::from_utf16_lossy(&buffer[..len as usize]);
+                return Ok(path);
+            }
+        }
+    }
+
+    Ok("unknown".to_string())
 }
 
 /// Открыть окно записи поверх всех окон
@@ -900,6 +942,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             paste_text_to_active_window,
+            get_active_window_info,
             open_recording_window,
             close_recording_window,
             toggle_recording_window,

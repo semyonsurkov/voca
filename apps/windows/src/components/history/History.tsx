@@ -63,6 +63,19 @@ function isWithinWindow(value: string, timeframe: HistoryWindow) {
   return diffMs <= 30 * 24 * 60 * 60 * 1000;
 }
 
+function formatAppName(appName: string | null, language: 'ru' | 'en'): string {
+  if (!appName || appName === 'unknown') {
+    return language === 'ru' ? 'Неизвестно' : 'Unknown';
+  }
+  // Если путь к exe, извлекаем только имя файла
+  if (appName.includes('\\')) {
+    const parts = appName.split('\\');
+    const filename = parts[parts.length - 1];
+    return filename.replace('.exe', '');
+  }
+  return appName;
+}
+
 function HistoryItemCard({
   item,
   language,
@@ -85,6 +98,7 @@ function HistoryItemCard({
   const displayText = item.transcript || (language === 'ru' ? 'Пустое распознавание' : 'Empty transcription');
   const canCopy = Boolean(item.transcript);
   const canExpand = displayText.length > 180;
+  const appName = formatAppName(item.targetApp, language);
 
   const handleCopy = async (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -109,6 +123,9 @@ function HistoryItemCard({
       <div style={styles.itemHeader}>
         <div style={styles.metaRow}>
           <span style={styles.time}>{formatRelativeTime(item.createdAt, language)}</span>
+          {item.targetApp && (
+            <span style={styles.appChip}>{appName}</span>
+          )}
           <span style={styles.modeChip}>
             {item.transcriptionMode === 'offline' ? modeOfflineLabel : modeOnlineLabel}
           </span>
@@ -430,6 +447,18 @@ const styles = {
     borderRadius: '999px',
     background: 'rgba(124,106,245,0.16)',
     color: 'var(--accent2)',
+  } as const,
+
+  appChip: {
+    fontSize: '10px',
+    padding: '3px 8px',
+    borderRadius: '999px',
+    background: 'rgba(34, 197, 94, 0.16)',
+    color: '#22c55e',
+    maxWidth: '120px',
+    overflow: 'hidden' as const,
+    textOverflow: 'ellipsis' as const,
+    whiteSpace: 'nowrap' as const,
   } as const,
 
   metaChip: {

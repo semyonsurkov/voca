@@ -48,6 +48,9 @@ export const translations = {
       totalWords: 'Всего слов',
       totalCharacters: 'Всего символов',
       totalHours: 'Всего часов',
+      appUsage: 'Использование по приложениям',
+      noAppUsage: 'Нет данных об использовании',
+      mostUsed: 'Чаще всего используется',
     },
 
     // History
@@ -65,7 +68,7 @@ export const translations = {
       loading: 'Загружаем историю...',
       signInRequired: 'Войдите, чтобы видеть синхронизированную историю',
       modeOnline: 'Онлайн',
-      modeOffline: 'Оффлайн',
+      modeOffline: 'Локально',
       words: 'слов',
       characters: 'символов',
       delete: 'Удалить',
@@ -224,6 +227,9 @@ export const translations = {
       totalWords: 'Total words',
       totalCharacters: 'Total characters',
       totalHours: 'Total hours',
+      appUsage: 'App usage',
+      noAppUsage: 'No usage data yet',
+      mostUsed: 'Most used',
     },
 
     // History
@@ -241,7 +247,7 @@ export const translations = {
       loading: 'Loading history...',
       signInRequired: 'Sign in to view synced history',
       modeOnline: 'Online',
-      modeOffline: 'Offline',
+      modeOffline: 'Local',
       words: 'words',
       characters: 'characters',
       delete: 'Delete',

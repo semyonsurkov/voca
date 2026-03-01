@@ -25,7 +25,11 @@
       "Bash(cargo check)",
       "Bash(npm run tauri dev)",
       "Bash(cargo add rdev)",
-      "Bash(cargo build)"
+      "Bash(cargo build)",
+      "Bash(npm run check)",
+      "Bash(npm run)",
+      "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp\")",
+      "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main\")"
     ]
   }
 }

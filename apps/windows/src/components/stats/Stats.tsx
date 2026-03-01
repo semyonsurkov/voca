@@ -4,8 +4,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   EMPTY_USAGE_STATS,
   getUserUsageStats,
+  getAppUsageStats,
   TRANSCRIPT_HISTORY_UPDATED_EVENT,
   type UserUsageStats,
+  type AppUsageEntry,
 } from '../../lib/transcriptHistory';
 
 function formatRecordingTime(totalSeconds: number, language: 'ru' | 'en') {
@@ -33,6 +35,7 @@ export function Stats() {
   const { t, language } = useLanguage();
   const { mode, user } = useAuth();
   const [stats, setStats] = useState<UserUsageStats>(EMPTY_USAGE_STATS);
+  const [appUsage, setAppUsage] = useState<AppUsageEntry[]>([]);
   const [isCompact, setIsCompact] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -97,6 +100,28 @@ export function Stats() {
     };
   }, [mode, refreshTick, user?.id]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    getAppUsageStats()
+      .then((data) => {
+        if (cancelled) {
+          return;
+        }
+        setAppUsage(data);
+      })
+      .catch((error) => {
+        if (cancelled) {
+          return;
+        }
+        console.error('Failed to load app usage:', error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, refreshTick, user?.id]);
+
   const statItems = [
     { value: String(stats.wordsToday), label: t.stats.wordsToday },
     { value: String(stats.requestsToday), label: t.stats.requestsToday },
@@ -119,6 +144,20 @@ export function Stats() {
     footerText = t.history.empty;
   }
 
+  // Форматируем название приложения для отображения
+  const formatAppName = (appName: string) => {
+    if (appName === 'unknown' || !appName) {
+      return language === 'ru' ? 'Неизвестно' : 'Unknown';
+    }
+    // Если путь к exe, извлекаем только имя файла
+    if (appName.includes('\\')) {
+      const parts = appName.split('\\');
+      const filename = parts[parts.length - 1];
+      return filename.replace('.exe', '');
+    }
+    return appName;
+  };
+
   return (
     <div ref={containerRef} style={styles.container}>
       <div style={{ ...styles.card, ...(isCompact && styles.cardCompact) }}>
@@ -129,6 +168,22 @@ export function Stats() {
           </div>
         ))}
       </div>
+
+      {/* Статистика по приложениям */}
+      {appUsage.length > 0 && (
+        <div style={styles.appUsageCard}>
+          <div style={styles.appUsageHeader}>{t.stats.appUsage}</div>
+          <div style={styles.appUsageList}>
+            {appUsage.slice(0, 5).map((app) => (
+              <div key={app.targetApp} style={styles.appUsageItem}>
+                <div style={styles.appUsageName}>{formatAppName(app.targetApp)}</div>
+                <div style={styles.appUsageCount}>{app.usageCount}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div style={styles.footer}>{footerText}</div>
     </div>
   );
@@ -150,6 +205,7 @@ const styles = {
     padding: '18px',
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+    gridAutoRows: '1fr',
     gap: '12px',
   } as const,
 
@@ -159,10 +215,14 @@ const styles = {
   } as const,
 
   item: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    justifyContent: 'center' as const,
     padding: '12px',
     borderRadius: '8px',
     background: 'var(--surface)',
     border: '1px solid var(--border)',
+    minHeight: '70px',
   } as const,
 
   value: {
@@ -186,5 +246,52 @@ const styles = {
     color: 'var(--muted)',
     lineHeight: 1.5,
     padding: '0 4px',
+  } as const,
+
+  appUsageCard: {
+    margin: '0 24px',
+    background: 'var(--surface2)',
+    border: '1px solid var(--border2)',
+    borderRadius: '10px',
+    padding: '16px',
+  } as const,
+
+  appUsageHeader: {
+    fontSize: '13px',
+    fontWeight: 600,
+    color: 'var(--text)',
+    marginBottom: '12px',
+  } as const,
+
+  appUsageList: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: '8px',
+  } as const,
+
+  appUsageItem: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    padding: '10px 12px',
+    borderRadius: '8px',
+    background: 'var(--surface)',
+    border: '1px solid var(--border)',
+  } as const,
+
+  appUsageName: {
+    fontSize: '13px',
+    color: 'var(--text)',
+    overflow: 'hidden' as const,
+    textOverflow: 'ellipsis' as const,
+    whiteSpace: 'nowrap' as const,
+  } as const,
+
+  appUsageCount: {
+    fontSize: '12px',
+    fontWeight: 600,
+    color: 'var(--muted)',
+    flexShrink: 0,
+    marginLeft: '12px',
   } as const,
 };

@@ -251,12 +251,21 @@ async function syncTranscriptRequest(
 ) {
   const storedTranscript = transcript === getUiText().silence ? '' : transcript.trim();
 
+  // Получаем информацию об активном окне
+  let targetApp: string | null = null;
+  try {
+    targetApp = await invoke('get_active_window_info');
+  } catch (error) {
+    console.error('Failed to get active window info:', error);
+  }
+
   try {
     await saveTranscriptRequest({
       transcript: storedTranscript,
       durationSeconds,
       transcriptionMode,
       recognitionLanguage,
+      targetApp,
     });
   } catch (error) {
     console.error('Failed to sync transcript request:', error);

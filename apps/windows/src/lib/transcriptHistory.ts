@@ -13,6 +13,7 @@ export interface TranscriptHistoryEntry {
   durationSeconds: number;
   transcriptionMode: TranscriptionMode;
   recognitionLanguage: string | null;
+  targetApp: string | null;
   createdAt: string;
 }
 
@@ -36,11 +37,18 @@ export const EMPTY_USAGE_STATS: UserUsageStats = {
   lastRequestAt: null,
 };
 
+export interface AppUsageEntry {
+  targetApp: string;
+  usageCount: number;
+  lastUsedAt: string;
+}
+
 interface SaveTranscriptRequestInput {
   transcript: string;
   durationSeconds: number;
   transcriptionMode: TranscriptionMode;
   recognitionLanguage: string | null;
+  targetApp?: string | null;
 }
 
 function emitHistoryUpdated() {
@@ -83,6 +91,7 @@ function readLocalHistory(): TranscriptHistoryEntry[] {
           transcriptionMode,
           recognitionLanguage:
             typeof entry.recognitionLanguage === 'string' ? entry.recognitionLanguage : null,
+          targetApp: typeof entry.targetApp === 'string' ? entry.targetApp : null,
           createdAt:
             typeof entry.createdAt === 'string' ? entry.createdAt : new Date().toISOString(),
         };
@@ -177,6 +186,7 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
       durationSeconds: Math.max(0, Math.round(input.durationSeconds)),
       transcriptionMode: input.transcriptionMode,
       recognitionLanguage: input.recognitionLanguage,
+      targetApp: input.targetApp ?? null,
       createdAt: new Date().toISOString(),
     };
 
@@ -194,6 +204,7 @@ export async function saveTranscriptRequest(input: SaveTranscriptRequestInput): 
     duration_seconds: Math.max(0, Math.round(input.durationSeconds)),
     transcription_mode: input.transcriptionMode,
     recognition_language: input.recognitionLanguage,
+    target_app: input.targetApp ?? null,
   });
 
   if (error) {
@@ -214,7 +225,7 @@ export async function listTranscriptHistory(): Promise<TranscriptHistoryEntry[]>
 
   const { data, error } = await auth.supabase
     .from('transcript_requests')
-    .select('id, transcript, word_count, character_count, duration_seconds, transcription_mode, recognition_language, created_at')
+    .select('id, transcript, word_count, character_count, duration_seconds, transcription_mode, recognition_language, target_app, created_at')
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -229,6 +240,7 @@ export async function listTranscriptHistory(): Promise<TranscriptHistoryEntry[]>
     durationSeconds: entry.duration_seconds,
     transcriptionMode: entry.transcription_mode,
     recognitionLanguage: entry.recognition_language,
+    targetApp: entry.target_app,
     createdAt: entry.created_at,
   }));
 }
@@ -300,6 +312,7 @@ export async function syncLocalHistoryToCloud(): Promise<number> {
       duration_seconds: entry.durationSeconds,
       transcription_mode: entry.transcriptionMode,
       recognition_language: entry.recognitionLanguage,
+      target_app: entry.targetApp,
       created_at: entry.createdAt,
     });
 
@@ -313,4 +326,42 @@ export async function syncLocalHistoryToCloud(): Promise<number> {
   }
 
   return syncedCount;
+}
+
+// Получить статистику использования по приложениям
+export async function getAppUsageStats(): Promise<AppUsageEntry[]> {
+  const auth = await getAuthenticatedClient();
+  if (!auth) {
+    // Для локального режима считаем из localStorage
+    const entries = readLocalHistory();
+    const appMap = new Map<string, number>();
+
+    for (const entry of entries) {
+      const app = entry.targetApp || 'unknown';
+      appMap.set(app, (appMap.get(app) || 0) + 1);
+    }
+
+    return Array.from(appMap.entries())
+      .map(([targetApp, usageCount]) => ({
+        targetApp,
+        usageCount,
+        lastUsedAt: entries.find((e) => (e.targetApp || 'unknown') === targetApp)?.createdAt || new Date().toISOString(),
+      }))
+      .sort((a, b) => b.usageCount - a.usageCount);
+  }
+
+  const { data, error } = await auth.supabase
+    .from('user_app_stats')
+    .select('target_app, usage_count, last_used_at')
+    .order('usage_count', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((entry) => ({
+    targetApp: entry.target_app,
+    usageCount: entry.usage_count,
+    lastUsedAt: entry.last_used_at,
+  }));
 }
