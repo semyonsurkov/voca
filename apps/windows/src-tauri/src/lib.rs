@@ -79,9 +79,27 @@ fn paste_text_to_active_window(text: String, auto_send: bool) -> Result<(), Stri
         }
     }
 
-    // Восстанавливаем оригинальный буфер обмена пользователя
+    // SendInput только ставит Ctrl+V в очередь ввода.
+    // Если восстановить буфер немедленно, целевое приложение может прочитать уже старое значение
+    // и вставка "пропадет". Поэтому восстанавливаем буфер чуть позже и только если
+    // пользователь не успел скопировать что-то новое.
     if let Some(original_text) = original_clipboard {
-        let _ = clipboard.set_text(&original_text);
+        let pasted_text = text.clone();
+        thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(250));
+
+            let Ok(mut clipboard) = arboard::Clipboard::new() else {
+                return;
+            };
+
+            let Ok(current_text) = clipboard.get_text() else {
+                return;
+            };
+
+            if current_text == pasted_text {
+                let _ = clipboard.set_text(&original_text);
+            }
+        });
     }
 
     Ok(())
