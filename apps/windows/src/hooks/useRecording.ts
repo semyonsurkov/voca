@@ -2,6 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, emitTo } from '@tauri-apps/api/event';
 import { playStartSound, playStopSound } from '../utils/soundEffects';
+import { saveTranscriptRequest } from '../lib/transcriptHistory';
 
 // ---------------------------------------------------------------------------
 // WAV encoder — записываем PCM напрямую, без зависимости от MediaRecorder
@@ -242,6 +243,26 @@ function getRecognitionLanguage(): string | null {
   return stored;
 }
 
+async function syncTranscriptRequest(
+  transcript: string,
+  durationSeconds: number,
+  transcriptionMode: 'online' | 'offline',
+  recognitionLanguage: string | null
+) {
+  const storedTranscript = transcript === getUiText().silence ? '' : transcript.trim();
+
+  try {
+    await saveTranscriptRequest({
+      transcript: storedTranscript,
+      durationSeconds,
+      transcriptionMode,
+      recognitionLanguage,
+    });
+  } catch (error) {
+    console.error('Failed to sync transcript request:', error);
+  }
+}
+
 // ---------------------------------------------------------------------------
 
 // Whisper API pricing (as of 2025)
@@ -311,12 +332,12 @@ export function useRecording() {
     }
   }, []);
 
-  const transcribeAudio = async (file: Blob, fileName: string) => {
+  const transcribeAudio = async (file: Blob, fileName: string, recordingDurationSeconds: number) => {
     const offlineMode = localStorage.getItem('offline_mode') === 'true';
 
     // Если оффлайн-режим - используем локальную модель
     if (offlineMode) {
-      await transcribeAudioOffline(file);
+      await transcribeAudioOffline(file, recordingDurationSeconds);
       return;
     }
 
@@ -390,13 +411,16 @@ export function useRecording() {
         text = getUiText().silence;
       }
 
-      setTranscript(text);
-      await pasteIntoActiveInput(text);
+      const finalText = isEmpty ? getUiText().silence : text;
+
+      setTranscript(finalText);
+      await syncTranscriptRequest(finalText, recordingDurationSeconds, 'online', recognitionLanguage);
+      await pasteIntoActiveInput(finalText);
 
       // Отправляем в окно записи, если есть валидный текст
-      if (text) {
-        emit('transcript-update', text).catch(() => {});
-        emitTo('recording', 'transcript-update', text).catch(() => {});
+      if (finalText && finalText !== getUiText().silence) {
+        emit('transcript-update', finalText).catch(() => {});
+        emitTo('recording', 'transcript-update', finalText).catch(() => {});
       }
     } catch (err) {
       setError(getUiText().genericError + (err instanceof Error ? err.message : String(err)));
@@ -406,7 +430,7 @@ export function useRecording() {
   };
 
   // Оффлайн транскрибация через локальную модель
-  const transcribeAudioOfflineBytes = async (audioData: Uint8Array) => {
+  const transcribeAudioOfflineBytes = async (audioData: Uint8Array, recordingDurationSeconds: number) => {
     const selectedModel = localStorage.getItem('whisper_model');
 
     if (!selectedModel) {
@@ -464,6 +488,7 @@ export function useRecording() {
       const finalText = isEmpty ? getUiText().silence : normalizedText;
 
       setTranscript(finalText);
+      await syncTranscriptRequest(finalText, recordingDurationSeconds, 'offline', recognitionLanguage);
       await pasteIntoActiveInput(finalText);
 
       // Отправляем в окно записи, если есть валидный текст
@@ -478,9 +503,9 @@ export function useRecording() {
     }
   };
 
-  const transcribeAudioOffline = async (file: Blob) => {
+  const transcribeAudioOffline = async (file: Blob, recordingDurationSeconds: number) => {
     const arrayBuffer = await file.arrayBuffer();
-    await transcribeAudioOfflineBytes(new Uint8Array(arrayBuffer));
+    await transcribeAudioOfflineBytes(new Uint8Array(arrayBuffer), recordingDurationSeconds);
   };
 
   const startRecording = useCallback(async () => {
@@ -667,6 +692,12 @@ export function useRecording() {
       if (!signalAnalysis.hasSpeechLikeActivity) {
         console.info('🎤 Skipping Whisper request: no speech-like audio detected locally', signalAnalysis);
         markRecordingAsSilent(setTranscript, setError);
+        await syncTranscriptRequest(
+          getUiText().silence,
+          durationInSeconds,
+          localStorage.getItem('offline_mode') === 'true' ? 'offline' : 'online',
+          getRecognitionLanguage()
+        );
         recordedChunksRef.current = [];
         recordedMimeTypeRef.current = null;
         return;
@@ -682,17 +713,17 @@ export function useRecording() {
         if (!offlineMode && compressedMimeType && compressedChunks.length > 0) {
           const extension = compressedMimeType.includes('ogg') ? 'ogg' : 'webm';
           const compressedAudio = new Blob(compressedChunks, { type: compressedMimeType });
-          await transcribeAudio(compressedAudio, `audio.${extension}`);
+          await transcribeAudio(compressedAudio, `audio.${extension}`, durationInSeconds);
           return;
         }
 
         const wav = encodeWAV(merged, sampleRate);
         if (offlineMode) {
-          await transcribeAudioOfflineBytes(new Uint8Array(wav));
+          await transcribeAudioOfflineBytes(new Uint8Array(wav), durationInSeconds);
           return;
         }
 
-        await transcribeAudio(new Blob([wav], { type: 'audio/wav' }), 'audio.wav');
+        await transcribeAudio(new Blob([wav], { type: 'audio/wav' }), 'audio.wav', durationInSeconds);
       }
     } finally {
       isStoppingRef.current = false;

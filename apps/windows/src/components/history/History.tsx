@@ -1,159 +1,300 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useAuth } from '../../contexts/AuthContext';
+import {
+  listTranscriptHistory,
+  TRANSCRIPT_HISTORY_UPDATED_EVENT,
+  type TranscriptHistoryEntry,
+} from '../../lib/transcriptHistory';
 
-interface HistoryItem {
-  id: string;
-  icon: string;
-  iconBg: string;
-  text: string;
-  time: string;
-  app: string;
-  duration: string;
+type HistoryWindow = 'all' | 'today' | 'week' | 'month';
+
+function formatRelativeTime(value: string, language: 'ru' | 'en') {
+  const diffMs = new Date(value).getTime() - Date.now();
+  const diffSeconds = Math.round(diffMs / 1000);
+  const absSeconds = Math.abs(diffSeconds);
+  const rtf = new Intl.RelativeTimeFormat(language === 'ru' ? 'ru-RU' : 'en-US', {
+    numeric: 'auto',
+  });
+
+  if (absSeconds < 60) {
+    return rtf.format(diffSeconds, 'second');
+  }
+
+  const diffMinutes = Math.round(diffSeconds / 60);
+  if (Math.abs(diffMinutes) < 60) {
+    return rtf.format(diffMinutes, 'minute');
+  }
+
+  const diffHours = Math.round(diffSeconds / 3600);
+  if (Math.abs(diffHours) < 24) {
+    return rtf.format(diffHours, 'hour');
+  }
+
+  const diffDays = Math.round(diffSeconds / 86400);
+  if (Math.abs(diffDays) < 30) {
+    return rtf.format(diffDays, 'day');
+  }
+
+  return new Intl.DateTimeFormat(language === 'ru' ? 'ru-RU' : 'en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
 }
 
-function getMockHistory(language: 'ru' | 'en'): HistoryItem[] {
-  return language === 'en'
-    ? [
-        {
-          id: '1',
-          icon: '📩',
-          iconBg: 'rgba(52,211,153,0.15)',
-          text: 'Hi! Yes, I saw your message. Let’s jump on a call on Thursday at 3:00 PM. We can review the project details, align on the next development stage, and discuss budget and timeline.',
-          time: '12 min ago',
-          app: 'Telegram',
-          duration: '0:12',
-        },
-        {
-          id: '2',
-          icon: '💡',
-          iconBg: 'rgba(124,106,245,0.15)',
-          text: 'Idea: add a spaced repetition mode for words inside the app. It should help users memorize material better and improve retention.',
-          time: '1 hour ago',
-          app: 'Notion',
-          duration: '0:31',
-        },
-        {
-          id: '3',
-          icon: '📋',
-          iconBg: 'rgba(251,191,36,0.15)',
-          text: 'Task: build a three-step onboarding screen. Use Expo Router and add transition animations between the screens.',
-          time: 'Yesterday, 7:40 PM',
-          app: 'VS Code',
-          duration: '0:45',
-        },
-      ]
-    : [
-        {
-          id: '1',
-          icon: '📩',
-          iconBg: 'rgba(52,211,153,0.15)',
-          text: 'Привет! Да, я видел твоё сообщение. Давай созвонимся в четверг в 15:00. Обсудим детали проекта и согласуем следующий этап разработки. Нужно также обсудить бюджет и сроки.',
-          time: '12 мин назад',
-          app: 'Telegram',
-          duration: '0:12',
-        },
-        {
-          id: '2',
-          icon: '💡',
-          iconBg: 'rgba(124,106,245,0.15)',
-          text: 'Идея: добавить в приложение режим повторения слов по интервалу забывания. Это поможет пользователям лучше запоминать материал и улучшит retention.',
-          time: '1 час назад',
-          app: 'Notion',
-          duration: '0:31',
-        },
-        {
-          id: '3',
-          icon: '📋',
-          iconBg: 'rgba(251,191,36,0.15)',
-          text: 'Task: реализовать экран онбординга с тремя шагами. Использовать Expo Router и добавить анимации переходов между экранами.',
-          time: 'Вчера, 19:40',
-          app: 'VS Code',
-          duration: '0:45',
-        },
-      ];
+function isWithinWindow(value: string, timeframe: HistoryWindow) {
+  if (timeframe === 'all') {
+    return true;
+  }
+
+  const createdAt = new Date(value).getTime();
+  const now = Date.now();
+  const diffMs = now - createdAt;
+
+  if (timeframe === 'today') {
+    return diffMs <= 24 * 60 * 60 * 1000;
+  }
+
+  if (timeframe === 'week') {
+    return diffMs <= 7 * 24 * 60 * 60 * 1000;
+  }
+
+  return diffMs <= 30 * 24 * 60 * 60 * 1000;
 }
 
-const MAX_LINES_COLLAPSED = 2;
-
-function HistoryItem({ item, isCompact }: { item: HistoryItem; isCompact: boolean }) {
+function HistoryItemCard({
+  item,
+  language,
+  wordsLabel,
+  charactersLabel,
+  modeOnlineLabel,
+  modeOfflineLabel,
+  copyLabel,
+}: {
+  item: TranscriptHistoryEntry;
+  language: 'ru' | 'en';
+  wordsLabel: string;
+  charactersLabel: string;
+  modeOnlineLabel: string;
+  modeOfflineLabel: string;
+  copyLabel: string;
+}) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const displayText = item.transcript || (language === 'ru' ? 'Пустое распознавание' : 'Empty transcription');
+  const canCopy = Boolean(item.transcript);
+  const canExpand = displayText.length > 180;
 
-  const shouldCollapse = item.text.length > 80;
-  const showExpandButton = shouldCollapse;
+  const handleCopy = async (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (!canCopy) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(item.transcript);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch (error) {
+      console.error('Failed to copy transcript:', error);
+    }
+  };
 
   return (
     <div
-      style={{...styles.item, ...(isCompact && styles.itemCompact)}}
-      onClick={() => showExpandButton && setIsExpanded(!isExpanded)}
+      style={styles.item}
+      onClick={() => canExpand && setIsExpanded((value) => !value)}
     >
-      <div style={{ ...styles.icon, ...(isCompact && styles.iconCompact), background: item.iconBg }}>
-        {item.icon}
+      <div style={styles.itemHeader}>
+        <div style={styles.metaRow}>
+          <span style={styles.time}>{formatRelativeTime(item.createdAt, language)}</span>
+          <span style={styles.modeChip}>
+            {item.transcriptionMode === 'offline' ? modeOfflineLabel : modeOnlineLabel}
+          </span>
+          <span style={styles.metaChip}>
+            {item.wordCount} {wordsLabel}
+          </span>
+          <span style={styles.metaChip}>
+            {item.characterCount} {charactersLabel}
+          </span>
+          <span style={styles.metaChip}>{item.durationSeconds}s</span>
+        </div>
+        {canExpand && (
+          <span style={styles.expandIcon}>
+            {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </span>
+        )}
       </div>
-      <div style={styles.body}>
-        <div style={styles.textWrapper}>
-          <div style={{
-            ...styles.text,
-            ...(isCompact && styles.textCompact),
-            display: showExpandButton && !isExpanded ? '-webkit-box' : 'block',
-            WebkitLineClamp: showExpandButton && !isExpanded ? MAX_LINES_COLLAPSED : 'unset',
-            WebkitBoxOrient: 'vertical',
-          } as any}>
-            {item.text}
-          </div>
-          {showExpandButton && !isExpanded && (
-            <div style={styles.fade} />
-          )}
-        </div>
-        <div style={{...styles.meta, ...(isCompact && styles.metaCompact)}}>
-          <span style={styles.time}>{item.time}</span>
-          {!isCompact && <span style={styles.app}>{item.app}</span>}
-          <span style={styles.duration}>{item.duration}</span>
-        </div>
+
+      <div
+        style={{
+          ...styles.text,
+          ...(canExpand && !isExpanded ? styles.textCollapsed : {}),
+          ...(!item.transcript ? styles.textEmpty : {}),
+        }}
+      >
+        {displayText}
       </div>
-      {showExpandButton && (
-        <div style={styles.expandBtn}>
-          {isExpanded ? (
-            <ChevronUp size={16} style={styles.expandIcon} />
-          ) : (
-            <ChevronDown size={16} style={styles.expandIcon} />
-          )}
-        </div>
-      )}
-      <div style={{...styles.copyBtn, ...(isCompact && styles.copyBtnCompact)}}>⎘</div>
+
+      <div style={styles.itemActions}>
+        <button
+          type="button"
+          style={{
+            ...styles.copyButton,
+            ...(canCopy ? {} : styles.copyButtonDisabled),
+          }}
+          onClick={handleCopy}
+          disabled={!canCopy}
+        >
+          {copied ? 'OK' : copyLabel}
+        </button>
+      </div>
     </div>
   );
 }
 
 export function History() {
-  const { language } = useLanguage();
-  const [isCompact, setIsCompact] = useState(false);
-  const historyText = language === 'en'
-    ? { recent: 'Recent recordings', viewAll: 'View all' }
-    : { recent: 'Недавние записи', viewAll: 'Вся история' };
-  const mockHistory = getMockHistory(language);
+  const { t, language } = useLanguage();
+  const { mode, user, useAccountMode } = useAuth();
+  const [items, setItems] = useState<TranscriptHistoryEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [timeframe, setTimeframe] = useState<HistoryWindow>('all');
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
-    const checkSize = () => {
-      setIsCompact(window.innerWidth < 500);
-    };
-    checkSize();
-    window.addEventListener('resize', checkSize);
-    return () => window.removeEventListener('resize', checkSize);
+    const handleRefresh = () => setRefreshTick((value) => value + 1);
+    window.addEventListener(TRANSCRIPT_HISTORY_UPDATED_EVENT, handleRefresh);
+    return () => window.removeEventListener(TRANSCRIPT_HISTORY_UPDATED_EVENT, handleRefresh);
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoading(true);
+    setLoadError(null);
+
+    listTranscriptHistory()
+      .then((history) => {
+        if (!cancelled) {
+          setItems(history);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+          setItems([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, refreshTick, user?.id]);
+
+  const filteredItems = items.filter((item) => {
+    const normalizedSearch = search.trim().toLowerCase();
+    const matchesText =
+      !normalizedSearch ||
+      item.transcript.toLowerCase().includes(normalizedSearch) ||
+      (!item.transcript && (normalizedSearch.includes('empty') || normalizedSearch.includes('пуст')));
+
+    return matchesText && isWithinWindow(item.createdAt, timeframe);
+  });
+
+  const filters: Array<{ id: HistoryWindow; label: string }> = [
+    { id: 'all', label: t.history.filterAll },
+    { id: 'today', label: t.history.filterToday },
+    { id: 'week', label: t.history.filterWeek },
+    { id: 'month', label: t.history.filterMonth },
+  ];
+
+  const hasVisibleHistory = filteredItems.length > 0;
+
   return (
-    <div style={{...styles.container, ...(isCompact && styles.containerCompact)}}>
-      <div style={styles.header}>
-        <span style={styles.title}>{historyText.recent}</span>
-        <button style={styles.viewAllBtn}>{historyText.viewAll}</button>
+    <div style={styles.container}>
+      {!user && (
+        <div style={styles.localBanner}>
+          <div>
+            <div style={styles.localBannerTitle}>{t.auth.localModeTitle}</div>
+            <div style={styles.localBannerText}>{t.auth.localModeDesc}</div>
+          </div>
+          <button
+            type="button"
+            style={styles.secondaryButton}
+            onClick={() => useAccountMode()}
+          >
+            {t.auth.switchToAccount}
+          </button>
+        </div>
+      )}
+
+      <div style={styles.toolbar}>
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+          placeholder={t.history.search}
+          style={styles.searchInput}
+        />
+
+        <div style={styles.filterGroup}>
+          {filters.map((filter) => (
+            <button
+              key={filter.id}
+              type="button"
+              style={{
+                ...styles.filterButton,
+                ...(timeframe === filter.id ? styles.filterButtonActive : {}),
+              }}
+              onClick={() => setTimeframe(filter.id)}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={() => {
+            setSearch('');
+            setTimeframe('all');
+          }}
+        >
+          {t.history.viewAll}
+        </button>
       </div>
 
-      <div style={styles.list}>
-        {mockHistory.map((item) => (
-          <HistoryItem key={item.id} item={item} isCompact={isCompact} />
-        ))}
-      </div>
+      {isLoading ? (
+        <div style={styles.emptyState}>{t.history.loading}</div>
+      ) : loadError ? (
+        <div style={styles.error}>{loadError}</div>
+      ) : hasVisibleHistory ? (
+        <div style={styles.list}>
+          {filteredItems.map((item) => (
+            <HistoryItemCard
+              key={item.id}
+              item={item}
+              language={language}
+              wordsLabel={t.history.words}
+              charactersLabel={t.history.characters}
+              modeOnlineLabel={t.history.modeOnline}
+              modeOfflineLabel={t.history.modeOffline}
+              copyLabel={t.history.copy}
+            />
+          ))}
+        </div>
+      ) : (
+        <div style={styles.emptyState}>
+          {items.length === 0 ? t.history.empty : t.history.noResults}
+        </div>
+      )}
     </div>
   );
 }
@@ -164,132 +305,129 @@ const styles = {
     flex: 1,
     display: 'flex',
     flexDirection: 'column' as const,
+    gap: '16px',
   } as const,
 
-  containerCompact: {
-    padding: '12px 16px 16px',
+  error: {
+    padding: '10px 12px',
+    borderRadius: '8px',
+    background: 'rgba(239,68,68,0.12)',
+    color: '#fda4af',
+    fontSize: '12px',
+    lineHeight: 1.5,
   } as const,
 
-  header: {
+  localBanner: {
     display: 'flex',
     alignItems: 'center' as const,
     justifyContent: 'space-between' as const,
-    marginBottom: '12px',
+    gap: '12px',
+    padding: '14px 16px',
+    borderRadius: '10px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface2)',
+    flexWrap: 'wrap' as const,
   } as const,
 
-  title: {
+  localBannerTitle: {
+    fontSize: '13px',
+    fontWeight: 600,
+    color: 'var(--text)',
+    marginBottom: '4px',
+  } as const,
+
+  localBannerText: {
     fontSize: '12px',
-    fontWeight: 500,
     color: 'var(--muted)',
-    letterSpacing: '0.05em',
-    textTransform: 'uppercase' as const,
-    overflow: 'hidden' as const,
-    textOverflow: 'ellipsis' as const,
-    whiteSpace: 'nowrap' as const,
+    lineHeight: 1.5,
+    maxWidth: '620px',
   } as const,
 
-  viewAllBtn: {
-    padding: '4px 10px',
-    fontSize: '11px',
+  toolbar: {
+    display: 'flex',
+    gap: '8px',
+    flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
+  } as const,
+
+  searchInput: {
+    flex: 1,
+    minWidth: '220px',
+    background: 'var(--surface2)',
+    border: '1px solid var(--border2)',
+    borderRadius: '8px',
+    padding: '10px 12px',
+    fontSize: '13px',
+    color: 'var(--text)',
     fontFamily: 'inherit',
-    cursor: 'pointer',
-    background: 'transparent',
+    outline: 'none',
+  } as const,
+
+  filterGroup: {
+    display: 'flex',
+    gap: '6px',
+    flexWrap: 'wrap' as const,
+  } as const,
+
+  filterButton: {
+    padding: '8px 12px',
+    borderRadius: '999px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface2)',
     color: 'var(--muted)',
-    border: '1px solid var(--border)',
-    borderRadius: '5px',
+    cursor: 'pointer',
+    fontSize: '12px',
+    fontFamily: 'inherit',
+  } as const,
+
+  filterButtonActive: {
+    background: 'var(--accent)',
+    color: 'white',
+    borderColor: 'var(--accent)',
+  } as const,
+
+  secondaryButton: {
+    padding: '10px 14px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface2)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+    fontSize: '13px',
+    fontFamily: 'inherit',
   } as const,
 
   list: {
     display: 'flex',
     flexDirection: 'column' as const,
-    gap: '8px',
-    width: '100%',
-    minWidth: 0,
-  } as const,
-
-  item: {
-    background: 'var(--surface2)',
-    border: '1px solid var(--border)',
-    borderRadius: '8px',
-    padding: '12px 14px',
-    cursor: 'pointer',
-    transition: 'all 0.15s',
-    display: 'flex',
-    alignItems: 'flex-start' as const,
-    gap: '12px',
-    width: '100%',
-    minWidth: 0,
-    boxSizing: 'border-box' as const,
-  } as const,
-
-  itemCompact: {
-    padding: '10px 12px',
     gap: '10px',
   } as const,
 
-  icon: {
-    width: '30px',
-    height: '30px',
-    borderRadius: '7px',
+  item: {
+    width: '100%',
+    textAlign: 'left' as const,
+    padding: '14px',
+    borderRadius: '10px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface2)',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    color: 'inherit',
+  } as const,
+
+  itemHeader: {
     display: 'flex',
-    alignItems: 'center' as const,
-    justifyContent: 'center',
-    fontSize: '13px',
-    flexShrink: 0,
-  } as const,
-
-  iconCompact: {
-    width: '26px',
-    height: '26px',
-    fontSize: '12px',
-  } as const,
-
-  body: {
-    flex: 1,
-    minWidth: 0,
-  } as const,
-
-  textWrapper: {
-    position: 'relative' as const,
-  } as const,
-
-  text: {
-    fontSize: '12.5px',
-    color: 'var(--text)',
-    lineHeight: 1.5,
-    overflow: 'hidden',
-    overflowWrap: 'break-word' as const,
-    wordBreak: 'break-word' as const,
-    minWidth: 0,
-  } as const,
-
-  textCompact: {
-    fontSize: '12px',
-    lineHeight: 1.4,
-  } as const,
-
-  fade: {
-    position: 'absolute' as const,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '1.5em',
-    background: 'linear-gradient(transparent, var(--surface2))',
-    pointerEvents: 'none' as const,
-  } as const,
-
-  meta: {
-    display: 'flex',
-    alignItems: 'center' as const,
+    alignItems: 'flex-start' as const,
+    justifyContent: 'space-between' as const,
     gap: '8px',
-    marginTop: '6px',
-    overflow: 'hidden' as const,
-    minWidth: 0,
+    marginBottom: '10px',
   } as const,
 
-  metaCompact: {
+  metaRow: {
+    display: 'flex',
     gap: '6px',
     flexWrap: 'wrap' as const,
+    alignItems: 'center' as const,
   } as const,
 
   time: {
@@ -297,45 +435,79 @@ const styles = {
     color: 'var(--muted)',
   } as const,
 
-  app: {
+  modeChip: {
     fontSize: '10px',
-    color: 'var(--muted)',
+    padding: '3px 8px',
+    borderRadius: '999px',
+    background: 'rgba(124,106,245,0.16)',
+    color: 'var(--accent2)',
+  } as const,
+
+  metaChip: {
+    fontSize: '10px',
+    padding: '3px 8px',
+    borderRadius: '999px',
     background: 'var(--surface)',
     border: '1px solid var(--border)',
-    borderRadius: '4px',
-    padding: '1px 6px',
-  } as const,
-
-  duration: {
-    fontSize: '10px',
     color: 'var(--muted)',
-  } as const,
-
-  expandBtn: {
-    display: 'flex',
-    alignItems: 'center' as const,
-    justifyContent: 'center',
-    flexShrink: 0,
-    padding: '4px',
-    color: 'var(--muted)',
-    transition: 'color 0.15s',
   } as const,
 
   expandIcon: {
-    flexShrink: 0,
-  } as const,
-
-  copyBtn: {
-    fontSize: '16px',
     color: 'var(--muted)',
-    cursor: 'pointer',
-    padding: '4px',
-    transition: 'color 0.15s',
     flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center' as const,
   } as const,
 
-  copyBtnCompact: {
-    fontSize: '14px',
-    padding: '2px',
+  text: {
+    fontSize: '13px',
+    color: 'var(--text)',
+    lineHeight: 1.6,
+    whiteSpace: 'pre-wrap' as const,
+    overflowWrap: 'anywhere' as const,
+  } as const,
+
+  textCollapsed: {
+    display: '-webkit-box',
+    WebkitLineClamp: 3,
+    WebkitBoxOrient: 'vertical',
+    overflow: 'hidden',
+  } as const,
+
+  textEmpty: {
+    color: 'var(--muted)',
+    fontStyle: 'italic',
+  } as const,
+
+  itemActions: {
+    display: 'flex',
+    justifyContent: 'flex-end' as const,
+    marginTop: '12px',
+  } as const,
+
+  copyButton: {
+    padding: '8px 12px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    cursor: 'pointer',
+    fontSize: '12px',
+    fontFamily: 'inherit',
+  } as const,
+
+  copyButtonDisabled: {
+    opacity: 0.45,
+    cursor: 'default',
+  } as const,
+
+  emptyState: {
+    padding: '20px',
+    borderRadius: '10px',
+    border: '1px dashed var(--border2)',
+    color: 'var(--muted)',
+    textAlign: 'center' as const,
+    fontSize: '13px',
+    background: 'var(--surface2)',
   } as const,
 };
