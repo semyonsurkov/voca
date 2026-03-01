@@ -1,12 +1,13 @@
 import { Mic, Loader2 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useHotkey } from '../../contexts/HotkeyContext';
 import { useRecordingContext } from '../../contexts/RecordingContext';
 import { useQueue } from '../../contexts/QueueContext';
-import { HOTKEYS } from '../../constants/hotkeys';
 import { useState, useEffect } from 'react';
 
 export function DictationArea() {
   const { t } = useLanguage();
+  const { recordingHotkey } = useHotkey();
   const { isRecording, isLoading, duration, toggle, queueLength } = useRecordingContext();
   const { queue } = useQueue();
   const [isCompact, setIsCompact] = useState(false);
@@ -96,7 +97,7 @@ export function DictationArea() {
       {/* Shortcut hint - hide on very small screens */}
       {!isCompact && (
         <div style={styles.shortcutHint}>
-          {t.dictation.shortcutHint} <kbd style={styles.kbd}>{HOTKEYS.RECORDING.keys.join(' + ')}</kbd> {t.dictation.forRecording}
+          {t.dictation.shortcutHint} <kbd style={styles.kbd}>{recordingHotkey.display}</kbd> {t.dictation.forRecording}
         </div>
       )}
     </div>

@@ -1,7 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, emitTo } from '@tauri-apps/api/event';
-import { playStartSound, playStopSound } from '../utils/soundEffects';
 import { saveTranscriptRequest } from '../lib/transcriptHistory';
 import { getQueueManager } from '../lib/queueManager';
 
@@ -603,14 +602,13 @@ export function useRecording() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-      // Играем звук ПОСЛЕ того как микрофон готов - избегаем хрипа
-      playStartSound();
-
       // Если за время ожидания старт был отменён, сразу освобождаем микрофон.
       if (startToken !== lifecycleTokenRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+
+      void invoke('play_recording_feedback', { sound: 'start' }).catch(() => {});
 
       streamRef.current = stream;
       recordedChunksRef.current = [];
@@ -718,6 +716,8 @@ export function useRecording() {
       emit('transcript-update', '').catch(() => {});
       emitTo('recording', 'transcript-update', '').catch(() => {});
 
+      void invoke('play_recording_feedback', { sound: 'stop' }).catch(() => {});
+
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         await new Promise<void>((resolve) => {
           mediaRecorder.onstop = () => resolve();
@@ -753,9 +753,6 @@ export function useRecording() {
 
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
-
-      // Играем приятный звук окончания
-      playStopSound();
 
       // Локально отсекаем тишину и короткий шум, чтобы не жечь платный Whisper.
       const signalAnalysis = analyzeSpeechSignal(merged, sampleRate);

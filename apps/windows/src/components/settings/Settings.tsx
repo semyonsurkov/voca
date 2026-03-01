@@ -1,11 +1,18 @@
 import { useState, useMemo, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Languages, Mic, Keyboard, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud } from 'lucide-react';
+import { Languages, Mic, Palette, Moon, Sun, Key, TrendingUp, Wifi, HardDrive, Download, Cloud } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useHotkey } from '../../contexts/HotkeyContext';
 import { useTheme, type Theme } from '../../contexts/ThemeContext';
 import { Language } from '../../i18n/translations';
-import { HOTKEYS } from '../../constants/hotkeys';
+import {
+  createRecordingHotkeyConfig,
+  formatHotkeyDisplay,
+  isModifierHotkeyKey,
+  normalizeHotkeyKeys,
+  normalizeKeyboardEventKey,
+} from '../../constants/hotkeys';
 
 interface WhisperStats {
   totalRequests: number;
@@ -61,6 +68,7 @@ function getModelSupport(modelId: string, language: Language): string {
 
 export function Settings() {
   const { t, language, setLanguage } = useLanguage();
+  const { recordingHotkey, setRecordingHotkey, resetRecordingHotkey } = useHotkey();
   const { theme, setTheme } = useTheme();
   const [recognitionLanguage, setRecognitionLanguage] = useState(
     () => localStorage.getItem('recognition_language') ?? 'auto'
@@ -70,6 +78,8 @@ export function Settings() {
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('openai_api_key') ?? '');
   const [apiKeySaved, setApiKeySaved] = useState(false);
   const [statsUpdate, setStatsUpdate] = useState(0);
+  const [isCapturingHotkey, setIsCapturingHotkey] = useState(false);
+  const [hotkeyCapturePreview, setHotkeyCapturePreview] = useState('');
 
   // Оффлайн режим состояния
   const [offlineMode, setOfflineMode] = useState(() => localStorage.getItem('offline_mode') === 'true');
@@ -416,6 +426,122 @@ export function Settings() {
     setTheme(newTheme);
   };
 
+  useEffect(() => {
+    if (!isCapturingHotkey) {
+      setHotkeyCapturePreview('');
+    }
+  }, [isCapturingHotkey, recordingHotkey.display]);
+
+  useEffect(() => {
+    void invoke('set_hotkey_capture_state', { enabled: isCapturingHotkey }).catch((error) => {
+      console.error('Failed to toggle native hotkey capture state:', error);
+    });
+
+    return () => {
+      if (!isCapturingHotkey) {
+        return;
+      }
+
+      void invoke('set_hotkey_capture_state', { enabled: false }).catch((error) => {
+        console.error('Failed to restore native hotkey capture state:', error);
+      });
+    };
+  }, [isCapturingHotkey]);
+
+  useEffect(() => {
+    if (!isCapturingHotkey) {
+      return;
+    }
+
+    const activeKeys = new Set<string>();
+    const capturedKeys = new Set<string>();
+    let finished = false;
+
+    const finishCapture = () => {
+      if (finished) {
+        return;
+      }
+
+      finished = true;
+      const nextHotkey = createRecordingHotkeyConfig(capturedKeys);
+      setRecordingHotkey(nextHotkey);
+      setHotkeyCapturePreview(nextHotkey.display);
+      setIsCapturingHotkey(false);
+    };
+
+    const cancelCapture = () => {
+      if (finished) {
+        return;
+      }
+
+      finished = true;
+      setHotkeyCapturePreview('');
+      setIsCapturingHotkey(false);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const key = normalizeKeyboardEventKey(event.key);
+      if (!key) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      activeKeys.add(key);
+      capturedKeys.add(key);
+
+      const previewKeys = normalizeHotkeyKeys(capturedKeys);
+      if (previewKeys.length > 0) {
+        setHotkeyCapturePreview(formatHotkeyDisplay(previewKeys));
+      }
+
+      if (!isModifierHotkeyKey(key)) {
+        finishCapture();
+      }
+    };
+
+    const handleKeyUp = (event: KeyboardEvent) => {
+      const key = normalizeKeyboardEventKey(event.key);
+      if (!key) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      activeKeys.delete(key);
+
+      if (
+        activeKeys.size === 0
+        && capturedKeys.size > 0
+        && [...capturedKeys].every((capturedKey) => isModifierHotkeyKey(capturedKey))
+      ) {
+        finishCapture();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp, true);
+    window.addEventListener('blur', cancelCapture);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handleKeyUp, true);
+      window.removeEventListener('blur', cancelCapture);
+    };
+  }, [isCapturingHotkey, setRecordingHotkey]);
+
+  const toggleHotkeyCapture = () => {
+    if (isCapturingHotkey) {
+      setHotkeyCapturePreview('');
+      setIsCapturingHotkey(false);
+      return;
+    }
+
+    setHotkeyCapturePreview('');
+    setIsCapturingHotkey(true);
+  };
+
   return (
     <div style={styles.container}>
       <div style={styles.section}>
@@ -560,27 +686,31 @@ export function Settings() {
           <div style={styles.settingRow}>
             <div style={styles.settingLabel}>
               <div style={styles.settingName}>{t.settings.globalHotkey}</div>
-              <div style={styles.settingDesc}>{t.settings.globalHotkeyDesc}</div>
+              <div style={styles.settingDesc}>
+                {isCapturingHotkey ? t.settings.globalHotkeyCaptureHint : t.settings.globalHotkeyDesc}
+              </div>
             </div>
-            <kbd style={styles.kbd}>{HOTKEYS.RECORDING.display}</kbd>
-          </div>
-        </div>
-      </div>
-
-      <div style={styles.section}>
-        <div style={styles.sectionHeader}>
-          <Keyboard size={18} style={styles.sectionIcon} />
-          <span style={styles.sectionTitle}>{t.settings.hotkeys}</span>
-        </div>
-        <div style={styles.sectionContent}>
-          <div style={styles.hotkeyList}>
-            <div style={styles.hotkeyItem}>
-              <span style={styles.hotkeyAction}>{t.settings.startStopRecording}</span>
-              <kbd style={styles.kbd}>{HOTKEYS.RECORDING.display}</kbd>
-            </div>
-            <div style={styles.hotkeyItem}>
-              <span style={styles.hotkeyAction}>{t.settings.undoLast}</span>
-              <kbd style={styles.kbd}>Ctrl + Z</kbd>
+            <div style={styles.hotkeyControlGroup}>
+              <button
+                type="button"
+                style={{
+                  ...styles.hotkeyCaptureButton,
+                  ...(isCapturingHotkey && styles.hotkeyCaptureButtonActive),
+                }}
+                onClick={toggleHotkeyCapture}
+              >
+                {isCapturingHotkey
+                  ? hotkeyCapturePreview || t.settings.pressNewHotkey
+                  : recordingHotkey.display}
+              </button>
+              <button
+                type="button"
+                style={styles.hotkeyResetButton}
+                onClick={resetRecordingHotkey}
+                disabled={isCapturingHotkey}
+              >
+                {t.settings.resetHotkey}
+              </button>
             </div>
           </div>
         </div>
@@ -1064,6 +1194,47 @@ const styles = {
     color: 'var(--muted)',
     fontFamily: 'inherit',
     whiteSpace: 'nowrap' as const,
+  } as const,
+
+  hotkeyControlGroup: {
+    display: 'flex',
+    alignItems: 'center' as const,
+    gap: '8px',
+  } as const,
+
+  hotkeyCaptureButton: {
+    minWidth: '186px',
+    padding: '8px 12px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'var(--surface)',
+    color: 'var(--text)',
+    fontSize: '12px',
+    fontWeight: 600,
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    transition: 'all 0.15s ease',
+    textAlign: 'center' as const,
+    whiteSpace: 'nowrap' as const,
+  } as const,
+
+  hotkeyCaptureButtonActive: {
+    borderColor: 'var(--accent)',
+    background: 'var(--surface2)',
+    color: 'var(--text)',
+  } as const,
+
+  hotkeyResetButton: {
+    padding: '8px 12px',
+    borderRadius: '8px',
+    border: '1px solid var(--border2)',
+    background: 'transparent',
+    color: 'var(--muted)',
+    fontSize: '12px',
+    fontWeight: 600,
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    transition: 'all 0.15s ease',
   } as const,
 
   hotkeyList: {

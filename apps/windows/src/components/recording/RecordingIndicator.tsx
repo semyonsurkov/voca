@@ -1,14 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Mic } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
+import { PhysicalPosition, currentMonitor } from '@tauri-apps/api/window';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 
 interface RecordingIndicatorProps {
   isRecording: boolean;
+  onToggleRecording: () => void;
 }
 
-export function RecordingIndicator({ isRecording }: RecordingIndicatorProps) {
+export function RecordingIndicator({ isRecording, onToggleRecording }: RecordingIndicatorProps) {
   const [currentTime, setCurrentTime] = useState('');
   const isTimePayload = (value: string) => /^\d+:\d{2}$/.test(value);
+  const overlayWindow = useMemo(() => getCurrentWebviewWindow(), []);
+  const pointerStateRef = useRef<{
+    pointerId: number;
+    startedOnMic: boolean;
+    startScreenX: number;
+    startScreenY: number;
+    originWindowX: number | null;
+    originWindowY: number | null;
+    windowWidth: number;
+    windowHeight: number;
+    scaleFactor: number;
+    dragStarted: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!isRecording) setCurrentTime('');
@@ -31,9 +47,176 @@ export function RecordingIndicator({ isRecording }: RecordingIndicatorProps) {
     };
   }, [isRecording]);
 
+  const primeDragState = async (pointerId: number) => {
+    try {
+      const [position, size, scaleFactor] = await Promise.all([
+        overlayWindow.outerPosition(),
+        overlayWindow.outerSize(),
+        overlayWindow.scaleFactor(),
+      ]);
+
+      const pointerState = pointerStateRef.current;
+      if (!pointerState || pointerState.pointerId !== pointerId) {
+        return;
+      }
+
+      pointerState.originWindowX = position.x;
+      pointerState.originWindowY = position.y;
+      pointerState.windowWidth = size.width;
+      pointerState.windowHeight = size.height;
+      pointerState.scaleFactor = scaleFactor;
+    } catch (error) {
+      console.error('Failed to prepare overlay drag state:', error);
+    }
+  };
+
+  const moveOverlay = async (pointerId: number, screenX: number, screenY: number) => {
+    const pointerState = pointerStateRef.current;
+    if (!pointerState || pointerState.pointerId !== pointerId) {
+      return;
+    }
+
+    if (pointerState.originWindowX === null || pointerState.originWindowY === null) {
+      return;
+    }
+
+    try {
+      const monitor = await currentMonitor();
+
+      const deltaX = Math.round((screenX - pointerState.startScreenX) * pointerState.scaleFactor);
+      const deltaY = Math.round((screenY - pointerState.startScreenY) * pointerState.scaleFactor);
+
+      let nextX = pointerState.originWindowX + deltaX;
+      let nextY = pointerState.originWindowY + deltaY;
+
+      if (monitor) {
+        const minX = monitor.workArea.position.x;
+        const minY = monitor.workArea.position.y;
+        const maxX = monitor.workArea.position.x + monitor.workArea.size.width - pointerState.windowWidth;
+        const maxY = monitor.workArea.position.y + monitor.workArea.size.height - pointerState.windowHeight;
+
+        nextX = Math.min(Math.max(nextX, minX), maxX);
+        nextY = Math.min(Math.max(nextY, minY), maxY);
+      }
+
+      await overlayWindow.setPosition(new PhysicalPosition(nextX, nextY));
+    } catch (error) {
+      console.error('Failed to move overlay window:', error);
+    }
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+
+    pointerStateRef.current = {
+      pointerId: event.pointerId,
+      startedOnMic: false,
+      startScreenX: event.screenX,
+      startScreenY: event.screenY,
+      originWindowX: null,
+      originWindowY: null,
+      windowWidth: 0,
+      windowHeight: 0,
+      scaleFactor: 1,
+      dragStarted: false,
+    };
+
+    void primeDragState(event.pointerId);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pointerState = pointerStateRef.current;
+    if (!pointerState || pointerState.pointerId !== event.pointerId || pointerState.startedOnMic) {
+      return;
+    }
+
+    pointerState.dragStarted = true;
+    void moveOverlay(event.pointerId, event.screenX, event.screenY);
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    pointerStateRef.current = null;
+  };
+
+  const handleMicPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+
+    pointerStateRef.current = {
+      pointerId: event.pointerId,
+      startedOnMic: true,
+      startScreenX: event.screenX,
+      startScreenY: event.screenY,
+      originWindowX: null,
+      originWindowY: null,
+      windowWidth: 0,
+      windowHeight: 0,
+      scaleFactor: 1,
+      dragStarted: false,
+    };
+
+    void primeDragState(event.pointerId);
+  };
+
+  const handleMicPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const pointerState = pointerStateRef.current;
+    if (!pointerState || pointerState.pointerId !== event.pointerId || !pointerState.startedOnMic) {
+      return;
+    }
+
+    const deltaX = event.screenX - pointerState.startScreenX;
+    const deltaY = event.screenY - pointerState.startScreenY;
+    const distance = Math.hypot(deltaX, deltaY);
+
+    if (distance < 4) {
+      return;
+    }
+
+    pointerState.dragStarted = true;
+    void moveOverlay(event.pointerId, event.screenX, event.screenY);
+  };
+
+  const handleMicPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const pointerState = pointerStateRef.current;
+    if (!pointerState || pointerState.pointerId !== event.pointerId || !pointerState.startedOnMic) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    if (!pointerState.dragStarted) {
+      onToggleRecording();
+    }
+
+    pointerStateRef.current = null;
+  };
+
+  const handlePointerCancel = () => {
+    pointerStateRef.current = null;
+  };
+
   return (
     <div
-      data-tauri-drag-region
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       style={{
         display: 'grid',
         gridTemplateColumns: '44px minmax(0, 1fr) 44px',
@@ -53,12 +236,25 @@ export function RecordingIndicator({ isRecording }: RecordingIndicatorProps) {
         height: '100%',
       }}
     >
-      <div style={{
+      <button
+        type="button"
+        onPointerDown={handleMicPointerDown}
+        onPointerMove={handleMicPointerMove}
+        onPointerUp={handleMicPointerUp}
+        onPointerCancel={handlePointerCancel}
+        aria-label={isRecording ? 'Stop recording' : 'Start recording'}
+        style={{
         width: '44px',
+        height: '44px',
+        padding: 0,
+        border: 'none',
+        background: 'transparent',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-      }}>
+        cursor: 'pointer',
+      }}
+      >
         <div style={{
         width: '30px',
         height: '30px',
@@ -79,10 +275,9 @@ export function RecordingIndicator({ isRecording }: RecordingIndicatorProps) {
           }}
         />
         </div>
-      </div>
+      </button>
 
       <div
-        data-tauri-drag-region
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -113,7 +308,6 @@ export function RecordingIndicator({ isRecording }: RecordingIndicatorProps) {
       </div>
 
       <div
-        data-tauri-drag-region
         style={{
           display: 'flex',
           alignItems: 'center',

@@ -1,7 +1,8 @@
 mod database;
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::path::Path;
 use std::path::PathBuf;
@@ -12,7 +13,9 @@ use std::io::Write;
 use std::os::windows::process::CommandExt;
 
 use rdev::{EventType, Key, listen};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use windows::core::PCSTR;
+use windows::Win32::Media::Audio::{PlaySoundA, SND_MEMORY, SND_NODEFAULT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_RETURN,
 };
@@ -46,6 +49,240 @@ fn configure_hidden_command(command: &mut Command) {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecordingHotkeyConfig {
+    keys: Vec<String>,
+    display: String,
+}
+
+impl Default for RecordingHotkeyConfig {
+    fn default() -> Self {
+        Self {
+            keys: vec!["Ctrl".to_string(), "Win".to_string()],
+            display: "Ctrl + Win".to_string(),
+        }
+    }
+}
+
+struct HotkeyRuntime {
+    config: Mutex<RecordingHotkeyConfig>,
+    pressed_keys: Mutex<HashSet<String>>,
+    capture_active: AtomicBool,
+}
+
+impl Default for HotkeyRuntime {
+    fn default() -> Self {
+        Self {
+            config: Mutex::new(RecordingHotkeyConfig::default()),
+            pressed_keys: Mutex::new(HashSet::new()),
+            capture_active: AtomicBool::new(false),
+        }
+    }
+}
+
+fn normalize_hotkey_token(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let lowered = trimmed.to_ascii_lowercase();
+
+    let normalized = match lowered.as_str() {
+        "control" | "ctrl" => "Ctrl".to_string(),
+        "alt" | "altgr" => "Alt".to_string(),
+        "shift" => "Shift".to_string(),
+        "meta" | "win" | "super" | "os" | "process" => "Win".to_string(),
+        " " | "space" | "spacebar" => "Space".to_string(),
+        "enter" | "return" => "Enter".to_string(),
+        "escape" | "esc" => "Escape".to_string(),
+        "tab" => "Tab".to_string(),
+        "backspace" => "Backspace".to_string(),
+        "delete" | "del" => "Delete".to_string(),
+        "insert" | "ins" => "Insert".to_string(),
+        "home" => "Home".to_string(),
+        "end" => "End".to_string(),
+        "pageup" => "PageUp".to_string(),
+        "pagedown" => "PageDown".to_string(),
+        "arrowup" | "up" => "ArrowUp".to_string(),
+        "arrowdown" | "down" => "ArrowDown".to_string(),
+        "arrowleft" | "left" => "ArrowLeft".to_string(),
+        "arrowright" | "right" => "ArrowRight".to_string(),
+        _ => {
+            if trimmed.chars().count() == 1 {
+                let ch = trimmed.chars().next()?;
+
+                if ch.is_ascii_alphabetic() {
+                    ch.to_ascii_uppercase().to_string()
+                } else if ch.is_ascii_digit() {
+                    ch.to_string()
+                } else {
+                    return None;
+                }
+            } else if let Some(stripped) = trimmed
+                .strip_prefix('F')
+                .or_else(|| trimmed.strip_prefix('f'))
+            {
+                let index = stripped.parse::<u8>().ok()?;
+                if (1..=12).contains(&index) {
+                    format!("F{}", index)
+                } else {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+        }
+    };
+
+    Some(normalized)
+}
+
+fn is_modifier_hotkey_token(value: &str) -> bool {
+    matches!(value, "Ctrl" | "Alt" | "Shift" | "Win")
+}
+
+fn modifier_priority(value: &str) -> usize {
+    match value {
+        "Ctrl" => 0,
+        "Alt" => 1,
+        "Shift" => 2,
+        "Win" => 3,
+        _ => 4,
+    }
+}
+
+fn normalize_hotkey_keys<I, S>(keys: I) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut seen = HashSet::new();
+    let mut modifiers = Vec::new();
+    let mut primary_keys = Vec::new();
+
+    for key in keys {
+        let Some(normalized) = normalize_hotkey_token(key.as_ref()) else {
+            continue;
+        };
+
+        if !seen.insert(normalized.clone()) {
+            continue;
+        }
+
+        if is_modifier_hotkey_token(&normalized) {
+            modifiers.push(normalized);
+        } else {
+            primary_keys.push(normalized);
+        }
+    }
+
+    modifiers.sort_by_key(|value| modifier_priority(value));
+
+    if primary_keys.len() > 1 {
+        if let Some(last_key) = primary_keys.pop() {
+            modifiers.push(last_key);
+        }
+        return modifiers;
+    }
+
+    modifiers.extend(primary_keys);
+    modifiers
+}
+
+fn sanitize_recording_hotkey(config: RecordingHotkeyConfig) -> RecordingHotkeyConfig {
+    let keys = normalize_hotkey_keys(&config.keys);
+
+    if keys.is_empty() {
+        return RecordingHotkeyConfig::default();
+    }
+
+    RecordingHotkeyConfig {
+        display: keys.join(" + "),
+        keys,
+    }
+}
+
+fn normalize_rdev_key(key: Key, event_name: Option<&str>) -> Option<String> {
+    let mapped = match key {
+        Key::ControlLeft | Key::ControlRight => Some("Ctrl"),
+        Key::ShiftLeft | Key::ShiftRight => Some("Shift"),
+        Key::MetaLeft | Key::MetaRight => Some("Win"),
+        Key::Alt | Key::AltGr => Some("Alt"),
+        Key::Space => Some("Space"),
+        Key::Return => Some("Enter"),
+        Key::Escape => Some("Escape"),
+        Key::Tab => Some("Tab"),
+        Key::Backspace => Some("Backspace"),
+        Key::Delete => Some("Delete"),
+        Key::Insert => Some("Insert"),
+        Key::Home => Some("Home"),
+        Key::End => Some("End"),
+        Key::PageUp => Some("PageUp"),
+        Key::PageDown => Some("PageDown"),
+        Key::UpArrow => Some("ArrowUp"),
+        Key::DownArrow => Some("ArrowDown"),
+        Key::LeftArrow => Some("ArrowLeft"),
+        Key::RightArrow => Some("ArrowRight"),
+        Key::F1 => Some("F1"),
+        Key::F2 => Some("F2"),
+        Key::F3 => Some("F3"),
+        Key::F4 => Some("F4"),
+        Key::F5 => Some("F5"),
+        Key::F6 => Some("F6"),
+        Key::F7 => Some("F7"),
+        Key::F8 => Some("F8"),
+        Key::F9 => Some("F9"),
+        Key::F10 => Some("F10"),
+        Key::F11 => Some("F11"),
+        Key::F12 => Some("F12"),
+        _ => None,
+    };
+
+    mapped
+        .map(str::to_string)
+        .or_else(|| event_name.and_then(normalize_hotkey_token))
+}
+
+#[tauri::command]
+fn set_recording_hotkey(
+    config: RecordingHotkeyConfig,
+    runtime: State<'_, Arc<HotkeyRuntime>>,
+) -> Result<RecordingHotkeyConfig, String> {
+    let normalized = sanitize_recording_hotkey(config);
+
+    {
+        let mut current_config = runtime
+            .config
+            .lock()
+            .map_err(|_| "Failed to update hotkey config".to_string())?;
+        *current_config = normalized.clone();
+    }
+
+    if let Ok(mut pressed_keys) = runtime.pressed_keys.lock() {
+        pressed_keys.clear();
+    }
+
+    Ok(normalized)
+}
+
+#[tauri::command]
+fn set_hotkey_capture_state(
+    enabled: bool,
+    runtime: State<'_, Arc<HotkeyRuntime>>,
+) -> Result<(), String> {
+    runtime.capture_active.store(enabled, Ordering::SeqCst);
+
+    if enabled {
+        if let Ok(mut pressed_keys) = runtime.pressed_keys.lock() {
+            pressed_keys.clear();
+        }
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -116,6 +353,104 @@ fn paste_text_to_active_window(text: String, auto_send: bool) -> Result<(), Stri
     }
 
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RecordingFeedbackSound {
+    Start,
+    Stop,
+}
+
+#[tauri::command]
+fn play_recording_feedback(sound: RecordingFeedbackSound) -> Result<(), String> {
+    thread::spawn(move || {
+        let pattern: &[(f32, u32, f32, u32)] = match sound {
+            // Мягкий короткий восходящий старт.
+            RecordingFeedbackSound::Start => &[(460.0, 24, 0.045, 6), (620.0, 40, 0.035, 0)],
+            // Более глухой и тёплый нисходящий стоп.
+            RecordingFeedbackSound::Stop => &[(360.0, 24, 0.038, 6), (285.0, 48, 0.03, 0)],
+        };
+
+        let wav = build_feedback_wav(pattern);
+        let flags = SND_MEMORY | SND_NODEFAULT;
+        let played = unsafe { PlaySoundA(PCSTR(wav.as_ptr()), None, flags) };
+
+        if !played.as_bool() {
+            eprintln!("Failed to play recording feedback sound");
+        }
+    });
+
+    Ok(())
+}
+
+fn build_feedback_wav(pattern: &[(f32, u32, f32, u32)]) -> Vec<u8> {
+    const SAMPLE_RATE: u32 = 22_050;
+
+    let total_samples: usize = pattern
+        .iter()
+        .map(|(_, duration_ms, _, pause_after_ms)| {
+            let tone_samples = ((*duration_ms as u64) * SAMPLE_RATE as u64 / 1000) as usize;
+            let pause_samples = ((*pause_after_ms as u64) * SAMPLE_RATE as u64 / 1000) as usize;
+            tone_samples + pause_samples
+        })
+        .sum();
+
+    let mut samples = Vec::with_capacity(total_samples);
+
+    for (frequency, duration_ms, amplitude, pause_after_ms) in pattern {
+        let tone_samples = ((*duration_ms as u64) * SAMPLE_RATE as u64 / 1000) as usize;
+        let attack_samples = ((tone_samples as f32) * 0.18).max(1.0) as usize;
+        let release_samples = ((tone_samples as f32) * 0.28).max(1.0) as usize;
+
+        for index in 0..tone_samples {
+            let t = index as f32 / SAMPLE_RATE as f32;
+            let phase = 2.0 * std::f32::consts::PI * *frequency * t;
+
+            let attack = if index < attack_samples {
+                index as f32 / attack_samples as f32
+            } else {
+                1.0
+            };
+
+            let release = if index + release_samples >= tone_samples {
+                (tone_samples.saturating_sub(index)) as f32 / release_samples as f32
+            } else {
+                1.0
+            };
+
+            let envelope = attack.min(release).clamp(0.0, 1.0);
+            let value = phase.sin() * *amplitude * envelope;
+            let pcm = (value * i16::MAX as f32) as i16;
+            samples.push(pcm);
+        }
+
+        let pause_samples = ((*pause_after_ms as u64) * SAMPLE_RATE as u64 / 1000) as usize;
+        samples.extend(std::iter::repeat_n(0_i16, pause_samples));
+    }
+
+    let data_size = (samples.len() * std::mem::size_of::<i16>()) as u32;
+    let mut wav = Vec::with_capacity(44 + data_size as usize);
+
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_size).to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16_u32.to_le_bytes());
+    wav.extend_from_slice(&1_u16.to_le_bytes());
+    wav.extend_from_slice(&1_u16.to_le_bytes());
+    wav.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    wav.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes());
+    wav.extend_from_slice(&2_u16.to_le_bytes());
+    wav.extend_from_slice(&16_u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_size.to_le_bytes());
+
+    for sample in samples {
+        wav.extend_from_slice(&sample.to_le_bytes());
+    }
+
+    wav
 }
 
 /// Получить информацию об активном окне (имя приложения)
@@ -1172,7 +1507,10 @@ fn db_get_stats() -> Result<database::StatsRecord, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let hotkey_runtime = Arc::new(HotkeyRuntime::default());
+
     tauri::Builder::default()
+        .manage(hotkey_runtime)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1183,74 +1521,89 @@ pub fn run() {
             }
         }))
         .setup(move |app| {
+            if let Some(main_window) = app.get_webview_window("main") {
+                let app_handle = app.handle().clone();
+                main_window.on_window_event(move |event| {
+                    if matches!(event, WindowEvent::CloseRequested { .. }) {
+                        app_handle.exit(0);
+                    }
+                });
+            }
+
             // Инициализируем локальную базу данных
             if let Err(e) = database::init_database() {
                 eprintln!("Failed to initialize database: {}", e);
             }
 
-            // Инициализация глобального хука на Ctrl+Win
+            // Инициализация глобального хука на настраиваемую горячую клавишу
             let app_handle = app.handle().clone();
-            let ctrl_pressed = Arc::new(AtomicBool::new(false));
-            let win_pressed = Arc::new(AtomicBool::new(false));
+            let hotkey_runtime = app.state::<Arc<HotkeyRuntime>>().inner().clone();
             let recording_active = Arc::new(AtomicBool::new(false));
 
-            let ctrl_pressed_clone = ctrl_pressed.clone();
-            let win_pressed_clone = win_pressed.clone();
             let recording_active_clone = recording_active.clone();
+            let hotkey_runtime_clone = hotkey_runtime.clone();
 
             thread::spawn(move || {
                 if let Err(error) = listen(move |event| {
+                    if hotkey_runtime_clone.capture_active.load(Ordering::SeqCst) {
+                        return;
+                    }
+
+                    let event_name = event.name.clone();
+                    let configured_keys = match hotkey_runtime_clone.config.lock() {
+                        Ok(config) => config.keys.clone(),
+                        Err(lock_error) => {
+                            eprintln!("Failed to read hotkey config: {}", lock_error);
+                            return;
+                        }
+                    };
+
+                    if configured_keys.is_empty() {
+                        return;
+                    }
+
                     match event.event_type {
                         EventType::KeyPress(key) => {
-                            match key {
-                                Key::ControlLeft | Key::ControlRight => {
-                                    ctrl_pressed_clone.store(true, Ordering::SeqCst);
-                                    let win_is_pressed = win_pressed_clone.load(Ordering::SeqCst);
-                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
-
-                                    if win_is_pressed && !is_recording {
-                                        println!("Ctrl+Win PRESSED - starting recording");
-                                        recording_active_clone.store(true, Ordering::SeqCst);
-                                        let _ = app_handle.emit("recording-start", ());
+                            if let Some(key_name) = normalize_rdev_key(key, event_name.as_deref()) {
+                                let should_start = match hotkey_runtime_clone.pressed_keys.lock() {
+                                    Ok(mut pressed_keys) => {
+                                        pressed_keys.insert(key_name);
+                                        !recording_active_clone.load(Ordering::SeqCst)
+                                            && configured_keys
+                                                .iter()
+                                                .all(|configured_key| pressed_keys.contains(configured_key))
                                     }
-                                }
-                                Key::MetaLeft | Key::MetaRight => {
-                                    win_pressed_clone.store(true, Ordering::SeqCst);
-                                    let ctrl_is_pressed = ctrl_pressed_clone.load(Ordering::SeqCst);
-                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
-
-                                    if ctrl_is_pressed && !is_recording {
-                                        println!("Ctrl+Win PRESSED - starting recording");
-                                        recording_active_clone.store(true, Ordering::SeqCst);
-                                        let _ = app_handle.emit("recording-start", ());
+                                    Err(lock_error) => {
+                                        eprintln!("Failed to track pressed keys: {}", lock_error);
+                                        false
                                     }
+                                };
+
+                                if should_start {
+                                    println!("Recording hotkey pressed - starting recording");
+                                    recording_active_clone.store(true, Ordering::SeqCst);
+                                    let _ = app_handle.emit("recording-start", ());
                                 }
-                                _ => {}
                             }
                         }
                         EventType::KeyRelease(key) => {
-                            match key {
-                                Key::ControlLeft | Key::ControlRight => {
-                                    ctrl_pressed_clone.store(false, Ordering::SeqCst);
-                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
-                                    if is_recording {
-                                        println!("Ctrl RELEASED - stopping recording");
-                                        recording_active_clone.store(false, Ordering::SeqCst);
-                                        win_pressed_clone.store(false, Ordering::SeqCst);
-                                        let _ = app_handle.emit("recording-stop", ());
-                                    }
+                            if let Some(key_name) = normalize_rdev_key(key, event_name.as_deref()) {
+                                if let Ok(mut pressed_keys) = hotkey_runtime_clone.pressed_keys.lock() {
+                                    pressed_keys.remove(&key_name);
                                 }
-                                Key::MetaLeft | Key::MetaRight => {
-                                    win_pressed_clone.store(false, Ordering::SeqCst);
-                                    let is_recording = recording_active_clone.load(Ordering::SeqCst);
-                                    if is_recording {
-                                        println!("Win RELEASED - stopping recording");
-                                        recording_active_clone.store(false, Ordering::SeqCst);
-                                        ctrl_pressed_clone.store(false, Ordering::SeqCst);
-                                        let _ = app_handle.emit("recording-stop", ());
+
+                                if recording_active_clone.load(Ordering::SeqCst)
+                                    && configured_keys.iter().any(|configured_key| configured_key == &key_name)
+                                {
+                                    println!("Recording hotkey released - stopping recording");
+                                    recording_active_clone.store(false, Ordering::SeqCst);
+
+                                    if let Ok(mut pressed_keys) = hotkey_runtime_clone.pressed_keys.lock() {
+                                        pressed_keys.clear();
                                     }
+
+                                    let _ = app_handle.emit("recording-stop", ());
                                 }
-                                _ => {}
                             }
                         }
                         _ => {}
@@ -1260,11 +1613,14 @@ pub fn run() {
                 }
             });
 
-            println!("Ctrl+Win global hook initialized!");
+            println!("Global hotkey hook initialized!");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             greet,
+            set_recording_hotkey,
+            set_hotkey_capture_state,
+            play_recording_feedback,
             paste_text_to_active_window,
             get_active_window_info,
             open_recording_window,

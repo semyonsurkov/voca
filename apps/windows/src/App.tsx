@@ -10,13 +10,14 @@ import { Settings } from './components/settings/Settings';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
+import { HotkeyProvider, useHotkey } from './contexts/HotkeyContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { RecordingProvider, useRecordingContext } from './contexts/RecordingContext';
 import { QueueProvider } from './contexts/QueueContext';
-import { initAudioContext } from './utils/soundEffects';
 import { invoke } from '@tauri-apps/api/core';
 import { useRecordingIndicator } from './hooks/useRecordingIndicator';
 import { type TabId } from '@voca/shared';
+import { isHotkeyMember, matchesHotkey, normalizeKeyboardEventKey } from './constants/hotkeys';
 import './styles/global.css';
 
 function readIdentityAvatar(user: NonNullable<ReturnType<typeof useAuth>['user']>) {
@@ -36,6 +37,7 @@ function readIdentityAvatar(user: NonNullable<ReturnType<typeof useAuth>['user']
 
 function AppContent() {
   const { t } = useLanguage();
+  const { recordingHotkey } = useHotkey();
   const { isConfigured, isReady, mode, user, signOut } = useAuth();
   const { isRecording, transcript, setTranscript, isLoading, error, startRecording, stopRecording } = useRecordingContext();
   const [activeTab, setActiveTab] = useState<TabId>('dictation');
@@ -80,11 +82,6 @@ function AppContent() {
   useEffect(() => { startRef.current = startRecording; }, [startRecording]);
   useEffect(() => { stopRef.current = stopRecording; }, [stopRecording]);
 
-  // Инициализация AudioContext при первом рендере
-  useEffect(() => {
-    initAudioContext();
-  }, []);
-
   // Проверяем наличие whisper runtime на старте, но ставим его по требованию
   // прямо перед первым оффлайн-распознаванием. Так избегаем дублей/гонок в dev.
   useEffect(() => {
@@ -111,7 +108,7 @@ function AppContent() {
     let unlistenStop: (() => void) | undefined;
     let disposed = false;
 
-    console.log('🎤 Setting up hotkey listeners for Ctrl+Win...');
+    console.log('🎤 Setting up hotkey listeners for the configured shortcut...');
 
     listen('recording-start', () => {
       console.log('🎤 recording-start event received from Rust!');
@@ -146,49 +143,40 @@ function AppContent() {
   // 2. Локальный хук для случая когда фокус на приложении WebView
   // Используем ref для отслеживания состояния без перерегистрации
   useEffect(() => {
-    // Отслеживаем состояние нажатия локально
-    let ctrlPressed = false;
-    let winPressed = false;
+    const pressedKeys = new Set<string>();
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Отслеживаем Ctrl
-      if (e.key === 'Control') {
-        ctrlPressed = true;
-      }
-      // Отслеживаем Win (Meta)
-      if (e.key === 'Meta' || e.key === 'Process') {
-        winPressed = true;
+      const key = normalizeKeyboardEventKey(e.key);
+      if (!key) {
+        return;
       }
 
-      // Если обе нажаты и запись не активна - стартуем
-      if (ctrlPressed && winPressed && !isRecording && !isLoading) {
-        console.log('🎤 Ctrl+Win pressed locally in WebView');
+      pressedKeys.add(key);
+
+      if (matchesHotkey(pressedKeys, recordingHotkey) && !isRecording && !isLoading) {
+        console.log('🎤 Recording shortcut pressed locally in WebView');
         e.preventDefault();
         startRef.current();
       }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      // Обновляем состояние
-      if (e.key === 'Control') {
-        ctrlPressed = false;
-      }
-      if (e.key === 'Meta' || e.key === 'Process') {
-        winPressed = false;
+      const key = normalizeKeyboardEventKey(e.key);
+      if (!key) {
+        return;
       }
 
-      // Если запись активна и отпустили любую из клавиш - стоп
-      if (isRecording && (!ctrlPressed || !winPressed)) {
-        console.log('🎤 Ctrl or Win released locally in WebView');
+      pressedKeys.delete(key);
+
+      if (isRecording && isHotkeyMember(key, recordingHotkey)) {
+        console.log('🎤 Recording shortcut released locally in WebView');
         e.preventDefault();
         stopRef.current();
       }
     };
 
-    // Сбрасываем состояние при потере фокуса окна
     const handleBlur = () => {
-      ctrlPressed = false;
-      winPressed = false;
+      pressedKeys.clear();
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -200,7 +188,7 @@ function AppContent() {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [isRecording, isLoading]);
+  }, [isLoading, isRecording, recordingHotkey]);
 
   const statusMessage = isLoading
     ? uiText.transcribing
@@ -477,13 +465,15 @@ function App() {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <AuthProvider>
-          <RecordingProvider>
-            <QueueProvider>
-              <AppContent />
-            </QueueProvider>
-          </RecordingProvider>
-        </AuthProvider>
+        <HotkeyProvider>
+          <AuthProvider>
+            <RecordingProvider>
+              <QueueProvider>
+                <AppContent />
+              </QueueProvider>
+            </RecordingProvider>
+          </AuthProvider>
+        </HotkeyProvider>
       </LanguageProvider>
     </ThemeProvider>
   );
