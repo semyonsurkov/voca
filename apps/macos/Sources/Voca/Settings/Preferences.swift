@@ -1,0 +1,83 @@
+import SwiftUI
+
+/// Single source of truth for user preferences.
+/// Maps all localStorage keys from the Tauri app to UserDefaults via @AppStorage.
+@MainActor
+final class Preferences: ObservableObject {
+    static let shared = Preferences()
+    private init() {}
+
+    // MARK: - Language
+    @AppStorage("language") var language: AppLanguage = .ru
+    @AppStorage("recognition_language") var recognitionLanguage: RecognitionLanguage = .auto
+
+    // MARK: - Theme
+    @AppStorage("theme") var theme: AppTheme = .dark
+
+    // MARK: - Dictation
+    @AppStorage("auto_send") var autoSend: Bool = true
+    // key="" means modifier-only mode (⌃⌥ held = record, released = stop)
+    @AppStorage("recording_hotkey") var recordingHotkey: String = "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
+
+    // MARK: - App
+    @AppStorage("launch_at_login") var launchAtLogin: Bool = false
+    @AppStorage("show_flow_bar_always") var showFlowBarAlways: Bool = true   // always visible (Wispr Flow style)
+    @AppStorage("show_app_in_taskbar") var showAppInTaskbar: Bool = false
+
+    // MARK: - Sound
+    @AppStorage("dictation_sound_effects") var dictationSoundEffects: Bool = true
+    @AppStorage("mute_music_while_dictating") var muteMusicWhileDictating: Bool = false
+
+    // MARK: - DictationMode
+    @AppStorage("offline_mode") var offlineMode: Bool = false
+    @AppStorage("selected_speech_profile") var selectedSpeechProfile: String = "groq:whisper-large-v3-turbo"
+    @AppStorage("groq_speech_model") var groqSpeechModel: String = "whisper-large-v3-turbo"
+    @AppStorage("openai_speech_model") var openaiSpeechModel: String = "whisper-1"
+
+    // MARK: - UI state
+    @AppStorage("recording_overlay_position") var recordingOverlayPosition: String = "{\"x\":null,\"y\":null}"
+    @AppStorage("voca_auth_mode") var authMode: String = "account"
+}
+
+// MARK: - Enums
+
+enum AppLanguage: String, CaseIterable {
+    case ru, en
+
+    var displayName: String {
+        switch self {
+        case .ru: return "Русский"
+        case .en: return "English"
+        }
+    }
+}
+
+enum AppTheme: String, CaseIterable {
+    case dark, light
+
+    var displayName: String {
+        switch self {
+        case .dark: return "Тёмная"
+        case .light: return "Светлая"
+        }
+    }
+}
+
+enum RecognitionLanguage: String, CaseIterable {
+    case auto, ru, en, de, fr, es
+
+    var displayName: String {
+        switch self {
+        case .auto: return "Авто"
+        case .ru: return "Русский"
+        case .en: return "English"
+        case .de: return "Deutsch"
+        case .fr: return "Français"
+        case .es: return "Español"
+        }
+    }
+
+    var groqCode: String? {
+        self == .auto ? nil : rawValue
+    }
+}

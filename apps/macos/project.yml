@@ -1,0 +1,63 @@
+name: Voca
+options:
+  bundleIdPrefix: com.semyonsurkov
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+  createIntermediateGroups: true
+
+settings:
+  base:
+    PRODUCT_NAME: Voca
+    SWIFT_VERSION: 6.0
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ENABLE_HARDENED_RUNTIME: NO
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    SWIFT_STRICT_CONCURRENCY: complete
+    OTHER_SWIFT_FLAGS: ""
+
+packages:
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: 2.5.0
+
+targets:
+  Voca:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/Voca
+        excludes:
+          - "**/.DS_Store"
+    resources:
+      - path: Resources
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.semyonsurkov.voca
+        INFOPLIST_FILE: Sources/Voca/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Voca.entitlements
+        XCCONFIG_FILE: Secrets.xcconfig
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    dependencies:
+      - package: Supabase
+        product: Supabase
+
+schemes:
+  Voca:
+    build:
+      targets:
+        Voca: all
+    run:
+      config: Debug
+    archive:
+      config: Release

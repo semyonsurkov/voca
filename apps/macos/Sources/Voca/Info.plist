@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Voca</string>
+	<key>CFBundleDisplayName</key>
+	<string>Voca</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.semyonsurkov.voca</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+
+	<!-- Menu bar app — hide from Dock by default (toggled dynamically) -->
+	<key>LSUIElement</key>
+	<true/>
+
+	<!-- URL scheme for OAuth callback: voca://auth-callback -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.semyonsurkov.voca</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>voca</string>
+			</array>
+		</dict>
+	</array>
+
+	<!-- Privacy descriptions (TCC prompts) -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Voca needs microphone access to record your dictation.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Voca uses Apple Events to control audio volume while dictating.</string>
+
+	<!-- Minimum macOS version -->
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>MacOSX</string>
+	</array>
+
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>

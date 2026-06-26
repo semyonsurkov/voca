@@ -1,0 +1,234 @@
+import Foundation
+import SwiftUI
+import AppKit
+import os
+
+/// Main orchestrator for the dictation flow.
+/// State machine: idle → recording → transcribing → done/error.
+@MainActor
+@Observable
+final class DictationModel {
+    // MARK: - State
+
+    enum State: Equatable {
+        case idle
+        case recording
+        case transcribing
+        case done(text: String)
+        case error(message: String)
+    }
+
+    private(set) var state: State = .idle
+    private(set) var lastTranscript: String = ""
+    private(set) var timerDisplay: String = "0:00"
+    private(set) var rmsLevel: Float = 0
+    private(set) var capturedApp: ActiveApp.Info?
+
+    /// Last non-Voca frontmost app — used to paste into the right window when
+    /// Voca's own UI has focus at recording start.
+    private var lastNonVocaApp: NSRunningApplication?
+
+    // MARK: - Dependencies
+
+    private let recorder = AudioRecorder()
+    private let prefs = Preferences.shared
+    private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "DictationModel")
+
+    // MARK: - Lifecycle tokens
+
+    private var timerTask: Task<Void, Never>?
+    // nonisolated(unsafe): written once in init on MainActor, read only in deinit
+    // when no concurrent access is possible. Safe by construction.
+    private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
+
+    // MARK: - Init
+
+    init() {
+        // Throttled RMS updates — max 30 Hz to avoid main queue saturation
+        var lastRMSTime: Double = 0
+        recorder.onRMSLevel = { [weak self] rms in
+            let now = CACurrentMediaTime()
+            guard now - lastRMSTime >= 1.0 / 30 else { return }
+            lastRMSTime = now
+            DispatchQueue.main.async { self?.rmsLevel = rms }
+        }
+
+        let hotkey = GlobalHotkey.shared
+        hotkey.onKeyDown = { [weak self] in
+            Task { @MainActor in await self?.startRecording() }
+        }
+        hotkey.onKeyUp = { [weak self] in
+            Task { @MainActor in await self?.stopRecording() }
+        }
+        hotkey.start()
+
+        // Track last non-Voca app for correct paste target
+        let selfBundle = Bundle.main.bundleIdentifier
+        let appObs = NotificationCenter.default.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.bundleIdentifier != selfBundle else { return }
+            Task { @MainActor [weak self] in self?.lastNonVocaApp = app }
+        }
+
+        // Emergency mic cleanup on app quit
+        let termObs = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            MainActor.assumeIsolated { self.emergencyStop() }
+        }
+
+        observers = [appObs, termObs]
+
+        FlowBarPanel.shared.configure(dictation: self)
+        FlowBarPanel.shared.show()
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    // MARK: - Public API
+
+    func startRecording() async {
+        guard state == .idle else { return }
+
+        let selfBundle = Bundle.main.bundleIdentifier
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == selfBundle,
+           let last = lastNonVocaApp {
+            capturedApp = ActiveApp.Info(
+                bundleIdentifier: last.bundleIdentifier,
+                localizedName: last.localizedName,
+                runningApp: last
+            )
+        } else {
+            capturedApp = ActiveApp.capture()
+        }
+        logger.info("startRecording: target=\(self.capturedApp?.displayName ?? "unknown")")
+
+        AudioDucking.shared.begin()
+        FeedbackSounds.shared.playStart()
+
+        do {
+            try recorder.startRecording()
+        } catch {
+            logger.error("startRecording failed: \(error.localizedDescription)")
+            setState(.error(message: error.localizedDescription))
+            return
+        }
+
+        setState(.recording)
+        startTimer()
+    }
+
+    func stopRecording() async {
+        guard state == .recording else { return }
+        stopTimer()
+        setState(.transcribing)
+
+        AudioDucking.shared.end()
+        FeedbackSounds.shared.playStop()
+        logger.info("stopRecording: transcribing…")
+
+        do {
+            let recording = try await Task.detached { [recorder = self.recorder] in
+                try recorder.stopRecording()
+            }.value
+
+            guard let recording else {
+                setState(.idle)
+                return
+            }
+
+            let text = try await TranscriptionService.shared.transcribe(recording: recording)
+            lastTranscript = text
+            setState(.done(text: text))
+            logger.info("transcription done: \(text.prefix(80))")
+
+            await TextPaster.paste(
+                text: text,
+                autoSend: prefs.autoSend,
+                into: capturedApp?.runningApp
+            )
+
+            // Auto-reset to idle — fire-and-forget so new recording can start immediately
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self else { return }
+                if case .done = self.state { self.setState(.idle) }
+            }
+
+        } catch let error as TranscriptionError {
+            logger.error("TranscriptionError: \(error.localizedDescription)")
+            setState(error == .silentRecording ? .idle : .error(message: error.localizedDescription))
+        } catch {
+            logger.error("stopRecording error: \(error.localizedDescription)")
+            setState(.error(message: error.localizedDescription))
+        }
+    }
+
+    func dismissError() {
+        setState(.idle)
+    }
+
+    // MARK: - Emergency stop (synchronous — called on app termination)
+
+    func emergencyStop() {
+        guard state == .recording || state == .transcribing else { return }
+        logger.warning("emergencyStop: forcing mic release")
+        recorder.forceStop()
+        stopTimer()
+        state = .idle
+        FlowBarPanel.shared.hide()
+    }
+
+    // MARK: - State helpers
+
+    private func setState(_ newState: State) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            state = newState
+        }
+    }
+
+    // MARK: - Timer
+
+    private func startTimer() {
+        timerDisplay = "0:00"
+        timerTask = Task { [weak self] in
+            var seconds = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                seconds += 1
+                self?.timerDisplay = "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+            }
+        }
+    }
+
+    private func stopTimer() {
+        timerTask?.cancel()
+        timerTask = nil
+        timerDisplay = "0:00"
+    }
+
+    // MARK: - Computed
+
+    var isRecording: Bool { state == .recording }
+    var isTranscribing: Bool { state == .transcribing }
+    var isBusy: Bool { state == .recording || state == .transcribing }
+
+    var statusText: String {
+        switch state {
+        case .idle:             return "Готов к записи"
+        case .recording:        return "Запись \(timerDisplay)"
+        case .transcribing:     return "Распознаю…"
+        case .done:             return "Готово"
+        case .error(let msg):   return "Ошибка: \(msg)"
+        }
+    }
+}
