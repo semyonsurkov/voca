@@ -36,8 +36,10 @@ struct VocaApp: App {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
+    private var onboardingObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -58,16 +60,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.setContentSize(NSSize(width: 480, height: 560))
         window.center()
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         onboardingWindow = window
 
-        NotificationCenter.default.addObserver(
+        onboardingObserver = NotificationCenter.default.addObserver(
             forName: .vocaOnboardingCompleted,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             self?.onboardingWindow?.close()
             self?.onboardingWindow = nil
+            if let obs = self?.onboardingObserver {
+                NotificationCenter.default.removeObserver(obs)
+                self?.onboardingObserver = nil
+            }
         }
     }
 

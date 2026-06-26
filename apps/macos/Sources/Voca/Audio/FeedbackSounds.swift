@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 
 /// Plays start/stop feedback tones for dictation.
 /// Tones are synthesised once at init and cached — no per-play synthesis on the main thread.
@@ -12,6 +13,8 @@ final class FeedbackSounds {
     // Pre-synthesised data — built once, reused every play
     private let startData: Data?
     private let stopData: Data?
+
+    private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "FeedbackSounds")
 
     private init() {
         startData = Self.synthesizeTone(frequency: 880, duration: 0.1)
@@ -37,7 +40,9 @@ final class FeedbackSounds {
             p.volume = 0.35
             p.play()
             player = p
-        } catch {}
+        } catch {
+            logger.warning("FeedbackSounds: playback failed: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Tone synthesis (called once at startup, not on hot path)

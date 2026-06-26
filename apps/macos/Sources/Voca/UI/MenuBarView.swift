@@ -34,7 +34,7 @@ struct MenuBarView: View {
             Spacer()
             Button {
                 openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             } label: {
                 Image(systemName: "arrow.up.right.square")
                     .foregroundStyle(.secondary)
@@ -151,7 +151,7 @@ struct MenuBarLink: View {
             switch action {
             case .main:
                 openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             case .settings:
                 openSettings()
             }

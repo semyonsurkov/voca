@@ -16,6 +16,7 @@ private enum FlowBarSize {
 /// Floating pill panel — always visible on top of all windows and Spaces.
 /// Wispr Flow style: compact in idle, expands during recording/transcribing.
 /// NSVisualEffectView (.hudWindow, behindWindow) gives true frosted-glass blur.
+@MainActor
 final class FlowBarPanel: NSPanel, NSWindowDelegate {
     static let shared = FlowBarPanel()
 
@@ -95,8 +96,7 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             self.setFrame(newFrame, display: true, animate: true)
         }, completionHandler: {
-            // completionHandler runs on main thread; assumeIsolated satisfies Swift 6
-            MainActor.assumeIsolated { self.isResizing = false }
+            DispatchQueue.main.async { self.isResizing = false }
         })
     }
 

@@ -6,6 +6,13 @@ import Foundation
 struct GroqTranscriber {
     private static let endpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
 
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 120
+        return URLSession(configuration: config)
+    }()
+
     // MARK: - Transcribe
 
     static func transcribe(
@@ -29,7 +36,7 @@ struct GroqTranscriber {
             boundary: boundary
         )
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw TranscriptionError.invalidResponse
         }

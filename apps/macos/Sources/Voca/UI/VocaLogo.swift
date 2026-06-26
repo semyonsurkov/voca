@@ -12,7 +12,7 @@ struct VocaLogo: View {
             // Gradient background circle
             Circle()
                 .fill(LinearGradient(
-                    colors: [Color(hex: "#FF5F6D"), Color(hex: "#FFC371")],
+                    colors: [VocaTheme.accent, VocaTheme.accentWarm],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ))
@@ -49,6 +49,7 @@ struct VocaLogo: View {
                 .frame(width: 10 * s, height: 10 * s)
         }
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

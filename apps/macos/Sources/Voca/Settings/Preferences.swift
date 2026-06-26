@@ -35,7 +35,7 @@ final class Preferences: ObservableObject {
     @AppStorage("openai_speech_model") var openaiSpeechModel: String = "whisper-1"
 
     // MARK: - UI state
-    @AppStorage("recording_overlay_position") var recordingOverlayPosition: String = "{\"x\":null,\"y\":null}"
+    @AppStorage("recording_overlay_position") var recordingOverlayPosition: String = ""
     @AppStorage("voca_auth_mode") var authMode: String = "account"
 }
 

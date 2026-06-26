@@ -37,6 +37,7 @@ final class DictationModel {
     // MARK: - Lifecycle tokens
 
     private var timerTask: Task<Void, Never>?
+    private var resetTask: Task<Void, Never>?
     // nonisolated(unsafe): written once in init on MainActor, read only in deinit
     // when no concurrent access is possible. Safe by construction.
     private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
@@ -98,6 +99,8 @@ final class DictationModel {
 
     func startRecording() async {
         guard state == .idle else { return }
+        resetTask?.cancel()
+        resetTask = nil
 
         let selfBundle = Bundle.main.bundleIdentifier
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == selfBundle,
@@ -157,10 +160,10 @@ final class DictationModel {
                 into: capturedApp?.runningApp
             )
 
-            // Auto-reset to idle — fire-and-forget so new recording can start immediately
-            Task { [weak self] in
+            // Auto-reset to idle; handle stored so startRecording() can cancel before 2s expire
+            resetTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 if case .done = self.state { self.setState(.idle) }
             }
 

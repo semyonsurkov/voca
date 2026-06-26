@@ -18,6 +18,7 @@ final class AudioRecorder: @unchecked Sendable {
     private let minDuration: TimeInterval = 0.5
     private let targetSampleRate: Double = 16_000
     private let outputChannels: AVAudioChannelCount = 1
+    private let tapBufferSize: AVAudioFrameCount = 4096
 
     // MARK: - Per-recording state (protected by lock)
     private let lock = NSLock()
@@ -26,6 +27,7 @@ final class AudioRecorder: @unchecked Sendable {
     private var _outputURL: URL?
     private var _startTime: Date?
     private var _isRecording = false
+    private var _isStarting = false         // TOCTOU guard: prevents double-start between lock drops
 
     // MARK: - VAD helper (accessed only from audio thread tap)
     private let speechDetector = SpeechDetector()
@@ -41,7 +43,8 @@ final class AudioRecorder: @unchecked Sendable {
 
     func startRecording() throws {
         lock.lock()
-        guard !_isRecording else { lock.unlock(); return }
+        guard !_isRecording && !_isStarting else { lock.unlock(); return }
+        _isStarting = true
         lock.unlock()
 
         // Fresh engine each recording — guarantees mic indicator clears on stop
@@ -59,20 +62,31 @@ final class AudioRecorder: @unchecked Sendable {
             sampleRate: targetSampleRate,
             channels: outputChannels,
             interleaved: true
-        ) else { throw AudioRecorderError.formatUnavailable }
+        ) else {
+            lock.lock(); _isStarting = false; lock.unlock()
+            throw AudioRecorderError.formatUnavailable
+        }
 
         guard let converter = AVAudioConverter(from: inputFormat, to: monoFormat) else {
+            lock.lock(); _isStarting = false; lock.unlock()
             throw AudioRecorderError.converterUnavailable
         }
 
-        let file = try AVAudioFile(
-            forWriting: tmpURL,
-            settings: monoFormat.settings,
-            commonFormat: .pcmFormatInt16,
-            interleaved: true
-        )
+        let file: AVAudioFile
+        do {
+            file = try AVAudioFile(
+                forWriting: tmpURL,
+                settings: monoFormat.settings,
+                commonFormat: .pcmFormatInt16,
+                interleaved: true
+            )
+        } catch {
+            lock.lock(); _isStarting = false; lock.unlock()
+            throw error
+        }
 
         lock.lock()
+        _isStarting = false
         _engine = engine
         _outputFile = file
         _outputURL = tmpURL
@@ -82,7 +96,7 @@ final class AudioRecorder: @unchecked Sendable {
         lock.unlock()
 
         // Tap runs on audio realtime thread — no MainActor access allowed
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
+        inputNode.installTap(onBus: 0, bufferSize: tapBufferSize, format: inputFormat) { [weak self] buffer, _ in
             guard let self else { return }
 
             let capacity = AVAudioFrameCount(
@@ -100,7 +114,14 @@ final class AudioRecorder: @unchecked Sendable {
             self.lock.lock()
             let f = self._outputFile
             self.lock.unlock()
-            try? f?.write(from: converted)
+
+            if let f {
+                do {
+                    try f.write(from: converted)
+                } catch {
+                    self.logger.error("AudioRecorder: write failed: \(error.localizedDescription)")
+                }
+            }
 
             if let channelData = converted.int16ChannelData?[0] {
                 let frames = Int(converted.frameLength)
@@ -110,7 +131,20 @@ final class AudioRecorder: @unchecked Sendable {
             }
         }
 
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            lock.lock()
+            _isRecording = false
+            _outputFile = nil
+            _outputURL = nil
+            _engine = nil
+            lock.unlock()
+            engine.inputNode.removeTap(onBus: 0)
+            logger.error("AudioRecorder: engine.start() failed: \(error.localizedDescription)")
+            throw error
+        }
+
         logger.info("AudioRecorder: recording started")
     }
 
@@ -123,14 +157,17 @@ final class AudioRecorder: @unchecked Sendable {
         _isRecording = false
         _outputFile = nil   // flushes + closes AVAudioFile
         let url = _outputURL
-        let hasSpeech = speechDetector.hasSpeech
         let engine = _engine
         _engine = nil       // will be deallocated after this scope
         lock.unlock()
 
+        // removeTap first — ensures no more feed() calls on speechDetector
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         // engine goes out of scope → deallocated → mic indicator clears
+
+        // Read hasSpeech AFTER tap is removed to avoid data race with feed()
+        let hasSpeech = speechDetector.hasSpeech
 
         logger.info("AudioRecorder: stopped, duration=\(elapsed, format: .fixed(precision: 2))s hasSpeech=\(hasSpeech)")
 
