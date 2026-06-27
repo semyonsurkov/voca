@@ -1,5 +1,8 @@
 import Foundation
 import Security
+import os
+
+private let keychainLogger = Logger(subsystem: "com.semyonsurkov.voca", category: "ProviderKeys")
 
 enum ProviderKeys {
     static let serviceName = "com.semyonsurkov.voca"
@@ -59,7 +62,12 @@ enum ProviderKeys {
         if status == errSecItemNotFound {
             var newItem = query
             newItem[kSecValueData as String] = data
-            SecItemAdd(newItem as CFDictionary, nil)
+            let addStatus = SecItemAdd(newItem as CFDictionary, nil)
+            if addStatus != errSecSuccess {
+                keychainLogger.error("Keychain add failed for \(provider.rawValue): \(addStatus)")
+            }
+        } else if status != errSecSuccess {
+            keychainLogger.error("Keychain update failed for \(provider.rawValue): \(status)")
         }
     }
 

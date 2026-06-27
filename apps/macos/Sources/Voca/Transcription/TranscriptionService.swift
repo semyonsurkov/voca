@@ -28,23 +28,23 @@ final class TranscriptionService {
         // Parse profile: "provider:model"
         let parts = profile.split(separator: ":", maxSplits: 1).map(String.init)
         let provider = parts.first ?? "groq"
-        let model = parts.count > 1 ? parts[1] : "whisper-large-v3-turbo"
+        let model = parts.count > 1 ? parts[1] : ProviderKeys.Provider.groq.defaultModel
 
         switch provider {
         case "groq":
             return try await transcribeWithGroq(
                 recording: recording,
                 model: model,
-                language: prefs.recognitionLanguage.groqCode
+                language: prefs.recognitionLanguage.languageCode
             )
         case "openai":
             return try await transcribeWithOpenAI(
                 recording: recording,
                 model: model,
-                language: prefs.recognitionLanguage.groqCode
+                language: prefs.recognitionLanguage.languageCode
             )
         default:
-            throw TranscriptionError.noApiKey
+            throw TranscriptionError.unknownProvider(provider)
         }
     }
 
@@ -87,8 +87,7 @@ final class TranscriptionService {
 
     // MARK: - Normalisation
 
-    /// Port of normalizeTranscriptText from useRecording.ts:227-239
-    func normalize(_ text: String) -> String {
+    private func normalize(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard trimmed.count >= minTextLength else { return trimmed }

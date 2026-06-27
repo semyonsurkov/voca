@@ -181,32 +181,39 @@ struct FlowBarView: View {
 
     // MARK: - Idle — tap logo/text to record, gear opens settings
 
+    @State private var idleHovered = false
+    @State private var gearHovered = false
+
     private var idleView: some View {
         HStack(spacing: 0) {
             Button {
                 Task { await dictation.startRecording() }
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: VocaTheme.space1 + 3) {
                     VocaLogo(size: 20)
                     Text("Voca")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(idleHovered ? 1.0 : 0.85))
                 }
             }
             .buttonStyle(.plain)
+            .onHover { idleHovered = $0 }
+            .animation(.easeOut(duration: 0.15), value: idleHovered)
             .help("Нажми для записи")
 
             Spacer()
 
             Button {
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                NSApp.activate(ignoringOtherApps: true)
+                NSApp.activate()
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(gearHovered ? 0.9 : 0.55))
+                    .animation(.easeOut(duration: 0.15), value: gearHovered)
             }
             .buttonStyle(.plain)
+            .onHover { gearHovered = $0 }
             .help("Настройки")
         }
     }

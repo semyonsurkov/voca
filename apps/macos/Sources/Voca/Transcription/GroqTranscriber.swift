@@ -127,17 +127,20 @@ enum TranscriptionError: LocalizedError, Equatable {
     case invalidResponse
     case apiError(statusCode: Int, body: String)
     case silentRecording
+    case unknownProvider(String)
 
     var errorDescription: String? {
         switch self {
         case .noApiKey:
-            return "Groq API-ключ не настроен. Добавь ключ в Настройки → Режим диктовки."
+            return "API-ключ не настроен. Добавь ключ в Настройки → Режим диктовки."
         case .invalidResponse:
             return "Некорректный ответ от сервера."
         case .apiError(let code, let body):
             return "Ошибка API (\(code)): \(body)"
         case .silentRecording:
             return "Речь не обнаружена."
+        case .unknownProvider(let name):
+            return "Неизвестный провайдер: \(name). Проверь настройки речевого профиля."
         }
     }
 }

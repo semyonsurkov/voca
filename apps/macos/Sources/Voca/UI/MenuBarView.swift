@@ -105,11 +105,11 @@ struct MenuBarView: View {
     }
 
     private var quickLinksSection: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             MenuBarLink(title: "История", systemImage: "clock", action: .main)
             MenuBarLink(title: "Настройки", systemImage: "gearshape", action: .settings)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, VocaTheme.space1)
     }
 
     private var quitButton: some View {

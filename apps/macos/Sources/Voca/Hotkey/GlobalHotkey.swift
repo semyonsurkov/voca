@@ -184,15 +184,28 @@ final class GlobalHotkey: @unchecked Sendable {
         logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt)")
     }
 
+    private static let keyCodes: [String: CGKeyCode] = [
+        "A": CGKeyCode(kVK_ANSI_A), "B": CGKeyCode(kVK_ANSI_B), "C": CGKeyCode(kVK_ANSI_C),
+        "D": CGKeyCode(kVK_ANSI_D), "E": CGKeyCode(kVK_ANSI_E), "F": CGKeyCode(kVK_ANSI_F),
+        "G": CGKeyCode(kVK_ANSI_G), "H": CGKeyCode(kVK_ANSI_H), "I": CGKeyCode(kVK_ANSI_I),
+        "J": CGKeyCode(kVK_ANSI_J), "K": CGKeyCode(kVK_ANSI_K), "L": CGKeyCode(kVK_ANSI_L),
+        "M": CGKeyCode(kVK_ANSI_M), "N": CGKeyCode(kVK_ANSI_N), "O": CGKeyCode(kVK_ANSI_O),
+        "P": CGKeyCode(kVK_ANSI_P), "Q": CGKeyCode(kVK_ANSI_Q), "R": CGKeyCode(kVK_ANSI_R),
+        "S": CGKeyCode(kVK_ANSI_S), "T": CGKeyCode(kVK_ANSI_T), "U": CGKeyCode(kVK_ANSI_U),
+        "V": CGKeyCode(kVK_ANSI_V), "W": CGKeyCode(kVK_ANSI_W), "X": CGKeyCode(kVK_ANSI_X),
+        "Y": CGKeyCode(kVK_ANSI_Y), "Z": CGKeyCode(kVK_ANSI_Z),
+        "SPACE": CGKeyCode(kVK_Space),
+        "F1": CGKeyCode(kVK_F1), "F2": CGKeyCode(kVK_F2), "F3": CGKeyCode(kVK_F3),
+        "F4": CGKeyCode(kVK_F4), "F5": CGKeyCode(kVK_F5), "F6": CGKeyCode(kVK_F6),
+        "F7": CGKeyCode(kVK_F7), "F8": CGKeyCode(kVK_F8), "F9": CGKeyCode(kVK_F9),
+        "F10": CGKeyCode(kVK_F10), "F11": CGKeyCode(kVK_F11), "F12": CGKeyCode(kVK_F12),
+    ]
+
     private func keyCodeForString(_ key: String) -> CGKeyCode? {
-        switch key.uppercased() {
-        case "SPACE": return CGKeyCode(kVK_Space)
-        case "A": return CGKeyCode(kVK_ANSI_A)
-        case "B": return CGKeyCode(kVK_ANSI_B)
-        case "D": return CGKeyCode(kVK_ANSI_D)
-        case "R": return CGKeyCode(kVK_ANSI_R)
-        case "T": return CGKeyCode(kVK_ANSI_T)
-        default: return nil  // unknown key — treat as modifier-only
+        let code = Self.keyCodes[key.uppercased()]
+        if code == nil {
+            logger.warning("GlobalHotkey: неизвестная клавиша '\(key)' — modifier-only режим")
         }
+        return code
     }
 }

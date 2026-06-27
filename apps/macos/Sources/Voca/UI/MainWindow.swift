@@ -134,7 +134,7 @@ struct SettingsView: View {
             )
 
             Toggle(isOn: $prefs.autoSend) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: VocaTheme.space1) {
                     Text("Отправлять Enter после вставки")
                         .font(.system(size: 14))
                     Text("Нажимает Return сразу после вставки текста — удобно для мессенджеров")
@@ -173,7 +173,7 @@ struct SettingsView: View {
     // MARK: - Helpers
 
     private func sectionHeader(icon: String, title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: VocaTheme.space1) {
             Label(title, systemImage: icon)
                 .font(.system(size: 15, weight: .semibold))
             Text(subtitle)

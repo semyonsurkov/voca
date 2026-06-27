@@ -63,7 +63,7 @@ struct OnboardingView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: VocaTheme.space2) {
             VocaLogo(size: 64)
                 .padding(.top, 44)
 
@@ -81,7 +81,7 @@ struct OnboardingView: View {
     // MARK: - Permission cards
 
     private var permissionsSection: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: VocaTheme.space2) {
             PermissionCard(
                 icon: "mic.fill",
                 iconColor: VocaTheme.accent,
@@ -92,7 +92,7 @@ struct OnboardingView: View {
             )
             PermissionCard(
                 icon: "accessibility",
-                iconColor: Color(hex: "#5B8DEF"),
+                iconColor: .blue,
                 title: "Универсальный доступ",
                 description: "Вставка текста (⌘V) в активное приложение",
                 status: ax,
@@ -100,7 +100,7 @@ struct OnboardingView: View {
             )
             PermissionCard(
                 icon: "keyboard.fill",
-                iconColor: Color(hex: "#8B5CF6"),
+                iconColor: .purple,
                 title: "Мониторинг ввода",
                 description: "Глобальный хоткей push-to-talk для записи",
                 status: im,
@@ -163,8 +163,10 @@ private struct PermissionCard: View {
     var deepLink: String? = nil
     var onTap: (() -> Void)? = nil
 
+    @State private var buttonHovered = false
+
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: VocaTheme.space4) {
             Image(systemName: icon)
                 .font(.system(size: 18))
                 .foregroundStyle(iconColor)
@@ -172,7 +174,7 @@ private struct PermissionCard: View {
                 .background(iconColor.opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusSM))
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: VocaTheme.space1) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(VocaTheme.textPrimary)
@@ -193,7 +195,7 @@ private struct PermissionCard: View {
                 actionButton
             }
         }
-        .padding(14)
+        .padding(VocaTheme.space4)
         .background(VocaTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusLG))
         .animation(.easeOut(duration: 0.2), value: status)
@@ -210,11 +212,13 @@ private struct PermissionCard: View {
             Text("Разрешить")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(VocaTheme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(VocaTheme.surfaceElevated)
+                .padding(.horizontal, VocaTheme.space2)
+                .padding(.vertical, VocaTheme.space1)
+                .background(buttonHovered ? VocaTheme.textMuted.opacity(0.2) : VocaTheme.surfaceElevated)
                 .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusSM))
+                .animation(.easeOut(duration: 0.15), value: buttonHovered)
         }
         .buttonStyle(.plain)
+        .onHover { buttonHovered = $0 }
     }
 }

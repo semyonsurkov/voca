@@ -77,7 +77,7 @@ enum RecognitionLanguage: String, CaseIterable {
         }
     }
 
-    var groqCode: String? {
+    var languageCode: String? {
         self == .auto ? nil : rawValue
     }
 }
