@@ -20,7 +20,7 @@ struct VocaApp: App {
         Window("Voca", id: "main") {
             MainWindow()
                 .environment(dictation)
-                .modelContainer(for: TranscriptEntry.self)
+                .modelContainer(AppContainer.shared)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 900, height: 600)

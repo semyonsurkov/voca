@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import SwiftData
 import os
 
 /// Main orchestrator for the dictation flow.
@@ -154,6 +155,8 @@ final class DictationModel {
             setState(.done(text: text))
             logger.info("transcription done: \(text.prefix(80))")
 
+            saveEntry(text: text, recording: recording)
+
             await TextPaster.paste(
                 text: text,
                 autoSend: prefs.autoSend,
@@ -178,6 +181,26 @@ final class DictationModel {
 
     func dismissError() {
         setState(.idle)
+    }
+
+    // MARK: - History persistence
+
+    private func saveEntry(text: String, recording: RecordingResult) {
+        let entry = TranscriptEntry.create(
+            from: text,
+            duration: recording.duration,
+            mode: "online",
+            language: prefs.recognitionLanguage.rawValue,
+            targetApp: capturedApp?.displayName
+        )
+        let ctx = ModelContext(AppContainer.shared)
+        ctx.insert(entry)
+        do {
+            try ctx.save()
+            logger.info("History entry saved: \(entry.wordCount) words")
+        } catch {
+            logger.error("Failed to save history entry: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Emergency stop (synchronous — called on app termination)

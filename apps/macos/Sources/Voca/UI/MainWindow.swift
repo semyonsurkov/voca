@@ -30,7 +30,7 @@ struct MainWindow: View {
         } detail: {
             switch selection {
             case .history:
-                HistoryPlaceholderView()
+                HistoryView()
             case .stats:
                 StatsPlaceholderView()
             case .settings:
@@ -196,23 +196,6 @@ struct SettingsView: View {
 }
 
 // MARK: - Placeholder screens (filled in Phase 3)
-
-struct HistoryPlaceholderView: View {
-    var body: some View {
-        VStack(spacing: VocaTheme.space4) {
-            Image(systemName: "clock")
-                .font(.system(size: 48))
-                .foregroundStyle(VocaTheme.textMuted)
-            Text("История диктовок")
-                .font(.title2)
-                .fontWeight(.semibold)
-            Text("Здесь появятся твои записи")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("История")
-    }
-}
 
 struct StatsPlaceholderView: View {
     var body: some View {
