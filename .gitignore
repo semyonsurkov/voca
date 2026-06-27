@@ -39,3 +39,8 @@ apps/*/src-tauri/Cargo.lock
 
 # OS
 Thumbs.db
+
+# macOS native app — secrets
+apps/macos/Secrets.xcconfig
+apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/
+apps/macos/*.xcworkspace

@@ -7,6 +7,24 @@ const RECORDING_HOTKEY_STORAGE_KEY = 'recording_hotkey';
 const MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift', 'Win'] as const;
 const MODIFIER_KEYS = new Set<string>(MODIFIER_ORDER);
 
+/** True when running inside a macOS WebView. */
+export const IS_MAC =
+  typeof navigator !== 'undefined' &&
+  (navigator.platform.startsWith('Mac') || /Mac/.test(navigator.userAgent));
+
+/** Human-readable label for a single key token, platform-aware. */
+export function getKeyLabel(key: string): string {
+  if (IS_MAC) {
+    switch (key) {
+      case 'Win': return '⌘';
+      case 'Ctrl': return '⌃';
+      case 'Alt': return '⌥';
+      case 'Shift': return '⇧';
+    }
+  }
+  return key;
+}
+
 export const DEFAULT_RECORDING_HOTKEY: RecordingHotkeyConfig = {
   keys: ['Ctrl', 'Win'],
   display: 'Ctrl + Win',
@@ -140,6 +158,9 @@ export function normalizeHotkeyKeys(keys: Iterable<string>): string[] {
 
 export function formatHotkeyDisplay(keys: Iterable<string>): string {
   const normalized = normalizeHotkeyKeys(keys);
+  if (IS_MAC) {
+    return normalized.map(getKeyLabel).join('');
+  }
   return normalized.join(' + ');
 }
 

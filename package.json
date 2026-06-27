@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "pnpm --filter @voca/windows dev",
-    "build": "pnpm --filter @voca/windows build",
-    "tauri": "pnpm --filter @voca/windows tauri",
+    "dev": "pnpm --filter @voca/desktop dev",
+    "build": "pnpm --filter @voca/desktop build",
+    "tauri": "pnpm --filter @voca/desktop tauri",
     "supabase:start": "npx --yes supabase start",
     "supabase:stop": "npx --yes supabase stop",
     "supabase:reset": "npx --yes supabase db reset"
@@ -13,5 +13,8 @@
   "devDependencies": {
     "@types/node": "^20.11.0",
     "typescript": "^5.3.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "sharp"]
   }
 }
