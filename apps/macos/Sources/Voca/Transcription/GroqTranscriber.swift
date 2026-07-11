@@ -4,7 +4,8 @@ import Foundation
 /// Port of apps/desktop/src-tauri/src/transcription.rs
 /// NOTE: Unlike the Rust version, we use the correct MIME type (audio/wav) — not hardcoded.
 struct GroqTranscriber {
-    private static let endpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+    static let groqEndpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+    static let openAIEndpoint = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -20,7 +21,8 @@ struct GroqTranscriber {
         filename: String = "audio.wav",
         model: String = "whisper-large-v3-turbo",
         language: String? = nil,
-        apiKey: String
+        apiKey: String,
+        endpoint: URL = groqEndpoint
     ) async throws -> TranscriptionResult {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -130,17 +132,24 @@ enum TranscriptionError: LocalizedError, Equatable {
     case unknownProvider(String)
 
     var errorDescription: String? {
+        let locale = LocalizationManager.currentLocale
         switch self {
         case .noApiKey:
-            return "API-ключ не настроен. Добавь ключ в Настройки → Режим диктовки."
+            return String(localized: "API-ключ не настроен. Добавьте его в Настройки → Провайдеры.", locale: locale)
         case .invalidResponse:
-            return "Некорректный ответ от сервера."
-        case .apiError(let code, let body):
-            return "Ошибка API (\(code)): \(body)"
+            return String(localized: "Некорректный ответ от сервера.", locale: locale)
+        case .apiError(let code, _):
+            if code == 401 || code == 403 {
+                return String(localized: "Сервис отклонил API-ключ. Проверьте ключ в настройках.", locale: locale)
+            }
+            if code == 429 {
+                return String(localized: "Лимит запросов исчерпан. Попробуйте немного позже.", locale: locale)
+            }
+            return String(localized: "Сервис распознавания временно недоступен (код \(code)).", locale: locale)
         case .silentRecording:
-            return "Речь не обнаружена."
+            return String(localized: "Речь не обнаружена.", locale: locale)
         case .unknownProvider(let name):
-            return "Неизвестный провайдер: \(name). Проверь настройки речевого профиля."
+            return String(localized: "Неизвестный провайдер: \(name). Проверь настройки речевого профиля.", locale: locale)
         }
     }
 }

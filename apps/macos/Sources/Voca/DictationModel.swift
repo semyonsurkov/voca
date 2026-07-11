@@ -39,9 +39,10 @@ final class DictationModel {
 
     private var timerTask: Task<Void, Never>?
     private var resetTask: Task<Void, Never>?
+    private var hotkeyRetryTask: Task<Void, Never>?
     // nonisolated(unsafe): written once in init on MainActor, read only in deinit
     // when no concurrent access is possible. Safe by construction.
-    private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
     // MARK: - Init
 
@@ -62,7 +63,20 @@ final class DictationModel {
         hotkey.onKeyUp = { [weak self] in
             Task { @MainActor in await self?.stopRecording() }
         }
+        hotkey.onCancel = { [weak self] in
+            Task { @MainActor in self?.cancelRecording() }
+        }
+        hotkey.applyConfigJSON(prefs.recordingHotkey)
+        if !AXIsProcessTrusted() {
+            // System prompt registers the app in the Accessibility list —
+            // otherwise the user has to add the .app there by hand.
+            // Literal key instead of kAXTrustedCheckOptionPrompt: the global
+            // var is not concurrency-safe under Swift 6 strict checking.
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            AXIsProcessTrustedWithOptions(options)
+        }
         hotkey.start()
+        startHotkeyRetryLoop()
 
         // Track last non-Voca app for correct paste target
         let selfBundle = Bundle.main.bundleIdentifier
@@ -96,6 +110,28 @@ final class DictationModel {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
+    // MARK: - Hotkey retry
+
+    /// start() silently does nothing without Accessibility trust, and macOS
+    /// grants it only after the user flips a toggle in System Settings —
+    /// so keep retrying until the event tap is actually installed.
+    private func startHotkeyRetryLoop() {
+        guard !GlobalHotkey.shared.isRunning else { return }
+        hotkeyRetryTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self else { return }
+                let hotkey = GlobalHotkey.shared
+                if hotkey.isRunning { return }
+                hotkey.start()
+                if hotkey.isRunning {
+                    self.logger.info("GlobalHotkey started after permission grant")
+                    return
+                }
+            }
+        }
+    }
+
     // MARK: - Public API
 
     func startRecording() async {
@@ -122,6 +158,7 @@ final class DictationModel {
         do {
             try recorder.startRecording()
         } catch {
+            AudioDucking.shared.end()
             logger.error("startRecording failed: \(error.localizedDescription)")
             setState(.error(message: error.localizedDescription))
             return
@@ -183,6 +220,17 @@ final class DictationModel {
         setState(.idle)
     }
 
+    /// Escape during recording — discard audio, no transcription, no paste.
+    func cancelRecording() {
+        guard state == .recording else { return }
+        logger.info("cancelRecording: discarding audio")
+        stopTimer()
+        recorder.forceStop()
+        AudioDucking.shared.end()
+        FeedbackSounds.shared.playStop()
+        setState(.idle)
+    }
+
     // MARK: - History persistence
 
     private func saveEntry(text: String, recording: RecordingResult) {
@@ -210,6 +258,7 @@ final class DictationModel {
         logger.warning("emergencyStop: forcing mic release")
         recorder.forceStop()
         stopTimer()
+        GlobalHotkey.shared.escapeArmed = false
         state = .idle
         FlowBarPanel.shared.hide()
     }
@@ -217,7 +266,8 @@ final class DictationModel {
     // MARK: - State helpers
 
     private func setState(_ newState: State) {
-        withAnimation(.easeOut(duration: 0.2)) {
+        GlobalHotkey.shared.escapeArmed = (newState == .recording)
+        withAnimation(.easeOut(duration: VocaTheme.motionStandard)) {
             state = newState
         }
     }
@@ -249,12 +299,18 @@ final class DictationModel {
     var isBusy: Bool { state == .recording || state == .transcribing }
 
     var statusText: String {
+        let locale = LocalizationManager.shared.locale
         switch state {
-        case .idle:             return "Готов к записи"
-        case .recording:        return "Запись \(timerDisplay)"
-        case .transcribing:     return "Распознаю…"
-        case .done:             return "Готово"
-        case .error(let msg):   return "Ошибка: \(msg)"
+        case .idle:
+            return String(localized: "Готов к записи", locale: locale)
+        case .recording:
+            return String(localized: "Запись \(timerDisplay)", locale: locale)
+        case .transcribing:
+            return String(localized: "Распознаю…", locale: locale)
+        case .done:
+            return String(localized: "Готово", locale: locale)
+        case .error(let msg):
+            return String(localized: "Ошибка: \(msg)", locale: locale)
         }
     }
 }

@@ -12,7 +12,7 @@ final class Preferences: ObservableObject {
     @AppStorage("recognition_language") var recognitionLanguage: RecognitionLanguage = .auto
 
     // MARK: - Theme
-    @AppStorage("theme") var theme: AppTheme = .dark
+    @AppStorage("theme") var theme: AppTheme = .auto
 
     // MARK: - Dictation
     @AppStorage("auto_send") var autoSend: Bool = true
@@ -22,7 +22,7 @@ final class Preferences: ObservableObject {
     // MARK: - App
     @AppStorage("launch_at_login") var launchAtLogin: Bool = false
     @AppStorage("show_flow_bar_always") var showFlowBarAlways: Bool = true   // always visible (Wispr Flow style)
-    @AppStorage("show_app_in_taskbar") var showAppInTaskbar: Bool = false
+    @AppStorage("show_app_in_taskbar") var showAppInTaskbar: Bool = true
 
     // MARK: - Sound
     @AppStorage("dictation_sound_effects") var dictationSoundEffects: Bool = true
@@ -53,12 +53,22 @@ enum AppLanguage: String, CaseIterable {
 }
 
 enum AppTheme: String, CaseIterable {
-    case dark, light
+    case auto, dark, light
 
     var displayName: String {
         switch self {
+        case .auto: return "Авто"
         case .dark: return "Тёмная"
         case .light: return "Светлая"
+        }
+    }
+
+    /// nil = follow the system appearance
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .auto: return nil
+        case .dark: return .dark
+        case .light: return .light
         }
     }
 }

@@ -5,6 +5,8 @@ import AppKit
 @main
 struct VocaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @AppStorage("theme") private var theme: AppTheme = .auto
+    @ObservedObject private var l10n = LocalizationManager.shared
 
     private let dictation = DictationModel()
 
@@ -12,8 +14,10 @@ struct VocaApp: App {
         MenuBarExtra {
             MenuBarView()
                 .environment(dictation)
+                .vocaColorScheme(theme)
+                .vocaLocale(l10n.language)
         } label: {
-            VocaLogo(size: 16)
+            MenuBarIcon(dictation: dictation)
         }
         .menuBarExtraStyle(.window)
 
@@ -21,8 +25,10 @@ struct VocaApp: App {
             MainWindow()
                 .environment(dictation)
                 .modelContainer(AppContainer.shared)
+                .vocaColorScheme(theme)
+                .vocaLocale(l10n.language)
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 900, height: 600)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -31,8 +37,34 @@ struct VocaApp: App {
         // Standard Preferences window — opened via ⚙ in flow bar or ⌘, shortcut
         Settings {
             SettingsView()
-                .frame(width: 520)
+                .frame(width: 680, height: 620)
+                .tint(VocaTheme.accent)
+                .vocaColorScheme(theme)
+                .vocaLocale(l10n.language)
         }
+    }
+}
+
+/// Menu bar label: template SF Symbol (the gradient VocaLogo view renders
+/// blank in the menu bar). Turns into a red badge while recording.
+private struct MenuBarIcon: View {
+    let dictation: DictationModel
+
+    // The menu bar label is the only always-mounted SwiftUI view in a menu
+    // bar app — so the "open main window" hook lives here, where the
+    // openWindow action is available.
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image(systemName: dictation.isRecording ? "ear.badge.waveform" : "ear")
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(.primary)
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: dictation.isRecording)
+            .accessibilityLabel("Voca")
+            .onReceive(NotificationCenter.default.publisher(for: .vocaOpenMainWindow)) { _ in
+                openWindow(id: "main")
+                NSApp.activate()
+            }
     }
 }
 
@@ -42,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(Preferences.shared.showAppInTaskbar ? .regular : .accessory)
 
         if !UserDefaults.standard.bool(forKey: "onboarding_completed") {
             showOnboarding()
@@ -50,14 +82,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showOnboarding() {
-        let hosting = NSHostingController(rootView: OnboardingView())
+        // AppKit-hosted window — doesn't see Scene `.environment`, so the
+        // language is fixed at creation time (see LocalizationManager doc).
+        let language = Preferences.shared.language
+        let theme = Preferences.shared.theme
+        let hosting = NSHostingController(
+            rootView: OnboardingView()
+                .vocaLocale(language)
+                .vocaColorScheme(theme)
+        )
         let window = NSWindow(contentViewController: hosting)
         window.styleMask = [.titled, .closable, .fullSizeContentView]
-        window.title = "Добро пожаловать в Voca"
+        window.title = String(localized: "Добро пожаловать в Voca", locale: Locale(identifier: language.rawValue))
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(VocaTheme.background)
+        window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 480, height: 560))
+        window.setContentSize(NSSize(width: 520, height: 590))
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -68,11 +108,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.onboardingWindow?.close()
-            self?.onboardingWindow = nil
-            if let obs = self?.onboardingObserver {
-                NotificationCenter.default.removeObserver(obs)
-                self?.onboardingObserver = nil
+            Task { @MainActor [weak self] in
+                self?.onboardingWindow?.close()
+                self?.onboardingWindow = nil
+                if let obs = self?.onboardingObserver {
+                    NotificationCenter.default.removeObserver(obs)
+                    self?.onboardingObserver = nil
+                }
             }
         }
     }
@@ -83,16 +125,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "voca" {
-            NotificationCenter.default.post(
-                name: .vocaAuthCallback,
-                object: nil,
-                userInfo: ["url": url]
-            )
+            if url.host == "open-main" {
+                let screen = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "screen" })?.value
+                NotificationCenter.default.post(
+                    name: .vocaOpenMainWindow,
+                    object: nil,
+                    userInfo: screen.map { ["screen": $0] }
+                )
+            } else {
+                NotificationCenter.default.post(
+                    name: .vocaAuthCallback,
+                    object: nil,
+                    userInfo: ["url": url]
+                )
+            }
         }
+    }
+
+    // `open -a Voca` on a running instance (menu bar app, no Dock icon) —
+    // show the main window instead of doing nothing
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        NotificationCenter.default.post(name: .vocaOpenMainWindow, object: nil)
+        return false
     }
 }
 
 extension Notification.Name {
     static let vocaAuthCallback = Notification.Name("VocaAuthCallback")
     static let vocaOnboardingCompleted = Notification.Name("VocaOnboardingCompleted")
+    static let vocaOpenMainWindow = Notification.Name("VocaOpenMainWindow")
 }

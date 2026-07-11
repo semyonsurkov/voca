@@ -6,6 +6,7 @@ options:
   xcodeVersion: "16.0"
   generateEmptyDirectories: true
   createIntermediateGroups: true
+  developmentLanguage: ru
 
 settings:
   base:
@@ -42,6 +43,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Voca.entitlements
         XCCONFIG_FILE: Secrets.xcconfig
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"

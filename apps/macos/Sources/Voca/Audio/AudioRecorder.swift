@@ -229,9 +229,12 @@ enum AudioRecorderError: LocalizedError {
     case converterUnavailable
 
     var errorDescription: String? {
+        let locale = LocalizationManager.currentLocale
         switch self {
-        case .formatUnavailable: return "Не удалось создать аудиоформат для записи"
-        case .converterUnavailable: return "Не удалось инициализировать аудио-конвертер"
+        case .formatUnavailable:
+            return String(localized: "Не удалось создать аудиоформат для записи", locale: locale)
+        case .converterUnavailable:
+            return String(localized: "Не удалось инициализировать аудио-конвертер", locale: locale)
         }
     }
 }

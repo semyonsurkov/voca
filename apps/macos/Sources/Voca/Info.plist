@@ -16,10 +16,17 @@
 	<string>APPL</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ru</string>
+		<string>en</string>
+	</array>
 
 	<!-- Menu bar app — hide from Dock by default (toggled dynamically) -->
 	<key>LSUIElement</key>
-	<true/>
+	<false/>
 
 	<!-- URL scheme for OAuth callback: voca://auth-callback -->
 	<key>CFBundleURLTypes</key>
