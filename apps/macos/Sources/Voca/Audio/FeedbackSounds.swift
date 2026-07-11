@@ -17,8 +17,11 @@ final class FeedbackSounds {
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "FeedbackSounds")
 
     private init() {
-        startData = Self.synthesizeTone(frequency: 880, duration: 0.1)
-        stopData  = Self.synthesizeTone(frequency: 660, duration: 0.12)
+        // Two-note chimes (not a single flat sine) — a soft rising interval
+        // reads as "starting", a soft falling one as "closing", matching the
+        // gentle confirm/dismiss chimes in Wispr Flow-style dictation apps.
+        startData = Self.synthesizeChime(notes: [(587, 0), (784, 0.055)], noteDuration: 0.11)
+        stopData  = Self.synthesizeChime(notes: [(784, 0), (523, 0.06)], noteDuration: 0.13)
     }
 
     func playStart() {
@@ -35,9 +38,13 @@ final class FeedbackSounds {
 
     private func play(data: Data?, player: inout AVAudioPlayer?) {
         guard let data else { return }
+        // Stop any still-playing previous tone first — two overlapping
+        // instances (e.g. a rapid double-tap of the hotkey) sum to a much
+        // louder, harsher sound than either alone.
+        player?.stop()
         do {
             let p = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
-            p.volume = 0.35
+            p.volume = 0.18
             p.play()
             player = p
         } catch {
@@ -47,22 +54,34 @@ final class FeedbackSounds {
 
     // MARK: - Tone synthesis (called once at startup, not on hot path)
 
-    private static func synthesizeTone(frequency: Float, duration: Float) -> Data? {
+    /// Synthesises a short chime from one or more notes played in quick
+    /// succession. Each note gets a soft raised-cosine attack (no click) and
+    /// an exponential decay (natural "pluck" tail, not a harsh symmetric
+    /// fade), plus a quiet octave overtone for a warmer, less bare-sine timbre.
+    private static func synthesizeChime(notes: [(frequency: Float, start: Float)], noteDuration: Float) -> Data? {
         let sampleRate = 44_100
-        let numSamples = Int(Float(sampleRate) * duration)
-        let fadeFrames = min(200, numSamples / 4)
+        let totalDuration = (notes.map(\.start).max() ?? 0) + noteDuration
+        let numSamples = Int(Float(sampleRate) * totalDuration)
+        let noteSamples = Int(Float(sampleRate) * noteDuration)
+        let attackSamples = max(1, min(300, noteSamples / 6))
 
-        var samples = [Int16](repeating: 0, count: numSamples)
-        for i in 0..<numSamples {
-            let t = Float(i) / Float(sampleRate)
-            var amp: Float = 0.4
-            if i < fadeFrames {
-                amp *= Float(i) / Float(fadeFrames)
-            } else if i > numSamples - fadeFrames {
-                amp *= Float(numSamples - i) / Float(fadeFrames)
+        var mix = [Float](repeating: 0, count: numSamples)
+        for note in notes {
+            let startSample = Int(note.start * Float(sampleRate))
+            for i in 0..<noteSamples {
+                let sampleIndex = startSample + i
+                guard sampleIndex < numSamples else { break }
+                let t = Float(i) / Float(sampleRate)
+                let attack = i < attackSamples ? (1 - cos(.pi * Float(i) / Float(attackSamples))) / 2 : 1
+                let decay = exp(-4.0 * Float(i) / Float(noteSamples))
+                let envelope = attack * decay
+                let fundamental = sin(2 * .pi * note.frequency * t)
+                let overtone = sin(2 * .pi * note.frequency * 2 * t) * 0.2
+                mix[sampleIndex] += envelope * (fundamental + overtone) * 0.28
             }
-            samples[i] = Int16(amp * sin(2 * .pi * frequency * t) * Float(Int16.max))
         }
+
+        let samples = mix.map { Int16(max(-1, min(1, $0)) * Float(Int16.max)) }
         return buildWAV(samples: samples, sampleRate: sampleRate)
     }
 
