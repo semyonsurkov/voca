@@ -31,5 +31,8 @@
       "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp\")",
       "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main\")"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "code-review-graph"
+  ]
 }
