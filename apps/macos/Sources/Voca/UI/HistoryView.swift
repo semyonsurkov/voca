@@ -45,12 +45,14 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbarRow
+            controls
             Divider()
-            if filtered.isEmpty {
-                emptyState
-            } else {
-                entryList
+            Group {
+                if filtered.isEmpty {
+                    emptyState
+                } else {
+                    entryList
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -71,47 +73,48 @@ struct HistoryView: View {
         }
     }
 
-    // MARK: - Toolbar
+    private var controls: some View {
+        HStack(spacing: VocaTheme.space3) {
+            HStack(spacing: VocaTheme.space2) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Поиск в истории", text: $search)
+                    .textFieldStyle(.plain)
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Очистить поиск")
+                    .accessibilityLabel("Очистить поиск")
+                }
+            }
+            .padding(.horizontal, VocaTheme.space3)
+            .frame(width: 240, height: 30)
+            .background(VocaTheme.surface, in: RoundedRectangle(cornerRadius: VocaTheme.radiusMD))
+            .overlay {
+                RoundedRectangle(cornerRadius: VocaTheme.radiusMD)
+                    .stroke(VocaTheme.border, lineWidth: 1)
+            }
 
-    private var toolbarRow: some View {
-        HStack(spacing: VocaTheme.space2) {
-            searchField
-            filterPicker
+            Spacer(minLength: VocaTheme.space3)
+
+            Picker("Период", selection: $filter) {
+                ForEach(TimeFilter.allCases, id: \.self) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            // Native control — keep the user's system accent, not the brand
+            // tint inherited from MainWindow
+            .tint(VocaTheme.systemAccent)
+            .frame(width: 320)
         }
         .padding(.horizontal, VocaTheme.space4)
-        .padding(.vertical, VocaTheme.space2 + 2)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: VocaTheme.space2) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            TextField("Поиск…", text: $search)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-            if !search.isEmpty {
-                Button { search = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, VocaTheme.space2)
-        .padding(.vertical, VocaTheme.space1 + 2)
-        .background(VocaTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusMD))
-    }
-
-    private var filterPicker: some View {
-        Picker("", selection: $filter) {
-            ForEach(TimeFilter.allCases, id: \.self) { f in
-                Text(f.rawValue).tag(f)
-            }
-        }
-        .pickerStyle(.segmented)
-        .frame(width: 248)
+        .padding(.vertical, VocaTheme.space3)
+        .background(.bar)
     }
 
     // MARK: - List
@@ -121,27 +124,26 @@ struct HistoryView: View {
             LazyVStack(spacing: VocaTheme.space2) {
                 ForEach(filtered) { entry in
                     HistoryCard(entry: entry) { toDelete = entry }
+                        .transition(.opacity)
                 }
             }
             .padding(.horizontal, VocaTheme.space4)
             .padding(.vertical, VocaTheme.space4)
+            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity)
         }
     }
 
     // MARK: - Empty state
 
     private var emptyState: some View {
-        VStack(spacing: VocaTheme.space4) {
-            Image(systemName: search.isEmpty ? "clock" : "magnifyingglass")
-                .font(.system(size: 48))
-                .foregroundStyle(VocaTheme.textMuted)
-            Text(search.isEmpty ? "История пуста" : "Ничего не найдено")
-                .font(.title2)
-                .fontWeight(.semibold)
+        ContentUnavailableView {
+            Label(search.isEmpty ? "История пуста" : "Ничего не найдено",
+                  systemImage: search.isEmpty ? "clock" : "magnifyingglass")
+        } description: {
             Text(search.isEmpty
-                 ? "Начни диктовать — записи появятся здесь"
-                 : "Попробуй другой запрос")
-                .foregroundStyle(.secondary)
+                 ? "Начните диктовку — распознанный текст появится здесь."
+                 : "Измените запрос или выберите другой период.")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -156,6 +158,11 @@ private struct HistoryCard: View {
 
     @State private var expanded = false
     @State private var copied = false
+    @State private var hovered = false
+    @State private var copyHovered = false
+    @State private var deleteHovered = false
+    @State private var expandHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var needsExpand: Bool {
         entry.characterCount > 220 || entry.transcript.contains("\n")
@@ -171,8 +178,14 @@ private struct HistoryCard: View {
             statsRow
         }
         .padding(VocaTheme.space4)
-        .background(VocaTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusLG))
+        .background(
+            RoundedRectangle(cornerRadius: VocaTheme.radiusLG)
+                .fill(hovered ? VocaTheme.surfaceElevated : VocaTheme.surface)
+                .stroke(VocaTheme.border, lineWidth: 1)
+        )
+        .shadow(color: hovered ? VocaTheme.cardShadow : .clear, radius: 8, y: 3)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: hovered)
     }
 
     // MARK: - Header
@@ -181,15 +194,15 @@ private struct HistoryCard: View {
         HStack(alignment: .top, spacing: VocaTheme.space2) {
             VStack(alignment: .leading, spacing: VocaTheme.space1) {
                 Text(relativeTime(entry.createdAt))
-                    .font(.system(size: 11))
+                    .font(VocaTheme.fontCaption)
                     .foregroundStyle(VocaTheme.textMuted)
                 HStack(spacing: VocaTheme.space1) {
                     if let app = entry.targetApp, !app.isEmpty {
-                        chip(app, color: .blue)
+                        chip(app, color: VocaTheme.accentWarm)
                     }
                     chip(
                         entry.transcriptionMode == "offline" ? "Offline" : "Groq",
-                        color: entry.transcriptionMode == "offline" ? .orange : VocaTheme.accent
+                        color: entry.transcriptionMode == "offline" ? VocaTheme.warning : VocaTheme.accent
                     )
                 }
             }
@@ -198,6 +211,10 @@ private struct HistoryCard: View {
                 copyButton
                 deleteButton
             }
+            // Actions surface on hover — the card stays calm otherwise
+            // (copied-state stays visible so the checkmark doesn't vanish)
+            .opacity(hovered || copied ? 1 : 0.55)
+            .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: hovered)
         }
     }
 
@@ -214,10 +231,15 @@ private struct HistoryCard: View {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 12))
                 .foregroundStyle(copied ? VocaTheme.success : .secondary)
-                .animation(.easeOut(duration: 0.15), value: copied)
+                .frame(width: 26, height: 26)
+                .background(.quaternary.opacity(copyHovered ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
+                .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: copied)
         }
         .buttonStyle(.plain)
+        .onHover { copyHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: copyHovered)
         .help("Копировать")
+        .accessibilityLabel(copied ? "Скопировано" : "Копировать текст")
     }
 
     private var deleteButton: some View {
@@ -225,34 +247,48 @@ private struct HistoryCard: View {
             Image(systemName: "trash")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .background(.quaternary.opacity(deleteHovered ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
+        .onHover { deleteHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: deleteHovered)
         .help("Удалить")
+        .accessibilityLabel("Удалить запись")
     }
 
     // MARK: - Text
 
     private var transcriptText: some View {
         Text(entry.transcript)
-            .font(.system(size: 13))
+            .font(VocaTheme.fontBody)
             .foregroundStyle(VocaTheme.textPrimary)
             .lineLimit(expanded ? nil : 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onTapGesture {
                 guard needsExpand else { return }
-                withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick)) { expanded.toggle() }
             }
     }
 
     private var expandToggle: some View {
         Button {
-            withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick)) { expanded.toggle() }
         } label: {
-            Text(expanded ? "Свернуть" : "Показать полностью")
-                .font(.system(size: 11))
-                .foregroundStyle(VocaTheme.accent)
+            HStack(spacing: VocaTheme.space1) {
+                Text(expanded ? "Свернуть" : "Показать полностью")
+                    .font(VocaTheme.fontCaptionMedium)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+            }
+            .foregroundStyle(expandHovered ? VocaTheme.accent : VocaTheme.textSecondary)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { expandHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: expandHovered)
+        .help(expanded ? "Свернуть текст" : "Показать текст полностью")
     }
 
     // MARK: - Stats
@@ -266,9 +302,9 @@ private struct HistoryCard: View {
     }
 
     private func stat(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 10))
-            Text(text).font(.system(size: 11))
+        HStack(spacing: VocaTheme.space1) {
+            Image(systemName: icon).font(.system(size: 12))
+            Text(text).font(VocaTheme.fontCaption)
         }
         .foregroundStyle(VocaTheme.textMuted)
     }
@@ -277,12 +313,12 @@ private struct HistoryCard: View {
 
     private func chip(_ label: String, color: Color) -> some View {
         Text(label)
-            .font(.system(size: 10, weight: .medium))
+            .font(VocaTheme.fontMicro)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(color.opacity(0.15))
             .foregroundStyle(color)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusSM - 2))
     }
 
     private func durationString(_ seconds: Double) -> String {

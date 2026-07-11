@@ -3,6 +3,10 @@ import SwiftUI
 struct MenuBarView: View {
     @Environment(DictationModel.self) private var dictation
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var recordHovered = false
+    @State private var openWindowHovered = false
+    @State private var quitHovered = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,6 +16,7 @@ struct MenuBarView: View {
             Divider()
             if !dictation.lastTranscript.isEmpty {
                 lastTranscriptSection
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 Divider()
             }
             quickLinksSection
@@ -20,67 +25,85 @@ struct MenuBarView: View {
         }
         .frame(width: 280)
         .background(VocaTheme.surface)
+        .tint(VocaTheme.accent)
     }
 
     // MARK: - Sections
 
     private var headerSection: some View {
         HStack {
-            Image(systemName: dictation.isRecording ? "mic.fill" : "mic")
-                .foregroundStyle(dictation.isRecording ? VocaTheme.accent : .secondary)
-                .symbolEffect(.pulse, isActive: dictation.isRecording)
-            Text("Voca")
-                .font(.headline)
+            VocaLogo(size: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Voca").font(.headline)
+                Text(dictation.isRecording ? "Идёт запись" : "Голосовой ввод")
+                    .font(.caption2)
+                    .foregroundStyle(dictation.isRecording ? VocaTheme.accent : .secondary)
+            }
             Spacer()
             Button {
                 openWindow(id: "main")
                 NSApp.activate()
             } label: {
                 Image(systemName: "arrow.up.right.square")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(openWindowHovered ? VocaTheme.textPrimary : .secondary)
+                    .frame(width: 26, height: 26)
+                    .background(.quaternary.opacity(openWindowHovered ? 1 : 0), in: RoundedRectangle(cornerRadius: VocaTheme.radiusSM))
             }
             .buttonStyle(.plain)
+            .onHover { openWindowHovered = $0 }
+            .help("Открыть главное окно")
+            .accessibilityLabel("Открыть главное окно Voca")
         }
-        .padding(.horizontal, VocaTheme.space4)
-        .padding(.vertical, 12)
+        .padding(.horizontal, VocaTheme.space3)
+        .padding(.vertical, VocaTheme.space3)
     }
 
     private var dictationSection: some View {
-        VStack(spacing: VocaTheme.space2) {
-            // Big record button
-            Button {
-                Task {
-                    if dictation.isRecording {
-                        await dictation.stopRecording()
-                    } else {
-                        await dictation.startRecording()
-                    }
+        Button {
+            Task {
+                if dictation.isRecording {
+                    await dictation.stopRecording()
+                } else {
+                    await dictation.startRecording()
                 }
-            } label: {
-                HStack {
-                    if dictation.isBusy {
-                        ProgressView()
-                            .scaleEffect(0.7)
-                            .frame(width: 16, height: 16)
-                    } else {
-                        Image(systemName: dictation.isRecording ? "stop.fill" : "mic.circle.fill")
-                            .font(.system(size: 16))
-                    }
-                    Text(dictation.isRecording ? "Остановить \(dictation.timerDisplay)" : dictationButtonLabel)
-                        .font(.system(size: 14, weight: .medium))
-                }
-                .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PrimaryButtonStyle(isRecording: dictation.isRecording))
-            .disabled(dictation.isTranscribing)
+        } label: {
+            HStack(spacing: VocaTheme.space3) {
+                // Monochrome like the rest of the menu — red only while recording
+                ZStack {
+                    Circle()
+                        .fill(dictation.isRecording ? AnyShapeStyle(VocaTheme.recording) : AnyShapeStyle(.quaternary))
+                    if dictation.isTranscribing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: dictation.isRecording ? "stop.fill" : "mic.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(dictation.isRecording ? VocaTheme.textOnAccent : VocaTheme.textPrimary)
+                    }
+                }
+                .frame(width: 32, height: 32)
 
-            // Status / hotkey hint
-            Text(dictation.isRecording ? "" : "Удерживай ⌃⌥ для записи")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(height: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(dictation.isRecording ? "Остановить запись" : dictationButtonLabel)
+                        .font(VocaTheme.fontBodyMedium)
+                    Text(dictation.isRecording ? dictation.timerDisplay : "Удерживайте ⌃⌥")
+                        .font(VocaTheme.fontCaption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(maxWidth: .infinity)
         }
-        .padding(VocaTheme.space4)
+        .buttonStyle(CompactRecordButtonStyle(
+            isRecording: dictation.isRecording,
+            isHovered: recordHovered
+        ))
+        .disabled(dictation.isTranscribing)
+        .onHover { recordHovered = $0 }
+        .padding(VocaTheme.space3)
     }
 
     private var lastTranscriptSection: some View {
@@ -89,7 +112,7 @@ struct MenuBarView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(dictation.lastTranscript)
-                .font(.system(size: 13))
+                .font(VocaTheme.fontBody)
                 .lineLimit(3)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,8 +123,7 @@ struct MenuBarView: View {
                     .foregroundStyle(VocaTheme.textMuted)
             }
         }
-        .padding(.horizontal, VocaTheme.space4)
-        .padding(.vertical, VocaTheme.space2)
+        .padding(VocaTheme.space3)
     }
 
     private var quickLinksSection: some View {
@@ -109,7 +131,7 @@ struct MenuBarView: View {
             MenuBarLink(title: "История", systemImage: "clock", action: .main)
             MenuBarLink(title: "Настройки", systemImage: "gearshape", action: .settings)
         }
-        .padding(.vertical, VocaTheme.space1)
+        .padding(VocaTheme.space2)
     }
 
     private var quitButton: some View {
@@ -117,9 +139,13 @@ struct MenuBarView: View {
             NSApp.terminate(nil)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(quitHovered ? VocaTheme.textPrimary : .secondary)
         .font(.caption)
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .padding(.vertical, VocaTheme.space2)
+        .onHover { quitHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: quitHovered)
     }
 
     // MARK: - Helpers
@@ -145,6 +171,8 @@ struct MenuBarLink: View {
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
@@ -153,40 +181,56 @@ struct MenuBarLink: View {
                 openWindow(id: "main")
                 NSApp.activate()
             case .settings:
+                openWindow(id: "main")
+                NSApp.activate()
                 openSettings()
             }
         } label: {
             HStack {
                 Image(systemName: systemImage)
                     .frame(width: 16)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(hovered ? VocaTheme.textPrimary : VocaTheme.textSecondary)
                 Text(title)
                 Spacer()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, VocaTheme.space3)
+            .padding(.vertical, VocaTheme.space1 + 2)
             .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: VocaTheme.radiusSM)
+                    .fill(hovered ? VocaTheme.surfaceElevated : .clear)
+                    .padding(.horizontal, VocaTheme.space1)
+            )
         }
         .buttonStyle(.plain)
+        .foregroundStyle(VocaTheme.textPrimary)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: hovered)
     }
 }
 
-// MARK: - PrimaryButtonStyle
+// MARK: - Record button
 
-struct PrimaryButtonStyle: ButtonStyle {
-    var isRecording: Bool = false
+private struct CompactRecordButtonStyle: ButtonStyle {
+    let isRecording: Bool
+    let isHovered: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, VocaTheme.space4)
-            .padding(.vertical, 10)
+            .padding(VocaTheme.space3)
             .background(
-                (isRecording ? Color.red : VocaTheme.accent)
-                    .opacity(configuration.isPressed ? 0.8 : 1.0)
+                RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous)
+                    .fill(isHovered ? VocaTheme.surfaceElevated : VocaTheme.background)
             )
-            .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusMD))
+            .overlay {
+                RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous)
+                    .stroke(isRecording ? VocaTheme.recording.opacity(0.45) : VocaTheme.border, lineWidth: 1)
+            }
+            .foregroundStyle(VocaTheme.textPrimary)
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.48)
+            .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: configuration.isPressed || isHovered)
     }
 }

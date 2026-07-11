@@ -9,8 +9,8 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .history: return "clock"
-        case .stats: return "chart.bar"
+        case .history: return "clock.arrow.circlepath"
+        case .stats: return "chart.bar.xaxis"
         case .settings: return "gearshape"
         }
     }
@@ -18,198 +18,169 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
 struct MainWindow: View {
     @State private var selection: SidebarItem? = .history
+    @State private var isSidebarVisible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        NavigationSplitView {
-            List(SidebarItem.allCases, selection: $selection) { item in
-                Label(item.rawValue, systemImage: item.systemImage)
-                    .tag(item)
+        HStack(spacing: 0) {
+            if isSidebarVisible {
+                sidebar
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
             }
-            .navigationTitle("Voca")
-            .listStyle(.sidebar)
-        } detail: {
+            detail
+        }
+        // Sidebar toggle lives in the window toolbar next to the traffic
+        // lights — the standard macOS placement (Finder, Notes, Safari)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionStandard)) {
+                        isSidebarVisible.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.leading")
+                }
+                .help(isSidebarVisible ? "Скрыть боковую панель" : "Показать боковую панель")
+                .accessibilityLabel(isSidebarVisible ? "Скрыть боковую панель" : "Показать боковую панель")
+            }
+        }
+        .tint(VocaTheme.accent)
+        .frame(minWidth: 840, minHeight: 560)
+        .onReceive(NotificationCenter.default.publisher(for: .vocaOpenMainWindow)) { note in
+            guard let screen = note.userInfo?["screen"] as? String else { return }
+            switch screen {
+            case "history": selection = .history
+            case "stats": selection = .stats
+            case "settings": selection = .settings
+            default: break
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            sidebarBrand
+
+            VStack(spacing: VocaTheme.space1) {
+                ForEach(SidebarItem.allCases) { item in
+                    MainSidebarRow(
+                        item: item,
+                        isSelected: selection == item,
+                        onSelect: { selection = item }
+                    )
+                }
+            }
+            .padding(.horizontal, VocaTheme.space2)
+
+            Spacer(minLength: VocaTheme.space4)
+
+            hotkeyHint
+        }
+        .frame(width: 208)
+        .background(VocaTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous)
+                .stroke(VocaTheme.borderStrong, lineWidth: 1)
+        }
+        .padding(VocaTheme.space2)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        Group {
             switch selection {
             case .history:
                 HistoryView()
             case .stats:
-                StatsPlaceholderView()
+                StatsView()
             case .settings:
                 SettingsView()
             case nil:
-                Text("Выбери раздел")
+                ContentUnavailableView("Выберите раздел", systemImage: "sidebar.left")
+            }
+        }
+        .id(selection)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(VocaTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous)
+                .stroke(VocaTheme.borderStrong, lineWidth: 1)
+        }
+        .padding(VocaTheme.space2)
+    }
+
+    private var sidebarBrand: some View {
+        HStack(spacing: VocaTheme.space3) {
+            VocaLogo(size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Voca")
+                    .font(VocaTheme.fontTitle)
+                Text("Голосовой ввод")
+                    .font(VocaTheme.fontCaption)
                     .foregroundStyle(.secondary)
             }
+            Spacer()
         }
-        .frame(minWidth: 800, minHeight: 500)
-    }
-}
-
-// MARK: - Settings
-
-struct SettingsView: View {
-    @State private var groqKey: String = ""
-    @State private var groqKeySaved = false
-    @ObservedObject private var prefs = Preferences.shared
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: VocaTheme.space6) {
-                apiKeysSection
-                Divider()
-                dictationSection
-                Divider()
-                hotkeyHintSection
-            }
-            .padding(VocaTheme.space6)
-            .frame(maxWidth: 600, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Настройки")
-        .onAppear {
-            groqKey = ProviderKeys.get(.groq) ?? ""
-            groqKeySaved = !groqKey.isEmpty
-        }
+        .padding(.horizontal, VocaTheme.space3)
+        .padding(.top, VocaTheme.space2)
+        .padding(.bottom, VocaTheme.space4)
     }
 
-    // MARK: - Sections
-
-    private var apiKeysSection: some View {
-        VStack(alignment: .leading, spacing: VocaTheme.space4) {
-            sectionHeader(
-                icon: "key.fill",
-                title: "API-ключи",
-                subtitle: "Ключи хранятся в защищённом Keychain macOS"
-            )
-
-            groqKeyRow
-        }
-    }
-
-    private var groqKeyRow: some View {
-        VStack(alignment: .leading, spacing: VocaTheme.space2) {
-            HStack {
-                Text("Groq")
-                    .font(.system(size: 14, weight: .medium))
-                if groqKeySaved {
-                    Text("• Настроен")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
-
-            HStack(spacing: VocaTheme.space2) {
-                SecureField("gsk_…", text: $groqKey)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: groqKey) { _, _ in groqKeySaved = false }
-
-                Button(groqKeySaved ? "Сохранено ✓" : "Сохранить") {
-                    let trimmed = groqKey.trimmingCharacters(in: .whitespaces)
-                    ProviderKeys.set(trimmed, for: .groq)
-                    groqKeySaved = true
-                }
-                .disabled(groqKey.trimmingCharacters(in: .whitespaces).isEmpty || groqKeySaved)
-                .buttonStyle(.borderedProminent)
-                .tint(groqKeySaved ? .green : VocaTheme.accent)
-            }
-
-            Link("Получить ключ → console.groq.com",
-                 destination: URL(string: "https://console.groq.com/keys")!)
-                .font(.caption)
+    private var hotkeyHint: some View {
+        HStack(spacing: VocaTheme.space2) {
+            Image(systemName: "mic.fill")
+                .font(VocaTheme.fontCaption)
                 .foregroundStyle(VocaTheme.accent)
-        }
-        .padding(VocaTheme.space4)
-        .background(
-            RoundedRectangle(cornerRadius: VocaTheme.radiusMD)
-                .fill(Color.white.opacity(0.04))
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private var dictationSection: some View {
-        VStack(alignment: .leading, spacing: VocaTheme.space4) {
-            sectionHeader(
-                icon: "waveform",
-                title: "Диктовка",
-                subtitle: "Поведение после распознавания"
-            )
-
-            Toggle(isOn: $prefs.autoSend) {
-                VStack(alignment: .leading, spacing: VocaTheme.space1) {
-                    Text("Отправлять Enter после вставки")
-                        .font(.system(size: 14))
-                    Text("Нажимает Return сразу после вставки текста — удобно для мессенджеров")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.switch)
-        }
-    }
-
-    private var hotkeyHintSection: some View {
-        VStack(alignment: .leading, spacing: VocaTheme.space4) {
-            sectionHeader(
-                icon: "command",
-                title: "Хоткей диктовки",
-                subtitle: "Push-to-talk — удерживай для записи, отпусти для распознавания"
-            )
-
-            HStack(spacing: VocaTheme.space2) {
-                hotkeyChip("⌃ Control")
-                Text("+")
-                    .foregroundStyle(.secondary)
-                hotkeyChip("⌥ Option")
-                Text("(удержание)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text("Или используй кнопку записи в попапе меню-бара.")
-                .font(.caption)
+            Text("Удерживайте")
                 .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Text("⌃⌥")
+                .font(VocaTheme.fontCaptionMedium)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
         }
-    }
-
-    // MARK: - Helpers
-
-    private func sectionHeader(icon: String, title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: VocaTheme.space1) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 15, weight: .semibold))
-            Text(subtitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func hotkeyChip(_ label: String) -> some View {
-        Text(label)
-            .font(.system(size: 12, weight: .medium, design: .monospaced))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: VocaTheme.radiusSM)
-                    .fill(Color.white.opacity(0.08))
-                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
-            )
+        .font(VocaTheme.fontCaption)
+        .padding(VocaTheme.space3)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
-// MARK: - Placeholder screens (filled in Phase 3)
+private struct MainSidebarRow: View {
+    let item: SidebarItem
+    let isSelected: Bool
+    let onSelect: () -> Void
 
-struct StatsPlaceholderView: View {
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        VStack(spacing: VocaTheme.space4) {
-            Image(systemName: "chart.bar")
-                .font(.system(size: 48))
-                .foregroundStyle(VocaTheme.textMuted)
-            Text("Статистика")
-                .font(.title2)
-                .fontWeight(.semibold)
-            Text("Данные появятся после первых диктовок")
-                .foregroundStyle(.secondary)
+        Button(action: onSelect) {
+            Label(item.rawValue, systemImage: item.systemImage)
+                .symbolRenderingMode(.monochrome)
+                .font(VocaTheme.fontBodyMedium)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, VocaTheme.space3)
+                .frame(height: 40)
+                .contentShape(Rectangle())
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: VocaTheme.radiusMD, style: .continuous)
+                            .fill(VocaTheme.accentGradient)
+                    } else if isHovered {
+                        RoundedRectangle(cornerRadius: VocaTheme.radiusMD, style: .continuous)
+                            .fill(VocaTheme.surfaceElevated)
+                    }
+                }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Статистика")
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? VocaTheme.textOnAccent : VocaTheme.textPrimary)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: isHovered)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
+

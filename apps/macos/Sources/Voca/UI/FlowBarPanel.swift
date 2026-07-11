@@ -4,11 +4,10 @@ import AppKit
 // MARK: - Panel sizes per state
 
 private enum FlowBarSize {
-    // Fixed width — pill never resizes when state changes, only content crossfades
-    static let pill = NSSize(width: 168, height: 36)
-    static let idle = pill
-    static let recording = pill
-    static let transcribing = pill
+    static let compact = NSSize(width: 176, height: 40)
+    static let idle = compact
+    static let recording = compact
+    static let transcribing = compact
 }
 
 // MARK: - NSPanel
@@ -21,8 +20,6 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
     static let shared = FlowBarPanel()
 
     private var hostingView: NSHostingView<FlowBarView>?
-    private var effectView: NSVisualEffectView?
-    private var isResizing = false
 
     private static let capsuleRadius: CGFloat = FlowBarSize.idle.height / 2
 
@@ -37,6 +34,9 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
         level = .floating
         isOpaque = false
         backgroundColor = .clear
+        // Dark HUD regardless of system theme — SwiftUI's .colorScheme
+        // doesn't reach the AppKit NSVisualEffectView material
+        appearance = NSAppearance(named: .darkAqua)
         hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         hidesOnDeactivate = false
@@ -56,7 +56,7 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
 
         // SwiftUI content — background: clear (NSVisualEffectView handles fill)
         let hosting = NSHostingView(
-            rootView: FlowBarView(dictation: dictation, panel: self)
+            rootView: FlowBarView(dictation: dictation)
         )
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = .clear
@@ -64,7 +64,6 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
 
         blur.addSubview(hosting)
         contentView = blur
-        effectView = blur
         hostingView = hosting
 
         restorePosition()
@@ -79,31 +78,9 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
         orderOut(nil)
     }
 
-    // MARK: - Resize (center-X anchored, animated)
-
-    func resize(to size: NSSize) {
-        let centerX = frame.midX
-        let y = frame.minY
-        let newFrame = NSRect(
-            x: centerX - size.width / 2,
-            y: y,
-            width: size.width,
-            height: size.height
-        )
-        isResizing = true
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.2
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            self.setFrame(newFrame, display: true, animate: true)
-        }, completionHandler: {
-            DispatchQueue.main.async { self.isResizing = false }
-        })
-    }
-
     // MARK: - NSWindowDelegate — save position on user drag
 
     func windowDidMove(_ notification: Notification) {
-        guard !isResizing else { return }
         savePosition()
     }
 
@@ -146,22 +123,19 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
 
 struct FlowBarView: View {
     let dictation: DictationModel
-    let panel: FlowBarPanel
+
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         pillContent
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-            .onChange(of: dictation.state) { _, newState in
-                switch newState {
-                case .idle, .done, .error:
-                    panel.resize(to: FlowBarSize.idle)
-                case .recording:
-                    panel.resize(to: FlowBarSize.recording)
-                case .transcribing:
-                    panel.resize(to: FlowBarSize.transcribing)
-                }
-            }
+            .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+            // The flow bar is a dark HUD in both themes (Wispr style) —
+            // it floats above arbitrary content, so it never goes light
+            .colorScheme(.dark)
+            .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionStandard), value: dictation.state)
     }
 
     @ViewBuilder
@@ -183,60 +157,114 @@ struct FlowBarView: View {
 
     @State private var idleHovered = false
     @State private var gearHovered = false
+    @State private var recordingHovered = false
 
     private var idleView: some View {
         HStack(spacing: 0) {
+            // Record button stretches across the pill — a click anywhere
+            // (except the gear) starts dictation
             Button {
                 Task { await dictation.startRecording() }
             } label: {
                 HStack(spacing: VocaTheme.space1 + 3) {
-                    VocaLogo(size: 20)
-                    Text("Voca")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(idleHovered ? 1.0 : 0.85))
+                    idleStatusIcon
+                    Text(idleStatusTitle)
+                        .font(VocaTheme.fontBodyMedium)
+                        .foregroundStyle(idleHovered ? VocaTheme.hudText : VocaTheme.hudTextMuted)
+                    Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { idleHovered = $0 }
-            .animation(.easeOut(duration: 0.15), value: idleHovered)
-            .help("Нажми для записи")
-
-            Spacer()
+            .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: idleHovered)
+            .help(idleHelp)
 
             Button {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                // showSettingsWindow: selector is dead on macOS 14+ —
+                // the openSettings environment action is the supported way
+                openWindow(id: "main")
                 NSApp.activate()
+                openSettings()
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(gearHovered ? 0.9 : 0.55))
-                    .animation(.easeOut(duration: 0.15), value: gearHovered)
+                    .font(VocaTheme.fontCaptionMedium)
+                    .foregroundStyle(gearHovered ? VocaTheme.hudIcon : VocaTheme.hudIconMuted)
+                    .frame(width: 26, height: 26)
+                    .background(gearHovered ? VocaTheme.hudHoverFill : .clear, in: Circle())
+                    .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: gearHovered)
             }
             .buttonStyle(.plain)
             .onHover { gearHovered = $0 }
             .help("Настройки")
+            .accessibilityLabel("Открыть настройки")
         }
+    }
+
+    @ViewBuilder
+    private var idleStatusIcon: some View {
+        switch dictation.state {
+        case .done:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(VocaTheme.success)
+        case .error:
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(VocaTheme.error)
+        default:
+            VocaLogo(size: 22)
+        }
+    }
+
+    private var idleStatusTitle: String {
+        switch dictation.state {
+        case .done: return "Готово"
+        case .error: return "Ошибка"
+        default: return "Voca"
+        }
+    }
+
+    private var idleHelp: String {
+        if case .error(let message) = dictation.state { return message }
+        return "Нажмите для записи"
     }
 
     // MARK: - Recording — waveform + timer + stop
 
+    // The whole pill is one stop button — no need to aim at the small circle.
+    // The red circle stays as the visual anchor.
     private var recordingView: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "mic.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(VocaTheme.accent)
-                .symbolEffect(.pulse, isActive: true)
+        Button {
+            Task { await dictation.stopRecording() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "mic.fill")
+                    .font(VocaTheme.fontCaption)
+                    .foregroundStyle(VocaTheme.accent)
+                    .symbolEffect(.pulse, isActive: true)
 
-            WaveformView(level: dictation.rmsLevel, isActive: true)
-                .frame(width: 32, height: 16)
+                WaveformView(level: dictation.rmsLevel, isActive: true)
+                    .frame(width: 32, height: 16)
 
-            Text(dictation.timerDisplay)
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white)
-                .frame(width: 32, alignment: .leading)
+                Text(dictation.timerDisplay)
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(VocaTheme.hudText)
+                    .frame(width: 32, alignment: .leading)
 
-            stopButton
+                Spacer(minLength: 0)
+
+                stopCircle
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .background(recordingHovered ? VocaTheme.hudHoverFillFaint : .clear, in: Capsule())
         }
+        .buttonStyle(.plain)
+        .onHover { recordingHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: recordingHovered)
+        .help("Клик, ⌃⌥ — остановить · Esc — отменить")
     }
 
     // MARK: - Transcribing
@@ -249,24 +277,18 @@ struct FlowBarView: View {
                 .colorScheme(.dark)
             Text("Распознаю…")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(VocaTheme.hudText)
         }
     }
 
-    // MARK: - Stop button
+    // MARK: - Stop anchor (whole pill is the button)
 
-    private var stopButton: some View {
-        Button {
-            Task { await dictation.stopRecording() }
-        } label: {
-            Image(systemName: "stop.fill")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.red))
-        }
-        .buttonStyle(.plain)
-        .help("Остановить запись")
+    private var stopCircle: some View {
+        Image(systemName: "stop.fill")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(VocaTheme.textOnAccent)
+            .frame(width: 22, height: 22)
+            .background(Circle().fill(VocaTheme.recording))
     }
 }
 
@@ -277,6 +299,7 @@ struct WaveformView: View {
     let isActive: Bool
 
     private let barCount = 5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 2) {
@@ -284,10 +307,7 @@ struct WaveformView: View {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(VocaTheme.accent)
                     .frame(width: 3, height: barHeight(for: i))
-                    .animation(
-                        .easeInOut(duration: 0.15).delay(Double(i) * 0.02),
-                        value: level
-                    )
+                    .animation(reduceMotion ? nil : .linear(duration: 0.06), value: level)
             }
         }
     }

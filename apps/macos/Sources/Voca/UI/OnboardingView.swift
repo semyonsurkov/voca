@@ -51,7 +51,7 @@ struct OnboardingView: View {
                 continueButton
             }
         }
-        .frame(width: 480, height: 560)
+        .frame(width: 520, height: 590)
         .task { refresh() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -62,17 +62,19 @@ struct OnboardingView: View {
 
     // MARK: - Header
 
+    private let heroLogoSize: CGFloat = 68
+
     private var headerSection: some View {
         VStack(spacing: VocaTheme.space2) {
-            VocaLogo(size: 64)
+            VocaLogo(size: heroLogoSize)
                 .padding(.top, 44)
 
             Text("Добро пожаловать в Voca")
-                .font(.system(size: 22, weight: .bold))
+                .font(VocaTheme.fontDisplay)
                 .foregroundStyle(VocaTheme.textPrimary)
 
             Text("Выдайте разрешения для полноценной работы")
-                .font(.system(size: 13))
+                .font(VocaTheme.fontBody)
                 .foregroundStyle(VocaTheme.textSecondary)
         }
         .padding(.bottom, 28)
@@ -92,7 +94,7 @@ struct OnboardingView: View {
             )
             PermissionCard(
                 icon: "accessibility",
-                iconColor: .blue,
+                iconColor: VocaTheme.accentWarm,
                 title: "Универсальный доступ",
                 description: "Вставка текста (⌘V) в активное приложение",
                 status: ax,
@@ -100,40 +102,76 @@ struct OnboardingView: View {
             )
             PermissionCard(
                 icon: "keyboard.fill",
-                iconColor: .purple,
+                iconColor: VocaTheme.accent,
                 title: "Мониторинг ввода",
                 description: "Глобальный хоткей push-to-talk для записи",
                 status: im,
                 deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
             )
+
+            Text("После выдачи разрешений хоткей ⌃⌥ включится сам — перезапуск не нужен")
+                .font(VocaTheme.fontCaption)
+                .foregroundStyle(VocaTheme.textMuted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, VocaTheme.space2)
+
+            Text("Разрешения: \(grantedCount) из 3")
+                .font(VocaTheme.fontCaptionMedium)
+                .foregroundStyle(grantedCount == 3 ? VocaTheme.success : VocaTheme.textSecondary)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, VocaTheme.space6)
     }
 
     // MARK: - Continue
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var continueButton: some View {
-        Button {
-            onboardingCompleted = true
-            NotificationCenter.default.post(name: .vocaOnboardingCompleted, object: nil)
-        } label: {
-            Text("Продолжить")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
-                .background(
-                    LinearGradient(
-                        colors: [VocaTheme.accent, VocaTheme.accentWarm],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusMD))
+        VStack(spacing: VocaTheme.space3) {
+            if grantedCount == 3 {
+                hotkeyReadyHint
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))
+            }
+
+            Button {
+                onboardingCompleted = true
+                NotificationCenter.default.post(name: .vocaOnboardingCompleted, object: nil)
+            } label: {
+                Text("Продолжить")
+                    .font(VocaTheme.fontBodyMedium)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(VocaTheme.accent)
+            .controlSize(.large)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 24)
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionStandard), value: grantedCount == 3)
+        .padding(.horizontal, VocaTheme.space6)
         .padding(.bottom, 28)
+    }
+
+    /// Shown once all three permissions are granted — makes the push-to-talk
+    /// combo impossible to miss, right before the user leaves onboarding.
+    private var hotkeyReadyHint: some View {
+        HStack(spacing: VocaTheme.space2) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(VocaTheme.success)
+            Text("Готово! Удерживайте")
+                .foregroundStyle(VocaTheme.textPrimary)
+            Text("⌃⌥")
+                .font(VocaTheme.fontCaptionMedium)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(VocaTheme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+                .foregroundStyle(VocaTheme.accent)
+            Text("для диктовки")
+                .foregroundStyle(VocaTheme.textPrimary)
+        }
+        .font(VocaTheme.fontCaptionMedium)
+        .padding(.vertical, VocaTheme.space2)
+        .frame(maxWidth: .infinity)
+        .background(VocaTheme.success.opacity(0.08), in: RoundedRectangle(cornerRadius: VocaTheme.radiusMD))
     }
 
     // MARK: - Permissions
@@ -142,6 +180,10 @@ struct OnboardingView: View {
         mic = micStatus()
         ax = axStatus()
         im = inputMonitoringStatus()
+    }
+
+    private var grantedCount: Int {
+        [mic, ax, im].filter(\.isGranted).count
     }
 
     private func requestMicrophone() {
@@ -162,13 +204,12 @@ private struct PermissionCard: View {
 
     var deepLink: String? = nil
     var onTap: (() -> Void)? = nil
-
-    @State private var buttonHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: VocaTheme.space4) {
             Image(systemName: icon)
-                .font(.system(size: 18))
+                .font(.system(size: 20))
                 .foregroundStyle(iconColor)
                 .frame(width: 42, height: 42)
                 .background(iconColor.opacity(0.12))
@@ -176,10 +217,10 @@ private struct PermissionCard: View {
 
             VStack(alignment: .leading, spacing: VocaTheme.space1) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(VocaTheme.fontBodyMedium)
                     .foregroundStyle(VocaTheme.textPrimary)
                 Text(description)
-                    .font(.system(size: 11))
+                    .font(VocaTheme.fontCaption)
                     .foregroundStyle(VocaTheme.textSecondary)
                     .lineLimit(2)
             }
@@ -197,8 +238,12 @@ private struct PermissionCard: View {
         }
         .padding(VocaTheme.space4)
         .background(VocaTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusLG))
-        .animation(.easeOut(duration: 0.2), value: status)
+        .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: VocaTheme.radiusLG, style: .continuous)
+                .stroke(VocaTheme.border, lineWidth: 1)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionStandard), value: status)
     }
 
     private var actionButton: some View {
@@ -210,15 +255,9 @@ private struct PermissionCard: View {
             }
         } label: {
             Text("Разрешить")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(VocaTheme.textPrimary)
-                .padding(.horizontal, VocaTheme.space2)
-                .padding(.vertical, VocaTheme.space1)
-                .background(buttonHovered ? VocaTheme.textMuted.opacity(0.2) : VocaTheme.surfaceElevated)
-                .clipShape(RoundedRectangle(cornerRadius: VocaTheme.radiusSM))
-                .animation(.easeOut(duration: 0.15), value: buttonHovered)
+                .font(VocaTheme.fontCaptionMedium)
         }
-        .buttonStyle(.plain)
-        .onHover { buttonHovered = $0 }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 }
