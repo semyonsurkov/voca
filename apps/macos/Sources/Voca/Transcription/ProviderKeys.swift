@@ -49,8 +49,9 @@ enum ProviderKeys {
         return key
     }
 
-    static func set(_ key: String, for provider: Provider) {
-        guard let data = key.data(using: .utf8) else { return }
+    @discardableResult
+    static func set(_ key: String, for provider: Provider) -> Bool {
+        guard let data = key.data(using: .utf8) else { return false }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,
@@ -65,10 +66,13 @@ enum ProviderKeys {
             let addStatus = SecItemAdd(newItem as CFDictionary, nil)
             if addStatus != errSecSuccess {
                 keychainLogger.error("Keychain add failed for \(provider.rawValue): \(addStatus)")
+                return false
             }
         } else if status != errSecSuccess {
             keychainLogger.error("Keychain update failed for \(provider.rawValue): \(status)")
+            return false
         }
+        return true
     }
 
     static func delete(_ provider: Provider) {

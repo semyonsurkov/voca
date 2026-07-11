@@ -75,12 +75,13 @@ final class TranscriptionService {
         guard let apiKey = ProviderKeys.get(.openai) else {
             throw TranscriptionError.noApiKey
         }
-        // OpenAI uses the same API shape as Groq
+        // OpenAI uses the same API shape as Groq — only the host differs
         let result = try await GroqTranscriber.transcribe(
             audioData: recording.audioData,
             model: model,
             language: language,
-            apiKey: apiKey
+            apiKey: apiKey,
+            endpoint: GroqTranscriber.openAIEndpoint
         )
         return normalize(result.text)
     }

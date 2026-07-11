@@ -1,0 +1,370 @@
+import SwiftUI
+
+private enum SettingsPage: String, CaseIterable, Identifiable {
+    case general = "Основные"
+    case dictation = "Диктовка"
+    case providers = "Провайдеры"
+    case appearance = "Оформление"
+
+    var id: Self { self }
+
+    var icon: String {
+        switch self {
+        case .general: return "gearshape"
+        case .dictation: return "waveform"
+        case .providers: return "key"
+        case .appearance: return "circle.lefthalf.filled"
+        }
+    }
+}
+
+struct SettingsView: View {
+    @State private var page: SettingsPage = .general
+    @State private var groqKey = ""
+    @State private var savedKey = ""
+    @State private var keyError: String?
+    @State private var launchAtLoginError: String?
+    @ObservedObject private var prefs = Preferences.shared
+    @ObservedObject private var l10n = LocalizationManager.shared
+    @AppStorage("theme") private var theme: AppTheme = .auto
+    @AppStorage("recognition_language") private var recognitionLanguage: RecognitionLanguage = .auto
+    @AppStorage("dictation_sound_effects") private var soundEffects = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
+
+    // No inner sidebar — the main window already has one; sections live in
+    // a horizontal tab row that works both embedded and in the ⌘, window.
+    var body: some View {
+        VStack(spacing: 0) {
+            pageTabs
+            Divider()
+            detail
+                .id(page)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 5)))
+                .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: page)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(VocaTheme.contentBackground)
+        .navigationTitle("Настройки")
+        .onAppear {
+            savedKey = ProviderKeys.get(.groq) ?? ""
+            groqKey = savedKey
+            // System state is the source of truth — the cached AppStorage
+            // bool can drift (e.g. user removed Voca from Login Items by hand).
+            prefs.launchAtLogin = LaunchAtLogin.isEnabled
+        }
+    }
+
+    private var pageTabs: some View {
+        HStack(spacing: VocaTheme.space1) {
+            ForEach(SettingsPage.allCases) { item in
+                SettingsTab(
+                    item: item,
+                    isSelected: page == item,
+                    onSelect: { page = item }
+                )
+            }
+        }
+        .padding(.horizontal, VocaTheme.space3)
+        .padding(.vertical, VocaTheme.space2)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch page {
+        case .general:
+            pageContainer(title: "Основные", subtitle: "Поведение приложения и горячая клавиша") {
+                settingsGroup(title: "Язык и поведение") {
+                    settingRow("Язык интерфейса", "Меняется мгновенно, без перезапуска") {
+                        Picker("", selection: Binding(
+                            get: { l10n.language },
+                            set: { l10n.setLanguage($0) }
+                        )) {
+                            ForEach(AppLanguage.allCases, id: \.self) { item in
+                                Text(item.displayName).tag(item)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 150)
+                    }
+                    rowDivider
+                    settingRow("Отправлять Enter", "После вставки текста в активное приложение") {
+                        Toggle("", isOn: $prefs.autoSend).labelsHidden().toggleStyle(.switch)
+                    }
+                    rowDivider
+                    settingRow("Звуки диктовки", "Сигналы начала и окончания записи") {
+                        Toggle("", isOn: $soundEffects).labelsHidden().toggleStyle(.switch)
+                    }
+                }
+
+                settingsGroup(title: "Запуск и Dock") {
+                    settingRow("Запуск при входе", "Открывать Voca автоматически при входе в систему") {
+                        Toggle("", isOn: launchAtLoginBinding).labelsHidden().toggleStyle(.switch)
+                    }
+                    rowDivider
+                    settingRow("Показывать в Dock", "Иконка приложения в Dock и переключателе задач") {
+                        Toggle("", isOn: showInDockBinding).labelsHidden().toggleStyle(.switch)
+                    }
+                    if let launchAtLoginError {
+                        rowDivider
+                        Label(launchAtLoginError, systemImage: "exclamationmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(VocaTheme.error)
+                            .padding(14)
+                    }
+                }
+
+                settingsGroup(title: "Горячая клавиша") {
+                    HotkeyRecorder()
+                        .padding(14)
+                    rowDivider
+                    Text("Esc отменяет текущую запись. Клик по плавающей панели запускает и останавливает диктовку.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(14)
+                }
+            }
+
+        case .dictation:
+            pageContainer(title: "Диктовка", subtitle: "Язык и параметры распознавания") {
+                settingsGroup {
+                    settingRow("Язык распознавания", "Автоматическое определение подходит для нескольких языков") {
+                        Picker("", selection: $recognitionLanguage) {
+                            ForEach(RecognitionLanguage.allCases, id: \.self) { language in
+                                Text(LocalizedStringKey(language.displayName)).tag(language)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 150)
+                    }
+                }
+
+                settingsGroup(title: "Режим распознавания") {
+                    HStack(spacing: 8) {
+                        modeSegment("Online", isSelected: true, disabled: false)
+                        modeSegment("Offline", isSelected: false, disabled: true)
+                    }
+                    .padding(14)
+                    rowDivider
+                    Text("Офлайн-режим (Whisper) появится в одном из следующих обновлений.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(14)
+                }
+            }
+
+        case .providers:
+            pageContainer(title: "Провайдеры", subtitle: "Подключение сервисов распознавания") {
+                settingsGroup(title: "Groq") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label(keyIsSaved ? "Подключён" : "API-ключ", systemImage: keyIsSaved ? "checkmark.circle.fill" : "key")
+                                .foregroundStyle(keyIsSaved ? VocaTheme.success : VocaTheme.textPrimary)
+                            Spacer()
+                            Link("Получить ключ", destination: URL(string: "https://console.groq.com/keys")!)
+                        }
+                        HStack(spacing: 8) {
+                            SecureField("gsk_…", text: $groqKey)
+                                .textFieldStyle(.roundedBorder)
+                            Button(keyIsSaved ? "Сохранено" : "Сохранить") { saveKey() }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(groqKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || keyIsSaved)
+                        }
+                        Text("Ключ хранится локально в защищённом Keychain macOS.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let keyError {
+                            Label(keyError, systemImage: "exclamationmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(VocaTheme.error)
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+
+        case .appearance:
+            pageContainer(title: "Оформление", subtitle: "Внешний вид Voca") {
+                settingsGroup {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Тема").font(.body.weight(.medium))
+                        Picker("Тема", selection: $theme) {
+                            ForEach(AppTheme.allCases, id: \.self) { item in
+                                Label(LocalizedStringKey(item.displayName), systemImage: themeIcon(item)).tag(item)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        Text("Автоматическая тема следует настройкам оформления macOS.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(14)
+                }
+            }
+        }
+    }
+
+    private func pageContainer<Content: View>(
+        title: String,
+        subtitle: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LocalizedStringKey(title)).font(.title2.weight(.semibold))
+                    Text(LocalizedStringKey(subtitle)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                content()
+            }
+            .padding(28)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+    }
+
+    private func settingsGroup<Content: View>(
+        title: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Text(LocalizedStringKey(title.uppercased()))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(VocaTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(VocaTheme.border, lineWidth: 1)
+        }
+    }
+
+    private func settingRow<Control: View>(
+        _ title: String,
+        _ subtitle: String,
+        @ViewBuilder control: () -> Control
+    ) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(LocalizedStringKey(title)).font(.body.weight(.medium))
+                Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 20)
+            control()
+        }
+        .padding(14)
+    }
+
+    private var rowDivider: some View {
+        Divider().padding(.leading, 14)
+    }
+
+    /// Online/Offline segment for the Dictation page — Offline is disabled
+    /// (no on-device Whisper yet), so this is a plain two-button row rather
+    /// than a native segmented Picker (which can't disable a single segment).
+    private func modeSegment(_ title: String, isSelected: Bool, disabled: Bool) -> some View {
+        Text(LocalizedStringKey(title))
+            .font(VocaTheme.fontBodyMedium)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(
+                isSelected ? AnyShapeStyle(VocaTheme.accentGradient) : AnyShapeStyle(.quaternary.opacity(0.5)),
+                in: RoundedRectangle(cornerRadius: VocaTheme.radiusSM)
+            )
+            .foregroundStyle(isSelected ? VocaTheme.textOnAccent : VocaTheme.textSecondary)
+            .opacity(disabled ? 0.5 : 1)
+            .help(disabled ? "Скоро" : "")
+    }
+
+    private func themeIcon(_ item: AppTheme) -> String {
+        switch item {
+        case .auto: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+
+    private func saveKey() {
+        let value = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ProviderKeys.set(value, for: .groq) else {
+            keyError = String(localized: "Не удалось сохранить ключ. Проверьте доступ к Keychain.", locale: l10n.locale)
+            return
+        }
+        keyError = nil
+        savedKey = value
+        groqKey = value
+    }
+
+    // MARK: - Launch at login / Dock bindings
+
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { prefs.launchAtLogin },
+            set: { newValue in
+                do {
+                    try LaunchAtLogin.set(newValue)
+                    prefs.launchAtLogin = newValue
+                    launchAtLoginError = nil
+                } catch {
+                    launchAtLoginError = String(
+                        localized: "Не удалось изменить запуск при входе: \(error.localizedDescription)",
+                        locale: l10n.locale
+                    )
+                    prefs.launchAtLogin = LaunchAtLogin.isEnabled
+                }
+            }
+        )
+    }
+
+    private var showInDockBinding: Binding<Bool> {
+        Binding(
+            get: { prefs.showAppInTaskbar },
+            set: { newValue in
+                prefs.showAppInTaskbar = newValue
+                NSApp.setActivationPolicy(newValue ? .regular : .accessory)
+            }
+        )
+    }
+}
+
+private struct SettingsTab: View {
+    let item: SettingsPage
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: onSelect) {
+            Label(item.rawValue, systemImage: item.icon)
+                .font(VocaTheme.fontCaptionMedium)
+                .padding(.horizontal, VocaTheme.space3)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+                .background {
+                    if isSelected {
+                        Capsule().fill(VocaTheme.accentGradient)
+                    } else if isHovered {
+                        Capsule().fill(VocaTheme.surfaceElevated)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? VocaTheme.textOnAccent : VocaTheme.textSecondary)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: isHovered)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
