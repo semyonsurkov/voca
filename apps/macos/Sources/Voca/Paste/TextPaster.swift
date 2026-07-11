@@ -34,8 +34,10 @@ enum TextPaster {
         pb.clearContents()
         pb.setString(text, forType: .string)
 
-        // Activate target application and give it time to receive focus
-        if let app = targetApp {
+        // Activate target application and give it time to receive focus.
+        // Skip both when it's already frontmost — common case, saves 150ms.
+        if let app = targetApp,
+           NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
             app.activate(options: [])
             try? await Task.sleep(nanoseconds: 150_000_000)  // 150ms settle
         }
@@ -75,6 +77,12 @@ enum TextPaster {
         let src = CGEventSource(stateID: .hidSystemState)
         let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Return), keyDown: true)
         let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Return), keyDown: false)
+        // Without an explicit flags override, the event inherits whatever
+        // modifier state CGEventSource currently reports (e.g. a lingering
+        // Shift/Control bit), turning a plain Enter into Shift+Enter
+        // (newline instead of submit) in chat-style composers.
+        down?.flags = []
+        up?.flags = []
         down?.post(tap: .cgAnnotatedSessionEventTap)
         up?.post(tap: .cgAnnotatedSessionEventTap)
     }

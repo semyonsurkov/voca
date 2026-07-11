@@ -18,6 +18,12 @@ final class GlobalHotkey: @unchecked Sendable {
 
     var onKeyDown: (() -> Void)?
     var onKeyUp: (() -> Void)?
+    /// Fired when Escape is pressed while `escapeArmed` — cancels dictation.
+    var onCancel: (() -> Void)?
+
+    /// True once the CGEvent tap is installed. Stays false when start()
+    /// bails out on missing Accessibility trust — callers use this to retry.
+    var isRunning: Bool { eventTap != nil }
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -35,6 +41,14 @@ final class GlobalHotkey: @unchecked Sendable {
         set { lock.withLock { _isHeld = newValue } }
     }
 
+    // While armed, Escape is consumed and fires onCancel (set by
+    // DictationModel for the duration of a recording).
+    private var _escapeArmed = false
+    var escapeArmed: Bool {
+        get { lock.withLock { _escapeArmed } }
+        set { lock.withLock { _escapeArmed = newValue } }
+    }
+
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "GlobalHotkey")
 
     // MARK: - Start / Stop
@@ -43,6 +57,13 @@ final class GlobalHotkey: @unchecked Sendable {
         guard AXIsProcessTrusted() else {
             logger.warning("Accessibility not trusted — hotkey unavailable")
             return
+        }
+        // Accessibility alone is not sufficient for a session-level key/flags
+        // tap — Input Monitoring is a separate TCC grant. Logged explicitly
+        // so a "tap installed but never delivers events" failure is
+        // diagnosable instead of looking like a code bug.
+        if !CGPreflightListenEventAccess() {
+            logger.warning("Input Monitoring not granted — tap may install but never deliver events")
         }
         guard eventTap == nil else { return }
 
@@ -77,10 +98,17 @@ final class GlobalHotkey: @unchecked Sendable {
         CGEvent.tapEnable(tap: tap, enable: true)
         eventTap = tap
         runLoopSource = source
-        logger.info("GlobalHotkey started (modifier-only=\(self.triggerKeyCode == nil))")
+        // A non-nil tap is not necessarily a healthy one — macOS can install
+        // a tap that never actually delivers events (TCC identity edge
+        // cases, see GlobalHotkey doc comment). Log the real enabled state
+        // instead of trusting tapCreate's return value alone.
+        logger.info("GlobalHotkey started (modifier-only=\(self.triggerKeyCode == nil), tapEnabled=\(CGEvent.tapIsEnabled(tap: tap)))")
+        startHealthCheck()
     }
 
     func stop() {
+        healthCheckTask?.cancel()
+        healthCheckTask = nil
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
@@ -92,6 +120,32 @@ final class GlobalHotkey: @unchecked Sendable {
         if isHeld {
             isHeld = false
             Task { @MainActor in self.onKeyUp?() }
+        }
+    }
+
+    // MARK: - Health check
+    //
+    // A tap can go silently inert without ever firing
+    // .tapDisabledByTimeout/.tapDisabledByUserInput (observed: "GlobalHotkey
+    // started" logged, yet not a single keyDown/flagsChanged ever reached
+    // handleEvent for the tap's entire lifetime). Poll tapIsEnabled and
+    // force a full reinstall when it's found unhealthy — cheaper than
+    // debugging a callback that may just never come.
+    private var healthCheckTask: Task<Void, Never>?
+
+    private func startHealthCheck() {
+        healthCheckTask?.cancel()
+        healthCheckTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, let tap = self.eventTap else { return }
+                if !CGEvent.tapIsEnabled(tap: tap) {
+                    self.logger.warning("GlobalHotkey: tap found disabled by health check — reinstalling")
+                    self.stop()
+                    self.start()
+                    return
+                }
+            }
         }
     }
 
@@ -131,10 +185,17 @@ final class GlobalHotkey: @unchecked Sendable {
             return Unmanaged.passRetained(event)
 
         case .keyDown:
+            let pressedKeyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            if pressedKeyCode == CGKeyCode(kVK_Escape), escapeArmed {
+                escapeArmed = false
+                Task { @MainActor in self.onCancel?() }
+                logger.debug("Hotkey: Escape → CANCEL")
+                return nil   // consume — don't leak Esc into the frontmost app
+            }
             guard let keyCode = triggerKeyCode else {
                 return Unmanaged.passRetained(event)
             }
-            let eventKeyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            let eventKeyCode = pressedKeyCode
             guard eventKeyCode == keyCode, allModsPressed, !isHeld else {
                 return Unmanaged.passRetained(event)
             }
@@ -157,6 +218,16 @@ final class GlobalHotkey: @unchecked Sendable {
             logger.debug("Hotkey: key-combo STOP")
             return nil   // consume event
 
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            // macOS disables a tap that's slow to respond (or via user
+            // action) and never re-enables it on its own — without this the
+            // hotkey silently stops responding until the app restarts.
+            if let tap = eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+                logger.warning("GlobalHotkey: tap disabled (\(String(describing: type))) — re-enabled")
+            }
+            return Unmanaged.passRetained(event)
+
         default:
             break
         }
@@ -166,11 +237,34 @@ final class GlobalHotkey: @unchecked Sendable {
     // MARK: - Hotkey configuration
 
     struct HotkeyConfig: Codable {
-        var key: String    // "" = modifier-only mode
-        var ctrl: Bool
-        var meta: Bool
-        var alt: Bool
-        var shift: Bool
+        var key: String = ""    // "" = modifier-only mode
+        var ctrl: Bool = false
+        var meta: Bool = false
+        var alt: Bool = false
+        var shift: Bool = false
+
+        // Stored JSON may omit fields (e.g. the default value has no
+        // meta/shift), so every key decodes as optional with a fallback.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
+            ctrl = try c.decodeIfPresent(Bool.self, forKey: .ctrl) ?? false
+            meta = try c.decodeIfPresent(Bool.self, forKey: .meta) ?? false
+            alt = try c.decodeIfPresent(Bool.self, forKey: .alt) ?? false
+            shift = try c.decodeIfPresent(Bool.self, forKey: .shift) ?? false
+        }
+    }
+
+    /// Parses a stored JSON config and applies it. Invalid JSON keeps
+    /// the current (default ⌃⌥ modifier-only) configuration.
+    func applyConfigJSON(_ json: String) {
+        guard let data = json.data(using: .utf8),
+              let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+              config.ctrl || config.meta || config.alt || config.shift || !config.key.isEmpty else {
+            logger.warning("GlobalHotkey: некорректный или пустой JSON конфига — оставлен дефолт ⌃⌥")
+            return
+        }
+        applyConfig(config)
     }
 
     func applyConfig(_ config: HotkeyConfig) {
