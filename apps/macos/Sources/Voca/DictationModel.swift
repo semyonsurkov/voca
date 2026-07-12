@@ -152,13 +152,9 @@ final class DictationModel {
         }
         logger.info("startRecording: target=\(self.capturedApp?.displayName ?? "unknown")")
 
-        AudioDucking.shared.begin()
-        FeedbackSounds.shared.playStart()
-
         do {
             try recorder.startRecording()
         } catch {
-            AudioDucking.shared.end()
             logger.error("startRecording failed: \(error.localizedDescription)")
             setState(.error(message: error.localizedDescription))
             return
