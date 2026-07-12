@@ -259,7 +259,6 @@ struct FlowBarView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .background(recordingHovered ? VocaTheme.hudHoverFillFaint : .clear, in: Capsule())
         }
         .buttonStyle(.plain)
         .onHover { recordingHovered = $0 }
@@ -288,7 +287,8 @@ struct FlowBarView: View {
             .font(.system(size: 9, weight: .bold))
             .foregroundStyle(VocaTheme.textOnAccent)
             .frame(width: 22, height: 22)
-            .background(Circle().fill(VocaTheme.recording))
+            .background(Circle().fill(VocaTheme.recording.opacity(recordingHovered ? 0.82 : 1)))
+            .scaleEffect(recordingHovered ? 1.05 : 1)
     }
 }
 
