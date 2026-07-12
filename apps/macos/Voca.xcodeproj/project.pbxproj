@@ -16,6 +16,8 @@
 		2ADFFF3B75F512E3593F1C42 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB5B02787891595184524C88 /* Preferences.swift */; };
 		2C30F138B5909A5C872D6FF5 /* AudioRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B79F5DE6FFDDEACEDC50208 /* AudioRecorder.swift */; };
 		325845F7A06E6BBC34CA0854 /* ActiveApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BAF08FE7F3EA910A1693A47 /* ActiveApp.swift */; };
+		33FE66DC8565F127BF46282D /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 38E758D464E5732B7493C042 /* FluidAudio */; };
+		3DFFBCB71E063ADD7C690795 /* LocalParakeetTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95244FA4690EFD62CFB59DA7 /* LocalParakeetTranscriber.swift */; };
 		47BEBDFC9C0076C3091767FF /* VocaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22662B30EBF93533D9B843D2 /* VocaApp.swift */; };
 		4E63E7F4CEBB1FF65170CC9D /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2AF07D35BF80B097EBB7F71 /* MenuBarView.swift */; };
 		4FA1B9A24C3269A6251A7D08 /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57786B3D41384952F4E1E1AE /* TranscriptionService.swift */; };
@@ -58,6 +60,7 @@
 		88162689209D72B7C5326083 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		89ADFFD87F9A82080EADDA57 /* StatsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsModel.swift; sourceTree = "<group>"; };
 		910728C044E8A25B8C0FC033 /* TextPaster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextPaster.swift; sourceTree = "<group>"; };
+		95244FA4690EFD62CFB59DA7 /* LocalParakeetTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalParakeetTranscriber.swift; sourceTree = "<group>"; };
 		98199DEC08FFA0AEEAF52B93 /* GroqTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroqTranscriber.swift; sourceTree = "<group>"; };
 		9BAF08FE7F3EA910A1693A47 /* ActiveApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveApp.swift; sourceTree = "<group>"; };
 		9D30AE3E983D79B15DB7147C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -83,6 +86,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A62940E6D3F4FAABE6156427 /* Supabase in Frameworks */,
+				33FE66DC8565F127BF46282D /* FluidAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,6 +199,7 @@
 			isa = PBXGroup;
 			children = (
 				98199DEC08FFA0AEEAF52B93 /* GroqTranscriber.swift */,
+				95244FA4690EFD62CFB59DA7 /* LocalParakeetTranscriber.swift */,
 				B1BEC48195FB362388CB07BB /* ProviderKeys.swift */,
 				57786B3D41384952F4E1E1AE /* TranscriptionService.swift */,
 			);
@@ -250,6 +255,7 @@
 			name = Voca;
 			packageProductDependencies = (
 				19BD601129AB4C317985972B /* Supabase */,
+				38E758D464E5732B7493C042 /* FluidAudio */,
 			);
 			productName = Voca;
 			productReference = BB8F88425F7C8492F4C27D99 /* Voca.app */;
@@ -280,6 +286,7 @@
 			mainGroup = 7B78B119D7B3704C5DD47F15;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				FA6E00D8EEF268A1BF71000D /* XCRemoteSwiftPackageReference "FluidAudio" */,
 				5CAE65D0E237E40F12D88C45 /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -322,6 +329,7 @@
 				0A694A205F4D0CA5355A91CD /* HistoryView.swift in Sources */,
 				8F61A5AFA0E9B66371F48FDB /* HotkeyRecorder.swift in Sources */,
 				E7297612C01CE78C38BFA117 /* LaunchAtLogin.swift in Sources */,
+				3DFFBCB71E063ADD7C690795 /* LocalParakeetTranscriber.swift in Sources */,
 				119B61568E054F9305871060 /* LocalizationManager.swift in Sources */,
 				779C62A4F4C9767EF216B5C8 /* MainWindow.swift in Sources */,
 				4E63E7F4CEBB1FF65170CC9D /* MenuBarView.swift in Sources */,
@@ -542,6 +550,14 @@
 				minimumVersion = 2.5.0;
 			};
 		};
+		FA6E00D8EEF268A1BF71000D /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -549,6 +565,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5CAE65D0E237E40F12D88C45 /* XCRemoteSwiftPackageReference "supabase-swift" */;
 			productName = Supabase;
+		};
+		38E758D464E5732B7493C042 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FA6E00D8EEF268A1BF71000D /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

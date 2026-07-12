@@ -76,6 +76,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(Preferences.shared.showAppInTaskbar ? .regular : .accessory)
 
+        if Preferences.shared.offlineMode {
+            Task { @MainActor in
+                await LocalParakeetTranscriber.shared.prepare()
+            }
+        }
+
         if !UserDefaults.standard.bool(forKey: "onboarding_completed") {
             showOnboarding()
         }

@@ -23,6 +23,15 @@ final class TranscriptionService {
         }
 
         let prefs = Preferences.shared
+
+        if prefs.offlineMode {
+            let text = try await LocalParakeetTranscriber.shared.transcribe(
+                audioData: recording.audioData,
+                language: prefs.recognitionLanguage.languageCode
+            )
+            return normalize(text)
+        }
+
         let profile = prefs.selectedSpeechProfile
 
         // Parse profile: "provider:model"

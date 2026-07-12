@@ -237,7 +237,7 @@ final class DictationModel {
         let entry = TranscriptEntry.create(
             from: text,
             duration: recording.duration,
-            mode: "online",
+            mode: prefs.offlineMode ? "offline" : "online",
             language: prefs.recognitionLanguage.rawValue,
             targetApp: capturedApp?.displayName
         )

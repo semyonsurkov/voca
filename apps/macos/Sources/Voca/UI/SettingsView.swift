@@ -29,6 +29,8 @@ struct SettingsView: View {
     @AppStorage("theme") private var theme: AppTheme = .auto
     @AppStorage("recognition_language") private var recognitionLanguage: RecognitionLanguage = .auto
     @AppStorage("dictation_sound_effects") private var soundEffects = true
+    @AppStorage("offline_mode") private var offlineMode = false
+    @ObservedObject private var localParakeet = LocalParakeetTranscriber.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
@@ -144,15 +146,39 @@ struct SettingsView: View {
 
                 settingsGroup(title: "Режим распознавания") {
                     HStack(spacing: 8) {
-                        modeSegment("Online", isSelected: true, disabled: false)
-                        modeSegment("Offline", isSelected: false, disabled: true)
+                        modeSegment("Online", isSelected: !offlineMode) { offlineMode = false }
+                        modeSegment("Offline", isSelected: offlineMode) {
+                            offlineMode = true
+                            Task { await LocalParakeetTranscriber.shared.prepare() }
+                        }
                     }
                     .padding(14)
                     rowDivider
-                    Text("Офлайн-режим (Whisper) появится в одном из следующих обновлений.")
+                    Text(offlineMode
+                         ? "Parakeet TDT v3 работает полностью на этом Mac через Apple Neural Engine."
+                         : "Groq обеспечивает самое быстрое облачное распознавание. Аудио отправляется провайдеру.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
+
+                    if offlineMode {
+                        rowDivider
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Локальная модель").font(.body.weight(.medium))
+                                    Text("Parakeet TDT v3 · русский · ≈460 МБ")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("Рекомендовано")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(VocaTheme.success)
+                            }
+                            localModelStatus
+                        }
+                        .padding(14)
+                    }
                 }
             }
 
@@ -270,11 +296,40 @@ struct SettingsView: View {
         Divider().padding(.leading, 14)
     }
 
-    /// Online/Offline segment for the Dictation page — Offline is disabled
-    /// (no on-device Whisper yet), so this is a plain two-button row rather
-    /// than a native segmented Picker (which can't disable a single segment).
-    private func modeSegment(_ title: String, isSelected: Bool, disabled: Bool) -> some View {
-        Text(LocalizedStringKey(title))
+    @ViewBuilder
+    private var localModelStatus: some View {
+        switch localParakeet.state {
+        case .notDownloaded:
+            Label("Модель не загружена", systemImage: "icloud.and.arrow.down")
+                .font(.caption).foregroundStyle(.secondary)
+        case .downloading(let progress):
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Label("Загрузка модели", systemImage: "arrow.down.circle")
+                    Spacer()
+                    Text("\(Int(progress * 100))%")
+                }
+                ProgressView(value: progress)
+            }
+            .font(.caption)
+        case .preparing:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Модель загружена, подготавливаю Core ML…")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        case .ready:
+            Label("Модель загружена и готова", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(VocaTheme.success)
+        case .failed(let message):
+            Label("Ошибка: \(message)", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundStyle(VocaTheme.error)
+        }
+    }
+
+    private func modeSegment(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(LocalizedStringKey(title))
             .font(VocaTheme.fontBodyMedium)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -283,8 +338,8 @@ struct SettingsView: View {
                 in: RoundedRectangle(cornerRadius: VocaTheme.radiusSM)
             )
             .foregroundStyle(isSelected ? VocaTheme.textOnAccent : VocaTheme.textSecondary)
-            .opacity(disabled ? 0.5 : 1)
-            .help(disabled ? "Скоро" : "")
+        }
+        .buttonStyle(.plain)
     }
 
     private func themeIcon(_ item: AppTheme) -> String {
