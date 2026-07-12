@@ -152,6 +152,8 @@ final class DictationModel {
         }
         logger.info("startRecording: target=\(self.capturedApp?.displayName ?? "unknown")")
 
+        await FeedbackSounds.shared.playStart()
+
         do {
             try recorder.startRecording()
         } catch {

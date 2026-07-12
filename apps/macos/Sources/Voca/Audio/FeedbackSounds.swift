@@ -13,6 +13,7 @@ final class FeedbackSounds {
     // Pre-synthesised data — built once, reused every play
     private let startData: Data?
     private let stopData: Data?
+    private let audioRouteSettleDuration: TimeInterval = 0.15
 
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "FeedbackSounds")
 
@@ -24,9 +25,13 @@ final class FeedbackSounds {
         stopData  = Self.synthesizeChime(notes: [(784, 0), (523, 0.06)], noteDuration: 0.13)
     }
 
-    func playStart() {
+    func playStart() async {
         guard Preferences.shared.dictationSoundEffects else { return }
         play(data: startData, player: &startPlayer)
+        guard let startPlayer else { return }
+        try? await Task.sleep(for: .seconds(startPlayer.duration + audioRouteSettleDuration))
+        startPlayer.stop()
+        self.startPlayer = nil
     }
 
     func playStop() {
