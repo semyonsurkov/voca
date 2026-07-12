@@ -154,6 +154,8 @@ final class DictationModel {
 
         AudioDucking.shared.begin()
         FeedbackSounds.shared.playStart()
+        // Let the cue finish before opening the input engine.
+        try? await Task.sleep(for: .milliseconds(250))
 
         do {
             try recorder.startRecording()
@@ -173,14 +175,17 @@ final class DictationModel {
         stopTimer()
         setState(.transcribing)
 
-        AudioDucking.shared.end()
-        FeedbackSounds.shared.playStop()
         logger.info("stopRecording: transcribing…")
 
         do {
             let recording = try await Task.detached { [recorder = self.recorder] in
                 try recorder.stopRecording()
             }.value
+
+            // Close and flush the microphone file before playing anything on
+            // the output device; output route changes must not truncate WAV.
+            AudioDucking.shared.end()
+            FeedbackSounds.shared.playStop()
 
             guard let recording else {
                 setState(.idle)
@@ -208,9 +213,13 @@ final class DictationModel {
             }
 
         } catch let error as TranscriptionError {
+            AudioDucking.shared.end()
+            FeedbackSounds.shared.playStop()
             logger.error("TranscriptionError: \(error.localizedDescription)")
             setState(error == .silentRecording ? .idle : .error(message: error.localizedDescription))
         } catch {
+            AudioDucking.shared.end()
+            FeedbackSounds.shared.playStop()
             logger.error("stopRecording error: \(error.localizedDescription)")
             setState(.error(message: error.localizedDescription))
         }
