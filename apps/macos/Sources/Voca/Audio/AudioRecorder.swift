@@ -28,8 +28,6 @@ final class AudioRecorder: @unchecked Sendable {
     private var _startTime: Date?
     private var _isRecording = false
     private var _isStarting = false         // TOCTOU guard: prevents double-start between lock drops
-    private var _isRestarting = false
-    private var _configurationObserver: NSObjectProtocol?
 
     // MARK: - VAD helper (accessed only from audio thread tap)
     private let speechDetector = SpeechDetector()
@@ -69,7 +67,7 @@ final class AudioRecorder: @unchecked Sendable {
             throw AudioRecorderError.formatUnavailable
         }
 
-        guard AVAudioConverter(from: inputFormat, to: monoFormat) != nil else {
+        guard let converter = AVAudioConverter(from: inputFormat, to: monoFormat) else {
             lock.lock(); _isStarting = false; lock.unlock()
             throw AudioRecorderError.converterUnavailable
         }
@@ -97,24 +95,43 @@ final class AudioRecorder: @unchecked Sendable {
         speechDetector.reset()
         lock.unlock()
 
-        try installInputTap(on: engine, monoFormat: monoFormat)
+        // Tap runs on audio realtime thread — no MainActor access allowed
+        inputNode.installTap(onBus: 0, bufferSize: tapBufferSize, format: inputFormat) { [weak self] buffer, _ in
+            guard let self else { return }
 
-        let observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange,
-            object: engine,
-            queue: nil
-        ) { [weak self, weak engine] _ in
-            guard let self, let engine else { return }
-            // Apple posts this on an internal audio queue. Reconfigure later;
-            // tearing the engine down inside the callback can deadlock.
-            self.scheduleEngineRecovery(engine: engine, monoFormat: monoFormat, attempt: 0)
+            let capacity = AVAudioFrameCount(
+                Double(buffer.frameLength) * self.targetSampleRate / inputFormat.sampleRate
+            )
+            guard let converted = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: capacity) else { return }
+
+            var convError: NSError?
+            let status = converter.convert(to: converted, error: &convError) { _, outStatus in
+                outStatus.pointee = .haveData
+                return buffer
+            }
+            guard status != .error else { return }
+
+            self.lock.lock()
+            let f = self._outputFile
+            self.lock.unlock()
+
+            if let f {
+                do {
+                    try f.write(from: converted)
+                } catch {
+                    self.logger.error("AudioRecorder: write failed: \(error.localizedDescription)")
+                }
+            }
+
+            if let channelData = converted.int16ChannelData?[0] {
+                let frames = Int(converted.frameLength)
+                self.speechDetector.feed(samples: channelData, count: frames)
+                let rms = Self.computeRMS(samples: channelData, count: frames)
+                self.onRMSLevel?(rms)
+            }
         }
-        lock.lock()
-        _configurationObserver = observer
-        lock.unlock()
 
         do {
-            engine.prepare()
             try engine.start()
         } catch {
             lock.lock()
@@ -122,9 +139,7 @@ final class AudioRecorder: @unchecked Sendable {
             _outputFile = nil
             _outputURL = nil
             _engine = nil
-            _configurationObserver = nil
             lock.unlock()
-            NotificationCenter.default.removeObserver(observer)
             engine.inputNode.removeTap(onBus: 0)
             logger.error("AudioRecorder: engine.start() failed: \(error.localizedDescription)")
             throw error
@@ -143,12 +158,8 @@ final class AudioRecorder: @unchecked Sendable {
         _outputFile = nil   // flushes + closes AVAudioFile
         let url = _outputURL
         let engine = _engine
-        let observer = _configurationObserver
-        _configurationObserver = nil
         _engine = nil       // will be deallocated after this scope
         lock.unlock()
-
-        if let observer { NotificationCenter.default.removeObserver(observer) }
 
         // removeTap first — ensures no more feed() calls on speechDetector
         engine?.inputNode.removeTap(onBus: 0)
@@ -175,14 +186,10 @@ final class AudioRecorder: @unchecked Sendable {
         _isRecording = false
         _outputFile = nil
         let engine = _engine
-        let observer = _configurationObserver
-        _configurationObserver = nil
         let url = _outputURL
         _engine = nil
         _outputURL = nil
         lock.unlock()
-
-        if let observer { NotificationCenter.default.removeObserver(observer) }
 
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
@@ -191,72 +198,6 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     // MARK: - Helpers
-
-    private func installInputTap(on engine: AVAudioEngine, monoFormat: AVAudioFormat) throws {
-        let inputNode = engine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
-              let converter = AVAudioConverter(from: inputFormat, to: monoFormat) else {
-            throw AudioRecorderError.converterUnavailable
-        }
-
-        inputNode.installTap(onBus: 0, bufferSize: tapBufferSize, format: inputFormat) { [weak self] buffer, _ in
-            guard let self else { return }
-            let capacity = AVAudioFrameCount(
-                Double(buffer.frameLength) * self.targetSampleRate / inputFormat.sampleRate
-            )
-            guard let converted = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: capacity) else { return }
-            var convError: NSError?
-            let status = converter.convert(to: converted, error: &convError) { _, outStatus in
-                outStatus.pointee = .haveData
-                return buffer
-            }
-            guard status != .error else { return }
-
-            self.lock.lock()
-            let file = self._outputFile
-            self.lock.unlock()
-            try? file?.write(from: converted)
-
-            if let channelData = converted.int16ChannelData?[0] {
-                let frames = Int(converted.frameLength)
-                self.speechDetector.feed(samples: channelData, count: frames)
-                self.onRMSLevel?(Self.computeRMS(samples: channelData, count: frames))
-            }
-        }
-    }
-
-    private func scheduleEngineRecovery(
-        engine: AVAudioEngine,
-        monoFormat: AVAudioFormat,
-        attempt: Int
-    ) {
-        lock.lock()
-        let shouldRecover = _isRecording && _engine === engine && (!_isRestarting || attempt > 0)
-        if shouldRecover { _isRestarting = true }
-        lock.unlock()
-        guard shouldRecover else { return }
-
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard let self else { return }
-            do {
-                engine.stop()
-                engine.inputNode.removeTap(onBus: 0)
-                try self.installInputTap(on: engine, monoFormat: monoFormat)
-                engine.prepare()
-                try engine.start()
-                self.lock.lock(); self._isRestarting = false; self.lock.unlock()
-                self.logger.info("AudioRecorder: engine recovered after configuration change")
-            } catch {
-                if attempt < 4 {
-                    self.scheduleEngineRecovery(engine: engine, monoFormat: monoFormat, attempt: attempt + 1)
-                } else {
-                    self.lock.lock(); self._isRestarting = false; self.lock.unlock()
-                    self.logger.error("AudioRecorder: engine recovery failed: \(error.localizedDescription)")
-                }
-            }
-        }
-    }
 
     private func cleanupTmp(url: URL?) {
         guard let url else { return }
