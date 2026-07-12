@@ -26,7 +26,7 @@ final class Preferences: ObservableObject {
 
     // MARK: - Sound
     @AppStorage("dictation_sound_effects") var dictationSoundEffects: Bool = true
-    @AppStorage("mute_music_while_dictating") var muteMusicWhileDictating: Bool = false
+    @AppStorage("mute_music_while_dictating") var pauseMediaWhileDictating: Bool = true
 
     // MARK: - DictationMode
     @AppStorage("offline_mode") var offlineMode: Bool = false

@@ -45,7 +45,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voca needs microphone access to record your dictation.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Voca uses Apple Events to control audio volume while dictating.</string>
+	<string>Voca uses Apple Events to pause and resume music while dictating.</string>
 
 	<!-- Minimum macOS version -->
 	<key>LSMinimumSystemVersion</key>

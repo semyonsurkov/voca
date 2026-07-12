@@ -64,7 +64,7 @@ final class DictationModel {
             Task { @MainActor in await self?.stopRecording() }
         }
         hotkey.onCancel = { [weak self] in
-            Task { @MainActor in self?.cancelRecording() }
+            Task { @MainActor in await self?.cancelRecording() }
         }
         hotkey.applyConfigJSON(prefs.recordingHotkey)
         if !AXIsProcessTrusted() {
@@ -152,12 +152,14 @@ final class DictationModel {
         }
         logger.info("startRecording: target=\(self.capturedApp?.displayName ?? "unknown")")
 
+        await MediaPlaybackController.shared.pausePlayingMedia()
         await FeedbackSounds.shared.playStart()
 
         do {
             try recorder.startRecording()
         } catch {
             logger.error("startRecording failed: \(error.localizedDescription)")
+            await MediaPlaybackController.shared.resumePausedMedia()
             setState(.error(message: error.localizedDescription))
             return
         }
@@ -171,14 +173,17 @@ final class DictationModel {
         stopTimer()
         setState(.transcribing)
 
-        AudioDucking.shared.end()
-        FeedbackSounds.shared.playStop()
         logger.info("stopRecording: transcribing…")
+        var didFinishRecording = false
 
         do {
             let recording = try await Task.detached { [recorder = self.recorder] in
                 try recorder.stopRecording()
             }.value
+
+            didFinishRecording = true
+            FeedbackSounds.shared.playStop()
+            MediaPlaybackController.shared.resumePausedMediaAfterRecording()
 
             guard let recording else {
                 setState(.idle)
@@ -206,9 +211,17 @@ final class DictationModel {
             }
 
         } catch let error as TranscriptionError {
+            if !didFinishRecording {
+                FeedbackSounds.shared.playStop()
+                MediaPlaybackController.shared.resumePausedMediaAfterRecording()
+            }
             logger.error("TranscriptionError: \(error.localizedDescription)")
             setState(error == .silentRecording ? .idle : .error(message: error.localizedDescription))
         } catch {
+            if !didFinishRecording {
+                FeedbackSounds.shared.playStop()
+                MediaPlaybackController.shared.resumePausedMediaAfterRecording()
+            }
             logger.error("stopRecording error: \(error.localizedDescription)")
             setState(.error(message: error.localizedDescription))
         }
@@ -219,13 +232,13 @@ final class DictationModel {
     }
 
     /// Escape during recording — discard audio, no transcription, no paste.
-    func cancelRecording() {
+    func cancelRecording() async {
         guard state == .recording else { return }
         logger.info("cancelRecording: discarding audio")
         stopTimer()
         recorder.forceStop()
-        AudioDucking.shared.end()
         FeedbackSounds.shared.playStop()
+        MediaPlaybackController.shared.resumePausedMediaAfterRecording()
         setState(.idle)
     }
 
@@ -255,6 +268,7 @@ final class DictationModel {
         guard state == .recording || state == .transcribing else { return }
         logger.warning("emergencyStop: forcing mic release")
         recorder.forceStop()
+        MediaPlaybackController.shared.resumePausedMediaOnTermination()
         stopTimer()
         GlobalHotkey.shared.escapeArmed = false
         state = .idle

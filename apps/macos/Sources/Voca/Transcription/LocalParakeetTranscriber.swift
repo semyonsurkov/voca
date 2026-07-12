@@ -60,7 +60,7 @@ final class LocalParakeetTranscriber: ObservableObject {
             )
             logger.info("Parakeet transcription: \(result.processingTime, format: .fixed(precision: 3))s, confidence=\(result.confidence)")
             guard !result.text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty else {
-                throw TranscriptionError.localModelUnavailable("модель вернула пустой результат")
+                throw TranscriptionError.silentRecording
             }
             return result.text
         } catch let error as TranscriptionError {

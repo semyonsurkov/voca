@@ -100,6 +100,10 @@ struct SettingsView: View {
                     settingRow("Звуки диктовки", "Сигналы начала и окончания записи") {
                         Toggle("", isOn: $soundEffects).labelsHidden().toggleStyle(.switch)
                     }
+                    rowDivider
+                    settingRow("Пауза музыки", "Возобновлять воспроизведение после записи") {
+                        Toggle("", isOn: $prefs.pauseMediaWhileDictating).labelsHidden().toggleStyle(.switch)
+                    }
                 }
 
                 settingsGroup(title: "Запуск и Dock") {
