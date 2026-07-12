@@ -41,11 +41,21 @@ final class TranscriptionService {
 
         switch provider {
         case "groq":
-            return try await transcribeWithGroq(
-                recording: recording,
-                model: model,
-                language: prefs.recognitionLanguage.languageCode
-            )
+            do {
+                return try await transcribeWithGroq(
+                    recording: recording,
+                    model: model,
+                    language: prefs.recognitionLanguage.languageCode
+                )
+            } catch TranscriptionError.apiError(let statusCode, _) where statusCode == 429 {
+                // Keep dictation working when Groq's free-tier quota is temporarily exhausted.
+                guard ProviderKeys.get(.openai) != nil else { throw TranscriptionError.rateLimitExceeded }
+                return try await transcribeWithOpenAI(
+                    recording: recording,
+                    model: prefs.openaiSpeechModel,
+                    language: prefs.recognitionLanguage.languageCode
+                )
+            }
         case "openai":
             return try await transcribeWithOpenAI(
                 recording: recording,
@@ -71,6 +81,7 @@ final class TranscriptionService {
             audioData: recording.audioData,
             model: model,
             language: language,
+            prompt: punctuationPrompt(language: language),
             apiKey: apiKey
         )
         return normalize(result.text)
@@ -89,6 +100,7 @@ final class TranscriptionService {
             audioData: recording.audioData,
             model: model,
             language: language,
+            prompt: punctuationPrompt(language: language),
             apiKey: apiKey,
             endpoint: GroqTranscriber.openAIEndpoint
         )
@@ -96,6 +108,15 @@ final class TranscriptionService {
     }
 
     // MARK: - Normalisation
+
+    private func punctuationPrompt(language: String?) -> String {
+        switch language {
+        case "en":
+            return "Clear dictation with natural punctuation. Complete sentences, commas, question marks, and paragraph breaks."
+        default:
+            return "Связная диктовка с естественной пунктуацией. Законченные предложения, запятые, вопросы и абзацы."
+        }
+    }
 
     private func normalize(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -21,6 +21,7 @@ struct GroqTranscriber {
         filename: String = "audio.wav",
         model: String = "whisper-large-v3-turbo",
         language: String? = nil,
+        prompt: String? = nil,
         apiKey: String,
         endpoint: URL = groqEndpoint
     ) async throws -> TranscriptionResult {
@@ -35,6 +36,7 @@ struct GroqTranscriber {
             filename: filename,
             model: model,
             language: language,
+            prompt: prompt,
             boundary: boundary
         )
 
@@ -64,6 +66,7 @@ struct GroqTranscriber {
         filename: String,
         model: String,
         language: String?,
+        prompt: String?,
         boundary: String
     ) -> Data {
         var body = Data()
@@ -94,6 +97,14 @@ struct GroqTranscriber {
             append("--\(boundary)\r\n")
             append("Content-Disposition: form-data; name=\"language\"\r\n\r\n")
             append("\(lang)\r\n")
+        }
+
+        // Whisper treats this as a style/context sample rather than a chat command.
+        // A short, correctly punctuated example nudges it towards readable dictation.
+        if let prompt, !prompt.isEmpty {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"prompt\"\r\n\r\n")
+            append("\(prompt)\r\n")
         }
 
         append("--\(boundary)--\r\n")
@@ -128,6 +139,8 @@ enum TranscriptionError: LocalizedError, Equatable {
     case noApiKey
     case invalidResponse
     case apiError(statusCode: Int, body: String)
+    case rateLimitExceeded
+    case localModelUnavailable(String)
     case silentRecording
     case unknownProvider(String)
 
@@ -146,6 +159,10 @@ enum TranscriptionError: LocalizedError, Equatable {
                 return String(localized: "Лимит запросов исчерпан. Попробуйте немного позже.", locale: locale)
             }
             return String(localized: "Сервис распознавания временно недоступен (код \(code)).", locale: locale)
+        case .rateLimitExceeded:
+            return String(localized: "Лимит Groq исчерпан. Добавьте ключ OpenAI для автоматического резерва или попробуйте позже.", locale: locale)
+        case .localModelUnavailable(let message):
+            return String(localized: "Не удалось запустить локальное распознавание: \(message)", locale: locale)
         case .silentRecording:
             return String(localized: "Речь не обнаружена.", locale: locale)
         case .unknownProvider(let name):
