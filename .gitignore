@@ -17,6 +17,7 @@ dist
 dist-ssr
 target
 *.local
+.models/
 
 # Tauri
 apps/*/src-tauri/target
