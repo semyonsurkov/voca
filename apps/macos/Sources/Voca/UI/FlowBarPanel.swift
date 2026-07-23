@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Panel sizes per state
 
 private enum FlowBarSize {
-    static let compact = NSSize(width: 176, height: 40)
+    static let compact = NSSize(width: 208, height: 40)
     static let idle = compact
     static let recording = compact
     static let transcribing = compact
@@ -161,6 +161,7 @@ struct FlowBarView: View {
 
     @State private var idleHovered = false
     @State private var gearHovered = false
+    @State private var historyHovered = false
     @State private var recordingHovered = false
 
     private var idleView: some View {
@@ -184,6 +185,22 @@ struct FlowBarView: View {
             .onHover { idleHovered = $0 }
             .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: idleHovered)
             .help(idleHelp)
+
+            // Quick history toggle — same path as the history hotkey.
+            Button {
+                NotificationCenter.default.post(name: .vocaToggleHistory, object: nil)
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(VocaTheme.fontCaptionMedium)
+                    .foregroundStyle(historyHovered ? VocaTheme.hudIcon : VocaTheme.hudIconMuted)
+                    .frame(width: 26, height: 26)
+                    .background(historyHovered ? VocaTheme.hudHoverFill : .clear, in: Circle())
+                    .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: historyHovered)
+            }
+            .buttonStyle(.plain)
+            .onHover { historyHovered = $0 }
+            .help("История")
+            .accessibilityLabel("Открыть историю")
 
             Button {
                 // showSettingsWindow: selector is dead on macOS 14+ —
