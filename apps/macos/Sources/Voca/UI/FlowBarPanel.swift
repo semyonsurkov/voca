@@ -157,34 +157,36 @@ struct FlowBarView: View {
         }
     }
 
-    // MARK: - Idle — tap logo/text to record, gear opens settings
+    // MARK: - Idle — dedicated record button; pill body drags, gear opens settings
 
-    @State private var idleHovered = false
+    @State private var recordHovered = false
     @State private var gearHovered = false
     @State private var historyHovered = false
     @State private var recordingHovered = false
 
     private var idleView: some View {
-        HStack(spacing: 0) {
-            // Record button stretches across the pill — a click anywhere
-            // (except the gear) starts dictation
+        HStack(spacing: VocaTheme.space1) {
+            // Dedicated record button — only this starts dictation, so clicking
+            // or dragging the pill body no longer records by accident.
             Button {
                 Task { await dictation.startRecording() }
             } label: {
-                HStack(spacing: VocaTheme.space1 + 3) {
-                    idleStatusIcon
-                    Text(idleStatusTitle)
-                        .font(VocaTheme.fontBodyMedium)
-                        .foregroundStyle(idleHovered ? VocaTheme.hudText : VocaTheme.hudTextMuted)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
+                idleStatusIcon
+                    .frame(width: 30, height: 30)
+                    .background(recordHovered ? VocaTheme.hudHoverFill : .clear, in: Circle())
+                    .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: recordHovered)
             }
             .buttonStyle(.plain)
-            .onHover { idleHovered = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: idleHovered)
+            .onHover { recordHovered = $0 }
             .help(idleHelp)
+            .accessibilityLabel("Начать запись")
+
+            // Static label — not a button, so it acts as the window drag handle.
+            Text(idleStatusTitle)
+                .font(VocaTheme.fontBodyMedium)
+                .foregroundStyle(VocaTheme.hudTextMuted)
+
+            Spacer(minLength: 0)
 
             // Quick history toggle — same path as the history hotkey.
             Button {
