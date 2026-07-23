@@ -31,6 +31,7 @@ struct SettingsView: View {
     @AppStorage("dictation_sound_effects") private var soundEffects = true
     @AppStorage("offline_mode") private var offlineMode = false
     @ObservedObject private var localParakeet = LocalParakeetTranscriber.shared
+    @State private var showDeleteModelConfirm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
@@ -90,7 +91,7 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 150)
+                        .fixedSize()
                     }
                     rowDivider
                     settingRow("Отправлять Enter", "После вставки текста в активное приложение") {
@@ -124,10 +125,20 @@ struct SettingsView: View {
                 }
 
                 settingsGroup(title: "Горячая клавиша") {
-                    HotkeyRecorder()
+                    HotkeyRecorder(binding: .dictation)
                         .padding(14)
                     rowDivider
                     Text("Esc отменяет текущую запись. Клик по плавающей панели запускает и останавливает диктовку.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(14)
+                }
+
+                settingsGroup(title: "Хоткей истории") {
+                    HotkeyRecorder(binding: .history)
+                        .padding(14)
+                    rowDivider
+                    Text("Комбинация с модификатором (по умолчанию ⌃H) открывает и закрывает окно истории.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
@@ -144,7 +155,7 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 150)
+                        .fixedSize()
                     }
                 }
 
@@ -171,7 +182,7 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Локальная модель").font(.body.weight(.medium))
-                                    Text("Parakeet TDT v3 · русский · ≈460 МБ")
+                                    Text(modelSubtitle)
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -180,8 +191,19 @@ struct SettingsView: View {
                                     .foregroundStyle(VocaTheme.success)
                             }
                             localModelStatus
+                            localModelActions
                         }
                         .padding(14)
+                        .confirmationDialog(
+                            "Удалить локальную модель?",
+                            isPresented: $showDeleteModelConfirm,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Удалить", role: .destructive) { localParakeet.deleteModel() }
+                            Button("Отмена", role: .cancel) {}
+                        } message: {
+                            Text("Освободит ~460 МБ. Для офлайн-распознавания модель придётся скачать заново.")
+                        }
                     }
                 }
             }
@@ -298,6 +320,37 @@ struct SettingsView: View {
 
     private var rowDivider: some View {
         Divider().padding(.leading, 14)
+    }
+
+    private var modelSubtitle: String {
+        if let bytes = localParakeet.installedSizeBytes() {
+            let formatted = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            return "Parakeet TDT v3 · русский · \(formatted)"
+        }
+        return "Parakeet TDT v3 · русский · ≈460 МБ"
+    }
+
+    @ViewBuilder
+    private var localModelActions: some View {
+        switch localParakeet.state {
+        case .notDownloaded:
+            Button("Скачать модель") {
+                Task { await localParakeet.prepare() }
+            }
+            .buttonStyle(.borderedProminent)
+        case .failed:
+            Button("Повторить") {
+                Task { await localParakeet.prepare() }
+            }
+            .buttonStyle(.borderedProminent)
+        case .ready:
+            Button("Удалить модель", role: .destructive) {
+                showDeleteModelConfirm = true
+            }
+            .buttonStyle(.bordered)
+        case .downloading, .preparing:
+            EmptyView()
+        }
     }
 
     @ViewBuilder

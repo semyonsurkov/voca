@@ -18,6 +18,9 @@ final class Preferences: ObservableObject {
     @AppStorage("auto_send") var autoSend: Bool = true
     // key="" means modifier-only mode (⌃⌥ held = record, released = stop)
     @AppStorage("recording_hotkey") var recordingHotkey: String = "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
+    // A deliberate key combo (not modifier-only) that toggles the history window.
+    // Default ⌃H; empty = disabled.
+    @AppStorage("history_hotkey") var historyHotkey: String = "{\"key\":\"H\",\"ctrl\":true}"
 
     // MARK: - App
     @AppStorage("launch_at_login") var launchAtLogin: Bool = false
