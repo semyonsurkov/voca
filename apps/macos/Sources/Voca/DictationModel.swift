@@ -66,7 +66,11 @@ final class DictationModel {
         hotkey.onCancel = { [weak self] in
             Task { @MainActor in await self?.cancelRecording() }
         }
+        hotkey.onHistoryToggle = {
+            NotificationCenter.default.post(name: .vocaToggleHistory, object: nil)
+        }
         hotkey.applyConfigJSON(prefs.recordingHotkey)
+        hotkey.applyHistoryConfigJSON(prefs.historyHotkey)
         if !AXIsProcessTrusted() {
             // System prompt registers the app in the Accessibility list —
             // otherwise the user has to add the .app there by hand.
@@ -196,6 +200,20 @@ final class DictationModel {
             logger.info("transcription done: \(text.prefix(80))")
 
             saveEntry(text: text, recording: recording)
+
+            // Recording + history run on mic/Input-Monitoring, but posting a
+            // synthetic ⌘V needs Accessibility — a separate grant that a rebuild
+            // (ad-hoc signature change) silently invalidates. Fail loudly with an
+            // actionable message instead of dropping the paste.
+            guard TextPaster.isAccessibilityGranted else {
+                TextPaster.requestAccessibility()
+                logger.error("paste skipped: Accessibility not granted")
+                setState(.error(message: String(
+                    localized: "Нет доступа к Accessibility — текст сохранён в истории, но не вставлен. Разреши Voca в System Settings → Privacy → Accessibility.",
+                    locale: LocalizationManager.shared.locale
+                )))
+                return
+            }
 
             await TextPaster.paste(
                 text: text,

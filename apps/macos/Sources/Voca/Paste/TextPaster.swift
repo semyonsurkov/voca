@@ -92,4 +92,12 @@ enum TextPaster {
     static var isAccessibilityGranted: Bool {
         AXIsProcessTrusted()
     }
+
+    /// Triggers the system Accessibility prompt and registers Voca in the list.
+    /// Needed after a rebuild: an ad-hoc signature change invalidates the grant,
+    /// so synthetic ⌘V stops being delivered until the user re-enables it.
+    static func requestAccessibility() {
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+    }
 }
