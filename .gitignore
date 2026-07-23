@@ -45,3 +45,4 @@ Thumbs.db
 apps/macos/Secrets.xcconfig
 apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/
 apps/macos/*.xcworkspace
+apps/macos/build/
