@@ -27,8 +27,6 @@ struct VocaApp: App {
                 .modelContainer(AppContainer.shared)
                 .vocaColorScheme(theme)
                 .vocaLocale(l10n.language)
-                .onAppear { WindowVisibility.shared.mainVisible = true }
-                .onDisappear { WindowVisibility.shared.mainVisible = false }
         }
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 900, height: 600)
@@ -56,7 +54,6 @@ private struct MenuBarIcon: View {
     // bar app — so the "open main window" hook lives here, where the
     // openWindow action is available.
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         Image(systemName: dictation.isRecording ? "ear.badge.waveform" : "ear")
@@ -68,36 +65,14 @@ private struct MenuBarIcon: View {
                 openWindow(id: "main")
                 NSApp.activate()
             }
-            // History hotkey: close if the window is open, otherwise open it
-            // (MainWindow defaults to the history section on a fresh mount).
-            .onReceive(NotificationCenter.default.publisher(for: .vocaToggleHistory)) { _ in
-                if WindowVisibility.shared.mainVisible {
-                    dismissWindow(id: "main")
-                } else {
-                    NotificationCenter.default.post(
-                        name: .vocaOpenMainWindow, object: nil, userInfo: ["screen": "history"]
-                    )
-                    openWindow(id: "main")
-                    NSApp.activate()
-                }
-            }
     }
-}
-
-/// Tracks whether the main window scene is currently mounted, so the history
-/// hotkey can decide between opening and closing it. Updated from the Window's
-/// onAppear/onDisappear (which fire on open/close, not mere occlusion).
-@MainActor
-final class WindowVisibility: ObservableObject {
-    static let shared = WindowVisibility()
-    private init() {}
-    @Published var mainVisible = false
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var onboardingObserver: NSObjectProtocol?
+    private var toggleHistoryObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(Preferences.shared.showAppInTaskbar ? .regular : .accessory)
@@ -115,6 +90,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !UserDefaults.standard.bool(forKey: "onboarding_completed") {
             showOnboarding()
+        }
+
+        // Handled here rather than in a SwiftUI view: the delegate is always
+        // alive, and window state is read from AppKit instead of a flag that
+        // a missed onDisappear can leave stale.
+        toggleHistoryObserver = NotificationCenter.default.addObserver(
+            forName: .vocaToggleHistory,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { Self.toggleHistoryWindow() }
+        }
+    }
+
+    /// Bring the history window up, focus it if it is already open behind
+    /// something, and close it when it is the window you are looking at.
+    private static func toggleHistoryWindow() {
+        let main = NSApp.windows.first {
+            ($0.identifier?.rawValue.hasPrefix("main") ?? false) || $0.title == "Voca"
+        }
+        let showHistory = {
+            NotificationCenter.default.post(
+                name: .vocaOpenMainWindow, object: nil, userInfo: ["screen": "history"]
+            )
+        }
+
+        guard let main, main.isVisible else {
+            showHistory()
+            NSApp.activate()
+            return
+        }
+        if NSApp.isActive, main.isKeyWindow {
+            main.close()
+        } else {
+            showHistory()
+            NSApp.activate()
+            main.makeKeyAndOrderFront(nil)
         }
     }
 
