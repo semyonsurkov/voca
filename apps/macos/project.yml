@@ -14,7 +14,13 @@ settings:
     SWIFT_VERSION: 6.0
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     ENABLE_HARDENED_RUNTIME: NO
-    CODE_SIGN_STYLE: Automatic
+    # Stable self-signed identity: keeps the code signature identical across
+    # rebuilds so Keychain ACLs and Accessibility/Input Monitoring grants
+    # persist instead of re-prompting every build.
+    CODE_SIGN_STYLE: Manual
+    # Set VOCA_SIGN_IDENTITY in Secrets.xcconfig to a certificate in your
+    # keychain; "-" (ad-hoc) keeps the build working on machines without one.
+    CODE_SIGN_IDENTITY: "$(VOCA_SIGN_IDENTITY:default=-)"
     DEVELOPMENT_TEAM: ""
     SWIFT_STRICT_CONCURRENCY: complete
     OTHER_SWIFT_FLAGS: ""
@@ -39,12 +45,16 @@ targets:
     resources:
       - path: Resources
         optional: true
+    # Real xcconfig wiring: XCCONFIG_FILE is not a build setting Xcode knows,
+    # so values there (signing identity, Supabase keys) were never applied.
+    configFiles:
+      Debug: Secrets.xcconfig
+      Release: Secrets.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.semyonsurkov.voca
         INFOPLIST_FILE: Sources/Voca/Info.plist
         CODE_SIGN_ENTITLEMENTS: Voca.entitlements
-        XCCONFIG_FILE: Secrets.xcconfig
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
