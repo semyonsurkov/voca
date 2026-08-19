@@ -20,6 +20,11 @@ final class GlobalHotkey: @unchecked Sendable {
     var onKeyUp: (() -> Void)?
     /// Fired when Escape is pressed while `escapeArmed` — cancels dictation.
     var onCancel: (() -> Void)?
+    /// Fired once per press when the (optional) history hotkey combo matches.
+    var onHistoryToggle: (() -> Void)?
+    /// Fired when a real keystroke or click (not one Voca synthesised) arrives.
+    /// Live typing uses it to stop editing a field the user took over.
+    var onForeignInput: (() -> Void)?
 
     /// True once the CGEvent tap is installed. Stays false when start()
     /// bails out on missing Accessibility trust — callers use this to retry.
@@ -28,9 +33,21 @@ final class GlobalHotkey: @unchecked Sendable {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
+    /// Which physical modifier keys a modifier-only combo must match.
+    enum Side: String { case any, left, right }
+
     // Default: ⌃⌥ modifier-only (no triggerKeyCode = modifier-only mode)
     private var modifierFlags: CGEventFlags = [.maskControl, .maskAlternate]
     private var triggerKeyCode: CGKeyCode? = nil
+    private var requiredSide: Side = .any
+    /// Device-dependent flag bits the pressed modifiers must match exactly
+    /// when `requiredSide != .any` (left/right distinction lives only in
+    /// these bits, not in the side-agnostic `CGEventFlags` masks).
+    private var requiredDeviceMask: UInt64 = 0
+
+    // Optional second binding: a deliberate key combo that toggles history.
+    private var historyModifierFlags: CGEventFlags = []
+    private var historyTriggerKeyCode: CGKeyCode? = nil
 
     // NSLock guards isHeld — written from C callback on main thread,
     // read/written from start()/stop() on main thread.
@@ -68,9 +85,12 @@ final class GlobalHotkey: @unchecked Sendable {
         guard eventTap == nil else { return }
 
         // Listen to keyDown + keyUp + flagsChanged
+        // leftMouseDown is included only to notice the user clicking into a
+        // field mid-dictation; it is never consumed.
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue)
 
         let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -149,6 +169,66 @@ final class GlobalHotkey: @unchecked Sendable {
         }
     }
 
+    // MARK: - Side detection
+    //
+    // CGEventFlags masks (.maskCommand etc.) are side-agnostic. Left/right is
+    // carried only by the device-dependent bits in the raw flags value, so a
+    // side-specific modifier-only combo matches against those bits instead.
+
+    // Device-dependent modifier bits (IOLLEvent NX_DEVICE*KEYMASK).
+    private enum DeviceMask {
+        static let lctrl: UInt64  = 0x00000001
+        static let lshift: UInt64 = 0x00000002
+        static let rshift: UInt64 = 0x00000004
+        static let lcmd: UInt64   = 0x00000008
+        static let rcmd: UInt64   = 0x00000010
+        static let lalt: UInt64   = 0x00000020
+        static let ralt: UInt64   = 0x00000040
+        static let rctrl: UInt64  = 0x00002000
+        static let all: UInt64 = lctrl | lshift | rshift | lcmd | rcmd | lalt | ralt | rctrl
+    }
+    /// All eight left/right device-modifier bits — isolates the side bits.
+    private static let allDeviceMask = DeviceMask.all
+
+    /// Builds the device-bit mask a side-specific config must match exactly.
+    private static func deviceMask(ctrl: Bool, meta: Bool, alt: Bool, shift: Bool, side: Side) -> UInt64 {
+        var mask: UInt64 = 0
+        switch side {
+        case .left:
+            if ctrl { mask |= DeviceMask.lctrl }
+            if meta { mask |= DeviceMask.lcmd }
+            if alt { mask |= DeviceMask.lalt }
+            if shift { mask |= DeviceMask.lshift }
+        case .right:
+            if ctrl { mask |= DeviceMask.rctrl }
+            if meta { mask |= DeviceMask.rcmd }
+            if alt { mask |= DeviceMask.ralt }
+            if shift { mask |= DeviceMask.rshift }
+        case .any:
+            break
+        }
+        return mask
+    }
+
+    /// True when the currently pressed physical modifiers exactly match a
+    /// modifier-only config. For `.any` this is exact equality on the relevant
+    /// masks (so a lone ⌘ no longer fires on ⌘C); for `.left`/`.right` it is
+    /// exact equality on the device-dependent side bits.
+    private func modifierOnlyMatches(_ event: CGEvent) -> Bool {
+        if requiredSide == .any {
+            let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
+            return event.flags.intersection(relevant) == modifierFlags.intersection(relevant)
+        }
+        return (event.flags.rawValue & Self.allDeviceMask) == requiredDeviceMask
+    }
+
+    /// Reports input that came from the user rather than from `LiveTyper`,
+    /// which stamps its own events so they can be told apart here.
+    private func reportForeignInput(_ event: CGEvent) {
+        guard event.getIntegerValueField(.eventSourceUserData) != LiveTyper.eventSignature else { return }
+        Task { @MainActor in self.onForeignInput?() }
+    }
+
     // MARK: - Event handling
 
     private func handleEvent(
@@ -162,14 +242,19 @@ final class GlobalHotkey: @unchecked Sendable {
         let allModsPressed = currentFlags.isSuperset(of: requiredFlags)
 
         switch type {
+        case .leftMouseDown:
+            reportForeignInput(event)
+            return Unmanaged.passRetained(event)
+
         case .flagsChanged:
             if triggerKeyCode == nil {
                 // Modifier-only mode: press = start, release any required mod = stop
-                if allModsPressed && !isHeld {
+                let modOnly = modifierOnlyMatches(event)
+                if modOnly && !isHeld {
                     isHeld = true
                     Task { @MainActor in self.onKeyDown?() }
                     logger.debug("Hotkey: modifier-only START")
-                } else if !allModsPressed && isHeld {
+                } else if !modOnly && isHeld {
                     isHeld = false
                     Task { @MainActor in self.onKeyUp?() }
                     logger.debug("Hotkey: modifier-only STOP")
@@ -192,11 +277,25 @@ final class GlobalHotkey: @unchecked Sendable {
                 logger.debug("Hotkey: Escape → CANCEL")
                 return nil   // consume — don't leak Esc into the frontmost app
             }
+            // Optional history-toggle combo — fires once per press (ignores
+            // auto-repeat) and requires an exact modifier match.
+            if let hKey = historyTriggerKeyCode, !historyModifierFlags.isEmpty,
+               pressedKeyCode == hKey,
+               event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
+                if event.flags.intersection(relevant) == historyModifierFlags.intersection(relevant) {
+                    Task { @MainActor in self.onHistoryToggle?() }
+                    logger.debug("Hotkey: history toggle")
+                    return nil   // consume
+                }
+            }
             guard let keyCode = triggerKeyCode else {
+                reportForeignInput(event)
                 return Unmanaged.passRetained(event)
             }
             let eventKeyCode = pressedKeyCode
             guard eventKeyCode == keyCode, allModsPressed, !isHeld else {
+                reportForeignInput(event)
                 return Unmanaged.passRetained(event)
             }
             isHeld = true
@@ -242,9 +341,15 @@ final class GlobalHotkey: @unchecked Sendable {
         var meta: Bool = false
         var alt: Bool = false
         var shift: Bool = false
+        // "any" | "left" | "right" — physical side for a modifier-only combo.
+        var side: String = "any"
+
+        /// An unset combo. Defining `init(from:)` below removes the memberwise
+        /// default, which callers need for a "nothing bound" config.
+        init() {}
 
         // Stored JSON may omit fields (e.g. the default value has no
-        // meta/shift), so every key decodes as optional with a fallback.
+        // meta/shift/side), so every key decodes as optional with a fallback.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
@@ -252,6 +357,7 @@ final class GlobalHotkey: @unchecked Sendable {
             meta = try c.decodeIfPresent(Bool.self, forKey: .meta) ?? false
             alt = try c.decodeIfPresent(Bool.self, forKey: .alt) ?? false
             shift = try c.decodeIfPresent(Bool.self, forKey: .shift) ?? false
+            side = try c.decodeIfPresent(String.self, forKey: .side) ?? "any"
         }
     }
 
@@ -268,14 +374,41 @@ final class GlobalHotkey: @unchecked Sendable {
     }
 
     func applyConfig(_ config: HotkeyConfig) {
+        modifierFlags = Self.flags(from: config)
+        triggerKeyCode = config.key.isEmpty ? nil : keyCodeForString(config.key)
+        // Side only applies to modifier-only combos; ignore it for key combos.
+        requiredSide = (triggerKeyCode == nil ? Side(rawValue: config.side) : nil) ?? .any
+        requiredDeviceMask = Self.deviceMask(
+            ctrl: config.ctrl, meta: config.meta, alt: config.alt, shift: config.shift, side: requiredSide
+        )
+        logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt) side=\(config.side)")
+    }
+
+    /// Applies (or clears) the optional history-toggle combo. Empty/invalid
+    /// JSON or a modifier-only combo disables it — history needs a real key.
+    func applyHistoryConfigJSON(_ json: String) {
+        guard let data = json.data(using: .utf8),
+              let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+              !config.key.isEmpty,
+              let keyCode = keyCodeForString(config.key),
+              config.ctrl || config.meta || config.alt || config.shift else {
+            historyTriggerKeyCode = nil
+            historyModifierFlags = []
+            logger.info("History hotkey disabled")
+            return
+        }
+        historyTriggerKeyCode = keyCode
+        historyModifierFlags = Self.flags(from: config)
+        logger.info("History hotkey set: key=\(config.key)")
+    }
+
+    private static func flags(from config: HotkeyConfig) -> CGEventFlags {
         var flags: CGEventFlags = []
         if config.ctrl { flags.insert(.maskControl) }
         if config.meta { flags.insert(.maskCommand) }
         if config.alt { flags.insert(.maskAlternate) }
         if config.shift { flags.insert(.maskShift) }
-        modifierFlags = flags
-        triggerKeyCode = config.key.isEmpty ? nil : keyCodeForString(config.key)
-        logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt)")
+        return flags
     }
 
     private static let keyCodes: [String: CGKeyCode] = [

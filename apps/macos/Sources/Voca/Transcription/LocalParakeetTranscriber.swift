@@ -38,6 +38,54 @@ final class LocalParakeetTranscriber: ObservableObject {
         }
     }
 
+    /// Removes the cached Parakeet model from disk and resets to a clean
+    /// not-downloaded state. Nils `manager` so `refreshState()` (which
+    /// early-returns while a manager is loaded) works afterwards.
+    func deleteModel() async {
+        loadingTask?.cancel()
+        loadingTask = nil
+        manager = nil
+        loadingError = nil
+        state = .notDownloaded
+
+        // Half a gigabyte of files: removing it on the main actor freezes the
+        // settings window, so the filesystem work happens off it.
+        let folder = modelFolderURL
+        let failure = await Task.detached(priority: .utility) { () -> String? in
+            do {
+                if FileManager.default.fileExists(atPath: folder.path) {
+                    try FileManager.default.removeItem(at: folder)
+                }
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+
+        if let failure {
+            logger.error("Failed to delete Parakeet model: \(failure)")
+        } else {
+            logger.info("Parakeet model deleted")
+        }
+    }
+
+    /// Actual on-disk size of the cached model, or nil if not present.
+    /// Used to show a real size instead of a hard-coded estimate.
+    nonisolated func installedSizeBytes() -> Int64? {
+        guard modelsAreCached else { return nil }
+        guard let enumerator = FileManager.default.enumerator(
+            at: modelFolderURL,
+            includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        ) else { return nil }
+
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
+            total += Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        }
+        return total
+    }
+
     func transcribe(audioData: Data, language _: String?) async throws -> String {
         let manager: AsrManager
         do {
@@ -53,10 +101,13 @@ final class LocalParakeetTranscriber: ObservableObject {
             try audioData.write(to: url, options: .atomic)
             defer { try? FileManager.default.removeItem(at: url) }
             var decoderState = TdtDecoderState.make()
+            // No language hint on purpose: a hint turns on script-aware token
+            // filtering, which drops non-Cyrillic candidates and mangles the
+            // English words people mix into Russian dictation ("design tokens").
             let result = try await manager.transcribe(
                 url,
                 decoderState: &decoderState,
-                language: .russian
+                language: nil
             )
             logger.info("Parakeet transcription: \(result.processingTime, format: .fixed(precision: 3))s, confidence=\(result.confidence)")
             guard !result.text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty else {
@@ -112,9 +163,12 @@ final class LocalParakeetTranscriber: ObservableObject {
         return manager
     }
 
-    private var modelsAreCached: Bool {
+    private nonisolated var modelFolderURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let folder = base.appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
-        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("parakeet_vocab.json").path)
+        return base.appendingPathComponent("FluidAudio/Models/parakeet-tdt-0.6b-v3")
+    }
+
+    private nonisolated var modelsAreCached: Bool {
+        FileManager.default.fileExists(atPath: modelFolderURL.appendingPathComponent("parakeet_vocab.json").path)
     }
 }

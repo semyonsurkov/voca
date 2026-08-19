@@ -33,6 +33,9 @@ final class Preferences: ObservableObject {
 
     // MARK: - DictationMode
     @AppStorage("offline_mode") var offlineMode: Bool = false
+    // Experimental: live streaming transcription (offline only) — shows a growing
+    // partial transcript in the flow bar as you speak.
+    @AppStorage("live_streaming") var liveStreaming: Bool = false
     @AppStorage("selected_speech_profile") var selectedSpeechProfile: String = "groq:whisper-large-v3-turbo"
     @AppStorage("groq_speech_model") var groqSpeechModel: String = "whisper-large-v3-turbo"
     @AppStorage("openai_speech_model") var openaiSpeechModel: String = "whisper-1"

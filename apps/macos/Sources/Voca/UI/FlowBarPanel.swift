@@ -128,6 +128,7 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
 struct FlowBarView: View {
     let dictation: DictationModel
 
+    @ObservedObject private var streaming = StreamingTranscriber.shared
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -268,7 +269,9 @@ struct FlowBarView: View {
                     .foregroundStyle(VocaTheme.accent)
                     .symbolEffect(.pulse, isActive: true)
 
-                WaveformView(level: dictation.rmsLevel, isActive: true)
+                // Live text goes straight into the focused field, so the pill
+                // keeps its compact waveform + timer.
+                WaveformView(level: max(dictation.rmsLevel, streaming.rmsLevel), isActive: true)
                     .frame(width: 32, height: 16)
 
                 Text(dictation.timerDisplay)

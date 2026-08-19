@@ -2,16 +2,65 @@ import SwiftUI
 import AppKit
 import Carbon
 
-/// Self-contained hotkey capture control. Shows the current push-to-talk
-/// combo; on tap, arms a local `NSEvent` monitor and captures the next
-/// key/modifier combination, applying it to `GlobalHotkey` live (no restart
-/// needed) and persisting it to `Preferences.recordingHotkey`.
+/// Which hotkey a `HotkeyRecorder` edits. Dictation is push-to-talk (allows a
+/// modifier-only combo with left/right side); history is a deliberate key
+/// combo that toggles the history window, and defaults to disabled.
+enum HotkeyBinding {
+    case dictation
+    case history
+
+    var allowsModifierOnly: Bool { self == .dictation }
+
+    var defaultJSON: String {
+        switch self {
+        case .dictation: return "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
+        case .history: return ""
+        }
+    }
+
+    @MainActor
+    func load() -> String {
+        switch self {
+        case .dictation: return Preferences.shared.recordingHotkey
+        case .history: return Preferences.shared.historyHotkey
+        }
+    }
+
+    @MainActor
+    func save(_ json: String) {
+        switch self {
+        case .dictation: Preferences.shared.recordingHotkey = json
+        case .history: Preferences.shared.historyHotkey = json
+        }
+    }
+
+    @MainActor
+    func apply(_ json: String) {
+        switch self {
+        case .dictation: GlobalHotkey.shared.applyConfigJSON(json)
+        case .history: GlobalHotkey.shared.applyHistoryConfigJSON(json)
+        }
+    }
+}
+
+/// Self-contained hotkey capture control. Shows the current combo; on tap,
+/// arms a local `NSEvent` monitor and captures the next key/modifier
+/// combination, applying it to `GlobalHotkey` live (no restart needed) and
+/// persisting it via the chosen `HotkeyBinding`.
 struct HotkeyRecorder: View {
-    @State private var config = HotkeyRecorder.loadConfig()
+    let binding: HotkeyBinding
+
+    @State private var config: GlobalHotkey.HotkeyConfig
     @State private var isRecording = false
     @State private var pendingModifiers: NSEvent.ModifierFlags = []
+    @State private var pendingKeyCodes: Set<UInt16> = []
     @State private var monitor: Any?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(binding: HotkeyBinding = .dictation) {
+        self.binding = binding
+        _config = State(initialValue: Self.decode(binding.load()) ?? Self.emptyConfig)
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -30,10 +79,10 @@ struct HotkeyRecorder: View {
                     }
                     keyCap(part)
                 }
-                Spacer(minLength: 4)
-                Text(config.key.isEmpty ? "Удерживание" : "Нажатие")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let hint = modeHint {
+                    Spacer(minLength: 4)
+                    Text(hint).font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             Spacer()
@@ -57,14 +106,23 @@ struct HotkeyRecorder: View {
 
     // MARK: - Display
 
+    private var hasModifier: Bool { config.ctrl || config.meta || config.alt || config.shift }
+
     private var comboParts: [String] {
+        guard hasModifier || !config.key.isEmpty else { return ["Не задано"] }
+        let sideWord = config.side == "right" ? "Правый " : config.side == "left" ? "Левый " : ""
         var parts: [String] = []
-        if config.ctrl { parts.append("⌃ Control") }
-        if config.meta { parts.append("⌘ Command") }
-        if config.alt { parts.append("⌥ Option") }
-        if config.shift { parts.append("⇧ Shift") }
+        if config.ctrl { parts.append("⌃ \(sideWord)Control") }
+        if config.meta { parts.append("⌘ \(sideWord)Command") }
+        if config.alt { parts.append("⌥ \(sideWord)Option") }
+        if config.shift { parts.append("⇧ \(sideWord)Shift") }
         if !config.key.isEmpty { parts.append(config.key) }
         return parts
+    }
+
+    private var modeHint: String? {
+        guard hasModifier || !config.key.isEmpty else { return nil }
+        return config.key.isEmpty ? "Удерживание" : "Нажатие"
     }
 
     private func keyCap(_ text: String) -> some View {
@@ -81,6 +139,7 @@ struct HotkeyRecorder: View {
     private func startRecording() {
         isRecording = true
         pendingModifiers = []
+        pendingKeyCodes = []
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             handle(event)
         }
@@ -91,6 +150,7 @@ struct HotkeyRecorder: View {
         monitor = nil
         isRecording = false
         pendingModifiers = []
+        pendingKeyCodes = []
     }
 
     /// Returns nil to consume the event (keep it from leaking into the
@@ -107,12 +167,14 @@ struct HotkeyRecorder: View {
             guard !mods.isEmpty, let label = Self.keyLabel(for: event.keyCode) else {
                 return nil
             }
+            // Key combos are matched side-agnostically, so side stays "any".
             commit(CapturedHotkey(
                 key: label,
                 ctrl: mods.contains(.control),
                 meta: mods.contains(.command),
                 alt: mods.contains(.option),
-                shift: mods.contains(.shift)
+                shift: mods.contains(.shift),
+                side: "any"
             ))
             return nil
 
@@ -120,14 +182,22 @@ struct HotkeyRecorder: View {
             let mods = event.modifierFlags.intersection([.control, .command, .option, .shift])
             if !mods.isEmpty {
                 pendingModifiers.formUnion(mods)
+                pendingKeyCodes.insert(event.keyCode)
             } else if !pendingModifiers.isEmpty {
                 // All modifiers released with no key pressed — modifier-only combo.
+                guard binding.allowsModifierOnly else {
+                    // History needs a real key; ignore a bare modifier release.
+                    pendingModifiers = []
+                    pendingKeyCodes = []
+                    return event
+                }
                 commit(CapturedHotkey(
                     key: "",
                     ctrl: pendingModifiers.contains(.control),
                     meta: pendingModifiers.contains(.command),
                     alt: pendingModifiers.contains(.option),
-                    shift: pendingModifiers.contains(.shift)
+                    shift: pendingModifiers.contains(.shift),
+                    side: side(from: pendingKeyCodes)
                 ))
             }
             return event
@@ -137,36 +207,52 @@ struct HotkeyRecorder: View {
         }
     }
 
+    /// Right side only if every captured modifier key is a right-hand key,
+    /// left only if all are left-hand; mixed or unknown falls back to "any".
+    private func side(from keyCodes: Set<UInt16>) -> String {
+        let modKeys = keyCodes.filter { Self.rightKeyCodes.contains($0) || Self.leftKeyCodes.contains($0) }
+        guard !modKeys.isEmpty else { return "any" }
+        if modKeys.allSatisfy({ Self.rightKeyCodes.contains($0) }) { return "right" }
+        if modKeys.allSatisfy({ Self.leftKeyCodes.contains($0) }) { return "left" }
+        return "any"
+    }
+
     private func commit(_ captured: CapturedHotkey) {
         guard let data = try? JSONEncoder().encode(captured),
               let json = String(data: data, encoding: .utf8) else { return }
-        Preferences.shared.recordingHotkey = json
-        GlobalHotkey.shared.applyConfigJSON(json)
+        binding.save(json)
+        binding.apply(json)
         // GlobalHotkey.HotkeyConfig only has a decoding initializer — round
         // trip through the JSON we just wrote instead of constructing it directly.
-        config = HotkeyRecorder.loadConfig()
+        config = Self.decode(json) ?? Self.emptyConfig
         stopRecording()
     }
 
     private func reset() {
-        let json = HotkeyRecorder.defaultConfigJSON
-        Preferences.shared.recordingHotkey = json
-        GlobalHotkey.shared.applyConfigJSON(json)
-        config = HotkeyRecorder.loadConfig()
+        let json = binding.defaultJSON
+        binding.save(json)
+        binding.apply(json)
+        config = Self.decode(json) ?? Self.emptyConfig
     }
 
     // MARK: - Loading current config
 
-    private static let defaultConfigJSON = "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
-
-    private static func loadConfig() -> GlobalHotkey.HotkeyConfig {
-        decode(Preferences.shared.recordingHotkey) ?? decode(defaultConfigJSON)!
+    /// All-empty config used when stored JSON is missing/blank (history's
+    /// disabled state). `HotkeyConfig` decodes every field optionally, so "{}"
+    /// always succeeds; the fallback keeps that assumption from crashing.
+    private static var emptyConfig: GlobalHotkey.HotkeyConfig {
+        decode("{}") ?? GlobalHotkey.HotkeyConfig()
     }
 
     private static func decode(_ json: String) -> GlobalHotkey.HotkeyConfig? {
         guard let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(GlobalHotkey.HotkeyConfig.self, from: data)
     }
+
+    // MARK: - Modifier side keycodes
+
+    private static let rightKeyCodes: Set<UInt16> = [54, 60, 61, 62]  // ⌘ ⇧ ⌥ ⌃ (right)
+    private static let leftKeyCodes: Set<UInt16> = [55, 56, 58, 59]   // ⌘ ⇧ ⌥ ⌃ (left)
 
     // MARK: - Key code → label (mirrors GlobalHotkey's supported key set)
 
@@ -201,4 +287,5 @@ private struct CapturedHotkey: Encodable {
     var meta: Bool
     var alt: Bool
     var shift: Bool
+    var side: String
 }

@@ -33,6 +33,9 @@ final class DictationModel {
 
     private let recorder = AudioRecorder()
     private let prefs = Preferences.shared
+    /// Hard stop for a forgotten hotkey: captured audio and model state grow
+    /// with the session, so it must not run unbounded.
+    private let maxRecordingSeconds = 20 * 60
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "DictationModel")
 
     // MARK: - Lifecycle tokens
@@ -40,6 +43,18 @@ final class DictationModel {
     private var timerTask: Task<Void, Never>?
     private var resetTask: Task<Void, Never>?
     private var hotkeyRetryTask: Task<Void, Never>?
+    /// True while the current recording is an experimental live-streaming session.
+    private var isStreamingSession = false
+    /// Set while an async start is in flight, so a stop arriving mid-start
+    /// (model still loading) can abort it instead of being ignored.
+    private var startInFlight = false
+    private var startCancelled = false
+    /// Set when the user typed or clicked mid-dictation: live typing stops
+    /// editing a field it no longer owns.
+    private var typingDetached = false
+    /// What the live typer has already inserted into the focused field —
+    /// diffed against each new partial so only the delta is typed.
+    private var typedText = ""
     // nonisolated(unsafe): written once in init on MainActor, read only in deinit
     // when no concurrent access is possible. Safe by construction.
     @ObservationIgnored private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
@@ -68,6 +83,9 @@ final class DictationModel {
         }
         hotkey.onHistoryToggle = {
             NotificationCenter.default.post(name: .vocaToggleHistory, object: nil)
+        }
+        hotkey.onForeignInput = { [weak self] in
+            self?.detachLiveTyping()
         }
         hotkey.applyConfigJSON(prefs.recordingHotkey)
         hotkey.applyHistoryConfigJSON(prefs.historyHotkey)
@@ -159,6 +177,70 @@ final class DictationModel {
         await MediaPlaybackController.shared.pausePlayingMedia()
         await FeedbackSounds.shared.playStart()
 
+        // Experimental live streaming path (offline only): feed the mic to the
+        // streaming model and show a growing partial transcript.
+        if prefs.liveStreaming && prefs.offlineMode, StreamingTranscriber.shared.state == .ready {
+            // Typing needs Accessibility, same grant as the ⌘V paste path.
+            guard TextPaster.isAccessibilityGranted else {
+                TextPaster.requestAccessibility()
+                await MediaPlaybackController.shared.resumePausedMedia()
+                setState(.error(message: String(
+                    localized: "Нет доступа к Accessibility — живой ввод недоступен. Разреши Voca в System Settings → Privacy → Accessibility.",
+                    locale: LocalizationManager.shared.locale
+                )))
+                return
+            }
+            // Secure input (a password field has focus) silently swallows
+            // synthetic events, so live typing would type into a void.
+            guard !LiveTyper.isSecureInputActive else {
+                logger.info("secure input active — batch fallback for this dictation")
+                return await startBatchRecording()
+            }
+            typedText = ""
+            typingDetached = false
+            StreamingTranscriber.shared.onPartial = { [weak self] partial in
+                guard let self, self.isStreamingSession, !self.typingDetached else { return }
+                self.typedText = LiveTyper.reconcile(previous: self.typedText, to: partial)
+            }
+            startInFlight = true
+            startCancelled = false
+            do {
+                try await StreamingTranscriber.shared.startSession()
+            } catch {
+                startInFlight = false
+                logger.error("startSession failed: \(error.localizedDescription)")
+                await MediaPlaybackController.shared.resumePausedMedia()
+                setState(.error(message: error.localizedDescription))
+                return
+            }
+            startInFlight = false
+            if startCancelled {
+                logger.info("startRecording aborted: released while model was loading")
+                StreamingTranscriber.shared.cancelSession()
+                StreamingTranscriber.shared.onPartial = nil
+                MediaPlaybackController.shared.resumePausedMediaAfterRecording()
+                setState(.idle)
+                return
+            }
+            isStreamingSession = true
+            setState(.recording)
+            startTimer()
+            return
+        }
+
+        if prefs.liveStreaming && prefs.offlineMode {
+            // Streaming model still loading — record the normal way this once
+            // so the key press is instant; live typing resumes once it's ready.
+            logger.info("live streaming not ready — batch fallback for this dictation")
+            Task { await StreamingTranscriber.shared.prepare() }
+        }
+
+        await startBatchRecording()
+    }
+
+    /// The classic path: record to a file, transcribe and paste on release.
+    /// Also the fallback whenever live streaming can't run for one dictation.
+    private func startBatchRecording() async {
         do {
             try recorder.startRecording()
         } catch {
@@ -173,7 +255,16 @@ final class DictationModel {
     }
 
     func stopRecording() async {
-        guard state == .recording else { return }
+        guard state == .recording else {
+            // Released before the model finished loading — tell the pending
+            // start to abort instead of dropping into an endless recording.
+            if startInFlight { startCancelled = true }
+            return
+        }
+        if isStreamingSession {
+            await finishStreamingSession()
+            return
+        }
         stopTimer()
         setState(.transcribing)
 
@@ -199,7 +290,7 @@ final class DictationModel {
             setState(.done(text: text))
             logger.info("transcription done: \(text.prefix(80))")
 
-            saveEntry(text: text, recording: recording)
+            saveEntry(text: text, duration: recording.duration)
 
             // Recording + history run on mic/Input-Monitoring, but posting a
             // synthetic ⌘V needs Accessibility — a separate grant that a rebuild
@@ -221,12 +312,7 @@ final class DictationModel {
                 into: capturedApp?.runningApp
             )
 
-            // Auto-reset to idle; handle stored so startRecording() can cancel before 2s expire
-            resetTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard let self, !Task.isCancelled else { return }
-                if case .done = self.state { self.setState(.idle) }
-            }
+            scheduleIdleReset()
 
         } catch let error as TranscriptionError {
             if !didFinishRecording {
@@ -245,8 +331,89 @@ final class DictationModel {
         }
     }
 
+    /// Finish an experimental live-streaming session: flush the model, run a
+    /// batch correction pass over the captured audio for accuracy, then paste
+    /// and persist the corrected transcript.
+    private func finishStreamingSession() async {
+        isStreamingSession = false
+        stopTimer()
+
+        let (streamingText, samples) = await StreamingTranscriber.shared.finishSession()
+        StreamingTranscriber.shared.onPartial = nil
+        FeedbackSounds.shared.playStop()
+        MediaPlaybackController.shared.resumePausedMediaAfterRecording()
+
+        // Re-run the whole clip through the standard pipeline (Parakeet v3 +
+        // normalisation), then reconcile the field once, straight to the
+        // corrected text: settling on the streaming text first would make the
+        // field churn twice for the same span.
+        setState(.transcribing)
+
+        let duration = Double(samples.count) / Double(StreamingTranscriber.sampleRate)
+        var corrected = streamingText
+        if !samples.isEmpty {
+            let wav = StreamingTranscriber.wavData(from: samples)
+            let recording = RecordingResult(audioData: wav, duration: duration, hasSpeech: true)
+            do {
+                let batch = try await TranscriptionService.shared.transcribe(recording: recording)
+                if !batch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    corrected = batch
+                }
+            } catch {
+                // Not fatal — the streaming text stands in, but a correction
+                // pass that always fails must not fail silently.
+                logger.error("batch correction failed: \(error.localizedDescription)")
+            }
+        }
+
+        let text = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typingDetached {
+            // The user edited the field mid-dictation; touching it now would
+            // delete their work, so the transcript only goes to history.
+            logger.info("live typing detached — field left as the user left it")
+            typedText = ""
+            guard !text.isEmpty else { setState(.idle); return }
+            lastTranscript = text
+            setState(.done(text: text))
+            saveEntry(text: text, duration: duration)
+            scheduleIdleReset()
+            return
+        }
+
+        typedText = LiveTyper.reconcile(previous: typedText, to: text)
+        typedText = ""
+
+        guard !text.isEmpty else { setState(.idle); return }
+
+        if prefs.autoSend { LiveTyper.sendReturn() }
+
+        lastTranscript = text
+        setState(.done(text: text))
+        saveEntry(text: text, duration: duration)
+
+        scheduleIdleReset()
+    }
+
     func dismissError() {
         setState(.idle)
+    }
+
+    /// Stop editing the field once the user has taken it over: further
+    /// partials are dropped and the final text only goes to history.
+    private func detachLiveTyping() {
+        guard isStreamingSession, !typingDetached else { return }
+        typingDetached = true
+        logger.info("foreign input during dictation — live typing detached")
+    }
+
+    /// Drop back to idle shortly after a finished dictation, so the flow bar
+    /// shows the result before it resets.
+    private func scheduleIdleReset() {
+        resetTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            if case .done = self.state { self.setState(.idle) }
+        }
     }
 
     /// Escape during recording — discard audio, no transcription, no paste.
@@ -254,7 +421,16 @@ final class DictationModel {
         guard state == .recording else { return }
         logger.info("cancelRecording: discarding audio")
         stopTimer()
-        recorder.forceStop()
+        if isStreamingSession {
+            isStreamingSession = false
+            StreamingTranscriber.shared.cancelSession()
+            StreamingTranscriber.shared.onPartial = nil
+            // Escape discards the dictation — remove what was typed live.
+            LiveTyper.deleteBackward(typedText.count)
+            typedText = ""
+        } else {
+            recorder.forceStop()
+        }
         FeedbackSounds.shared.playStop()
         MediaPlaybackController.shared.resumePausedMediaAfterRecording()
         setState(.idle)
@@ -262,10 +438,10 @@ final class DictationModel {
 
     // MARK: - History persistence
 
-    private func saveEntry(text: String, recording: RecordingResult) {
+    private func saveEntry(text: String, duration: TimeInterval) {
         let entry = TranscriptEntry.create(
             from: text,
-            duration: recording.duration,
+            duration: duration,
             mode: prefs.offlineMode ? "offline" : "online",
             language: prefs.recognitionLanguage.rawValue,
             targetApp: capturedApp?.displayName
@@ -285,6 +461,10 @@ final class DictationModel {
     func emergencyStop() {
         guard state == .recording || state == .transcribing else { return }
         logger.warning("emergencyStop: forcing mic release")
+        if isStreamingSession {
+            isStreamingSession = false
+            StreamingTranscriber.shared.cancelSession()
+        }
         recorder.forceStop()
         MediaPlaybackController.shared.resumePausedMediaOnTermination()
         stopTimer()
@@ -305,13 +485,22 @@ final class DictationModel {
     // MARK: - Timer
 
     private func startTimer() {
+        // Cancel first: an orphaned task from a previous session would keep
+        // its own counter and fight this one for timerDisplay (jumping timer).
+        timerTask?.cancel()
         timerDisplay = "0:00"
         timerTask = Task { [weak self] in
             var seconds = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 seconds += 1
-                self?.timerDisplay = "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+                guard let self else { return }
+                self.timerDisplay = "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+                if seconds >= self.maxRecordingSeconds {
+                    self.logger.warning("recording hit the cap — stopping")
+                    await self.stopRecording()
+                    return
+                }
             }
         }
     }

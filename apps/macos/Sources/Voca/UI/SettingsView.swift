@@ -31,7 +31,11 @@ struct SettingsView: View {
     @AppStorage("dictation_sound_effects") private var soundEffects = true
     @AppStorage("offline_mode") private var offlineMode = false
     @ObservedObject private var localParakeet = LocalParakeetTranscriber.shared
+    @ObservedObject private var streaming = StreamingTranscriber.shared
     @State private var showDeleteModelConfirm = false
+    /// Measured once off the main actor — walking the model directory on every
+    /// body evaluation would stall the settings window.
+    @State private var modelSizeText: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
@@ -56,6 +60,7 @@ struct SettingsView: View {
             // System state is the source of truth — the cached AppStorage
             // bool can drift (e.g. user removed Voca from Login Items by hand).
             prefs.launchAtLogin = LaunchAtLogin.isEnabled
+            refreshModelSize()
         }
     }
 
@@ -148,7 +153,12 @@ struct SettingsView: View {
         case .dictation:
             pageContainer(title: "Диктовка", subtitle: "Язык и параметры распознавания") {
                 settingsGroup {
-                    settingRow("Язык распознавания", "Автоматическое определение подходит для нескольких языков") {
+                    settingRow(
+                        "Язык распознавания",
+                        offlineMode
+                            ? "Локальная модель определяет язык сама, включая смешанную речь"
+                            : "Автоматическое определение подходит для нескольких языков"
+                    ) {
                         Picker("", selection: $recognitionLanguage) {
                             ForEach(RecognitionLanguage.allCases, id: \.self) { language in
                                 Text(LocalizedStringKey(language.displayName)).tag(language)
@@ -156,6 +166,7 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
+                        .disabled(offlineMode)
                     }
                 }
 
@@ -199,10 +210,28 @@ struct SettingsView: View {
                             isPresented: $showDeleteModelConfirm,
                             titleVisibility: .visible
                         ) {
-                            Button("Удалить", role: .destructive) { localParakeet.deleteModel() }
+                            Button("Удалить", role: .destructive) {
+                                Task {
+                                    await localParakeet.deleteModel()
+                                    refreshModelSize()
+                                }
+                            }
                             Button("Отмена", role: .cancel) {}
                         } message: {
                             Text("Освободит ~460 МБ. Для офлайн-распознавания модель придётся скачать заново.")
+                        }
+
+                        rowDivider
+                        settingRow(
+                            "Живой ввод (эксперимент)",
+                            "Показывать текст в реальном времени по мере речи. Финал уточняется вторым проходом."
+                        ) {
+                            Toggle("", isOn: liveStreamingBinding).labelsHidden().toggleStyle(.switch)
+                        }
+                        if prefs.liveStreaming {
+                            streamingModelStatus
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 14)
                         }
                     }
                 }
@@ -323,11 +352,18 @@ struct SettingsView: View {
     }
 
     private var modelSubtitle: String {
-        if let bytes = localParakeet.installedSizeBytes() {
-            let formatted = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            return "Parakeet TDT v3 · русский · \(formatted)"
+        "Parakeet TDT v3 · русский · " + (modelSizeText ?? "≈460 МБ")
+    }
+
+    @MainActor
+    private func refreshModelSize() {
+        let transcriber = localParakeet
+        Task {
+            let bytes = await Task.detached(priority: .utility) {
+                transcriber.installedSizeBytes()
+            }.value
+            modelSizeText = bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
         }
-        return "Parakeet TDT v3 · русский · ≈460 МБ"
     }
 
     @ViewBuilder
@@ -350,6 +386,43 @@ struct SettingsView: View {
             .buttonStyle(.bordered)
         case .downloading, .preparing:
             EmptyView()
+        }
+    }
+
+    private var liveStreamingBinding: Binding<Bool> {
+        Binding(
+            get: { prefs.liveStreaming },
+            set: { newValue in
+                prefs.liveStreaming = newValue
+                if newValue { Task { await StreamingTranscriber.shared.prepare() } }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var streamingModelStatus: some View {
+        switch streaming.state {
+        case .notDownloaded:
+            Label("Стриминговая модель не загружена", systemImage: "icloud.and.arrow.down")
+                .font(.caption).foregroundStyle(.secondary)
+        case .downloading:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Загрузка стриминговой модели…")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        case .preparing:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Подготовка модели…")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        case .ready:
+            Label("Готово к живому вводу", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(VocaTheme.success)
+        case .failed(let message):
+            Label("Ошибка: \(message)", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundStyle(VocaTheme.error)
         }
     }
 

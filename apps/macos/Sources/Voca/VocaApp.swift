@@ -27,6 +27,8 @@ struct VocaApp: App {
                 .modelContainer(AppContainer.shared)
                 .vocaColorScheme(theme)
                 .vocaLocale(l10n.language)
+                .onAppear { WindowVisibility.shared.mainVisible = true }
+                .onDisappear { WindowVisibility.shared.mainVisible = false }
         }
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 900, height: 600)
@@ -54,6 +56,7 @@ private struct MenuBarIcon: View {
     // bar app — so the "open main window" hook lives here, where the
     // openWindow action is available.
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         Image(systemName: dictation.isRecording ? "ear.badge.waveform" : "ear")
@@ -65,7 +68,30 @@ private struct MenuBarIcon: View {
                 openWindow(id: "main")
                 NSApp.activate()
             }
+            // History hotkey: close if the window is open, otherwise open it
+            // (MainWindow defaults to the history section on a fresh mount).
+            .onReceive(NotificationCenter.default.publisher(for: .vocaToggleHistory)) { _ in
+                if WindowVisibility.shared.mainVisible {
+                    dismissWindow(id: "main")
+                } else {
+                    NotificationCenter.default.post(
+                        name: .vocaOpenMainWindow, object: nil, userInfo: ["screen": "history"]
+                    )
+                    openWindow(id: "main")
+                    NSApp.activate()
+                }
+            }
     }
+}
+
+/// Tracks whether the main window scene is currently mounted, so the history
+/// hotkey can decide between opening and closing it. Updated from the Window's
+/// onAppear/onDisappear (which fire on open/close, not mere occlusion).
+@MainActor
+final class WindowVisibility: ObservableObject {
+    static let shared = WindowVisibility()
+    private init() {}
+    @Published var mainVisible = false
 }
 
 @MainActor
@@ -79,6 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Preferences.shared.offlineMode {
             Task { @MainActor in
                 await LocalParakeetTranscriber.shared.prepare()
+                // Warm the streaming model too, otherwise the first hotkey
+                // press pays for loading it (~600 MB) and appears to hang.
+                if Preferences.shared.liveStreaming {
+                    await StreamingTranscriber.shared.prepare()
+                }
             }
         }
 
@@ -161,4 +192,5 @@ extension Notification.Name {
     static let vocaAuthCallback = Notification.Name("VocaAuthCallback")
     static let vocaOnboardingCompleted = Notification.Name("VocaOnboardingCompleted")
     static let vocaOpenMainWindow = Notification.Name("VocaOpenMainWindow")
+    static let vocaToggleHistory = Notification.Name("VocaToggleHistory")
 }
