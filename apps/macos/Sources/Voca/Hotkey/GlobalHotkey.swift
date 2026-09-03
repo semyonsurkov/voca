@@ -269,6 +269,17 @@ final class GlobalHotkey: @unchecked Sendable {
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
+        // События, которые приложение синтезировало само, в разборе горячей
+        // клавиши не участвуют.
+        //
+        // Живая печать шлёт нажатия со своим набором модификаторов, и
+        // перехватчик принимал их за отпускание удерживаемых клавиш: запись
+        // обрывалась через полсекунды после начала, ровно когда в поле
+        // появлялись первые напечатанные слова.
+        if event.getIntegerValueField(.eventSourceUserData) == LiveTyper.eventSignature {
+            return Unmanaged.passRetained(event)
+        }
+
         // Only examine modifier bits we care about
         let relevantMask: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
         let currentFlags = event.flags.intersection(relevantMask)

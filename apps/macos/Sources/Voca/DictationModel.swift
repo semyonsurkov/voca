@@ -286,8 +286,11 @@ final class DictationModel {
             startInFlight = true
             startCancelled = false
             do {
-                try await StreamingTranscriber.shared.startSession()
+                // Тон до запуска движка: движок живого ввода захватывает
+                // аудиоустройство и глушит воспроизведение. Отрезок под тоном
+                // всё равно вырезается из захвата перед распознаванием.
                 startChimeLeadIn = FeedbackSounds.shared.playStart()
+                try await StreamingTranscriber.shared.startSession()
             } catch {
                 logger.error("Live session failed to start: \(error.localizedDescription)")
                 startInFlight = false
@@ -447,6 +450,14 @@ final class DictationModel {
         let duration = Double(samples.count) / Double(StreamingTranscriber.sampleRate)
         let chimeLeadIn = startChimeLeadIn
         startChimeLeadIn = 0
+        // Записи короче полусекунды полезной части модель разбирает как шум и
+        // выдумывает текст: человек молчал, а в поле появлялись слова.
+        let usefulSeconds = duration - chimeLeadIn
+        guard usefulSeconds >= 0.5 else {
+            logger.notice("Recording too short (\(usefulSeconds, format: .fixed(precision: 2))s), discarded")
+            setState(.idle)
+            return
+        }
         var corrected = streamingText
         // Уточняющий проход не запускается, когда пакетная модель уже в
         // отказе: он гарантированно провалится и добавит в журнал ещё одну
