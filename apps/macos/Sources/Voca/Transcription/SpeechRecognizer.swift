@@ -157,7 +157,15 @@ final class SpeechRecognizer: ObservableObject {
         let rtf = duration > 0 ? elapsed / duration : 0
         logger.notice("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))")
 
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw TranscriptionError.silentRecording }
+
+        // Страховка от повтора подсказки. Модель иногда выдаёт подсказку
+        // вместо расшифровки, и отдать её в чужое поле ввода хуже, чем
+        // сказать, что речи не слышно.
+        if let context = candidate.contextPrompt(terms: terms),
+           Self.looksLikeEcho(of: context, in: trimmed) {
+            logger.error("Model echoed the context hint instead of transcribing")
             throw TranscriptionError.silentRecording
         }
         return text
@@ -178,6 +186,18 @@ final class SpeechRecognizer: ObservableObject {
         }
         model = nil
         loadedModel = nil
+    }
+
+    /// Считает расшифровку повтором подсказки, если она почти целиком из неё
+    /// состоит: сравниваются слова, а не строки, потому что модель может
+    /// переставить или обрезать хвост.
+    private static func looksLikeEcho(of context: String, in text: String) -> Bool {
+        let hintWords = Set(context.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }))
+        guard hintWords.count >= 3 else { return false }
+        let textWords = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        guard textWords.count >= 3 else { return false }
+        let overlap = textWords.filter { hintWords.contains($0) }.count
+        return Double(overlap) / Double(textWords.count) > 0.8
     }
 
     private func pipeline(_ candidate: RecognitionModel) async throws -> any SpeechRecognitionModel {
