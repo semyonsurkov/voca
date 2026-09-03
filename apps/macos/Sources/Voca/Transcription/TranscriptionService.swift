@@ -32,7 +32,8 @@ final class TranscriptionService {
             audioData: recording.audioData,
             model: prefs.recognitionModel,
             language: prefs.recognitionLanguage,
-            terms: prefs.dictationTerms
+            terms: prefs.dictationTerms,
+            leadingTrimSeconds: recording.leadingTrimSeconds
         )
         return normalize(text)
         #else
@@ -41,7 +42,8 @@ final class TranscriptionService {
                 audioData: recording.audioData,
                 model: prefs.recognitionModel,
                 language: prefs.recognitionLanguage,
-                terms: prefs.dictationTerms
+                terms: prefs.dictationTerms,
+                leadingTrimSeconds: recording.leadingTrimSeconds
             )
             return normalize(text)
         }

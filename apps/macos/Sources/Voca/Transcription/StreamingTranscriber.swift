@@ -47,8 +47,10 @@ final class StreamingTranscriber: ObservableObject {
 
     private var model: NemotronStreamingASRMLXModel?
     private var session: (any StreamingRecognitionSession)?
-    /// Текст по сегментам текущей сессии, ключ это индекс сегмента.
+    /// Закреплённые сегменты текущей сессии, ключ это индекс сегмента.
     private var segments: [Int: String] = [:]
+    /// Сегменты, которые модель ещё пересматривает.
+    private var pending: [Int: String] = [:]
     /// Расхождение сумм на время работы процесса. Без него каждая диктовка
     /// видела бы неготовую модель, молча запускала повторную загрузку 630 МБ,
     /// получала то же расхождение и снова удаляла каталог.
@@ -180,6 +182,7 @@ final class StreamingTranscriber: ObservableObject {
         session = liveSession
         partial = ""
         segments = [:]
+        pending = [:]
         captured = []
 
         // Ordered feed: the audio-thread tap yields resampled 16 kHz samples
@@ -239,6 +242,14 @@ final class StreamingTranscriber: ObservableObject {
         if let liveSession = session, let updates = try? liveSession.finish() {
             apply(updates)
         }
+        // Хвост, который модель так и не закрепила, дописывается в поле: иначе
+        // последние слова останутся только в панели.
+        if !pending.isEmpty {
+            let full = [joined(segments), joined(pending)].filter { !$0.isEmpty }.joined(separator: " ")
+            pending = [:]
+            onPartial?(full)
+            partial = full
+        }
         session = nil
         let final = partial
         let samples = captured
@@ -248,25 +259,39 @@ final class StreamingTranscriber: ObservableObject {
         return (final, samples)
     }
 
-    /// Собирает текст из всех сегментов сессии.
+    /// Разделяет закреплённый текст и неустойчивый хвост.
     ///
-    /// Сессия отдаёт обновления по сегментам, и каждое несёт текст только
-    /// своего сегмента. Раньше здесь брался последний непустой и подменял
-    /// собой всё сказанное, поэтому речь выходила рублеными кусками: каждый
-    /// новый сегмент стирал предыдущий.
+    /// В поле ввода печатается только закреплённое, то есть сегменты, которые
+    /// модель пометила окончательными. Такой текст умеет только расти, и
+    /// печать сводится к дописыванию хвоста: переписывать уже набранное не
+    /// приходится, поэтому ничего не дёргается и не съедается.
+    ///
+    /// Неустойчивый хвост показывается в своей панели, где его правки никому
+    /// не мешают.
     private func apply(_ updates: [StreamingRecognitionUpdate]) {
-        var changed = false
+        var committedChanged = false
         for update in updates where !update.text.isEmpty {
-            if segments[update.segmentIndex] != update.text {
-                segments[update.segmentIndex] = update.text
-                changed = true
+            if update.isFinal {
+                if segments[update.segmentIndex] != update.text {
+                    segments[update.segmentIndex] = update.text
+                    committedChanged = true
+                }
+                pending.removeValue(forKey: update.segmentIndex)
+            } else {
+                pending[update.segmentIndex] = update.text
             }
         }
-        guard changed else { return }
 
-        let text = segments.keys.sorted().compactMap { segments[$0] }.joined(separator: " ")
-        partial = text
-        onPartial?(text)
+        let committed = joined(segments)
+        let tail = joined(pending)
+        partial = [committed, tail].filter { !$0.isEmpty }.joined(separator: " ")
+
+        // В поле уходит только закреплённое, и только когда оно изменилось.
+        if committedChanged { onPartial?(committed) }
+    }
+
+    private func joined(_ parts: [Int: String]) -> String {
+        parts.keys.sorted().compactMap { parts[$0] }.joined(separator: " ")
     }
 
     private static func rms(of samples: [Float]) -> Float? {

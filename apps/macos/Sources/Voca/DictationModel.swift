@@ -55,6 +55,8 @@ final class DictationModel {
     /// What the live typer has already inserted into the focused field —
     /// diffed against each new partial so only the delta is typed.
     private var typedText = ""
+    /// Сколько секунд начала записи занял стартовый сигнал.
+    private var startChimeLeadIn: TimeInterval = 0
     // nonisolated(unsafe): written once in init on MainActor, read only in deinit
     // when no concurrent access is possible. Safe by construction.
     @ObservationIgnored private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
@@ -242,9 +244,11 @@ final class DictationModel {
         // сигнал попадут в запись. Но выполняются они параллельно: пауза
         // музыки идёт через Apple Events и может занять сотни миллисекунд,
         // а последовательное ожидание складывало задержки.
-        async let mediaPaused: Void = MediaPlaybackController.shared.pausePlayingMedia()
-        async let startSound: Void = FeedbackSounds.shared.playStart()
-        _ = await (mediaPaused, startSound)
+        // Микрофон открывается сразу. Сигнал играет параллельно, а отрезок
+        // записи под ним вырезается перед распознаванием: ожидание конца
+        // сигнала стоило трети секунды и съедало начала слов.
+        await MediaPlaybackController.shared.pausePlayingMedia()
+        startChimeLeadIn = FeedbackSounds.shared.playStart()
 
         // Experimental live streaming path (offline only): feed the mic to the
         // streaming model and show a growing partial transcript.
@@ -341,9 +345,11 @@ final class DictationModel {
         var didFinishRecording = false
 
         do {
-            let recording = try await Task.detached { [recorder = self.recorder] in
+            var recording = try await Task.detached { [recorder = self.recorder] in
                 try recorder.stopRecording()
             }.value
+            recording?.leadingTrimSeconds = startChimeLeadIn
+            startChimeLeadIn = 0
 
             didFinishRecording = true
             FeedbackSounds.shared.playStop()
@@ -460,7 +466,21 @@ final class DictationModel {
             return
         }
 
-        typedText = LiveTyper.reconcile(previous: typedText, to: text)
+        // Переписывание уже напечатанного ограничено по объёму правки.
+        //
+        // Уточняющий проход даёт более точный текст, но правит его в чужом
+        // поле ввода, вычисляя разницу и двигая курсор. Когда правка большая,
+        // эта арифметика промахивается: наблюдалось стирание и перескоки
+        // текста. Если исправлять надо больше трети напечатанного, поле
+        // остаётся как есть, а точный вариант уходит в историю.
+        let typedCount = typedText.count
+        let editSize = LiveTyper.editDistanceBudget(previous: typedText, to: text)
+        let editIsSmall = typedCount == 0 || Double(editSize) / Double(typedCount) <= 0.34
+        if editIsSmall {
+            typedText = LiveTyper.reconcile(previous: typedText, to: text)
+        } else {
+            logger.notice("Correction too large (\(editSize) of \(typedCount)), field left as typed")
+        }
         typedText = ""
 
         guard !text.isEmpty else { setState(.idle); return }

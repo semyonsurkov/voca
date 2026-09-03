@@ -121,12 +121,20 @@ final class SpeechRecognizer: ObservableObject {
         audioData: Data,
         model candidate: RecognitionModel,
         language: RecognitionLanguage,
-        terms: String
+        terms: String,
+        leadingTrimSeconds: TimeInterval = 0
     ) async throws -> String {
         let recognizer = try await pipeline(candidate)
-        let samples = try await Task.detached(priority: .userInitiated) { [rate = recognizer.inputSampleRate] in
+        var samples = try await Task.detached(priority: .userInitiated) { [rate = recognizer.inputSampleRate] in
             try Self.decodeSamples(from: audioData, targetSampleRate: rate)
         }.value
+
+        // Отрезаем начало под стартовым сигналом: микрофон открывается раньше,
+        // чем сигнал доигрывает, иначе человек ждёт треть секунды до записи.
+        let trim = Int(leadingTrimSeconds * Double(recognizer.inputSampleRate))
+        if trim > 0, trim < samples.count {
+            samples.removeFirst(trim)
+        }
 
         guard !samples.isEmpty else { throw TranscriptionError.silentRecording }
 

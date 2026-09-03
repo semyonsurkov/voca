@@ -24,6 +24,30 @@ enum LiveTyper {
     /// Reconcile the field to `next`, given it currently holds `previous` and
     /// the caret sits at its end. Returns `next` so the caller can track state.
     @discardableResult
+    /// Сколько символов придётся тронуть, чтобы превратить `previous` в
+    /// `next`: удаляемый хвост плюс вставляемый кусок. Считается тем же
+    /// способом, что и сама правка, чтобы решение о её размере принималось по
+    /// фактическому объёму, а не по разнице длин.
+    static func editDistanceBudget(previous: String, to next: String) -> Int {
+        guard previous != next else { return 0 }
+        let old = Array(previous)
+        let new = Array(next)
+
+        var prefix = 0
+        while prefix < old.count, prefix < new.count, old[prefix] == new[prefix] { prefix += 1 }
+
+        var suffix = 0
+        while suffix < old.count - prefix,
+              suffix < new.count - prefix,
+              old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
+            suffix += 1
+        }
+
+        let removed = old.count - prefix - suffix
+        let inserted = new.count - prefix - suffix
+        return max(0, removed) + max(0, inserted)
+    }
+
     static func reconcile(previous: String, to next: String) -> String {
         guard previous != next else { return next }
         let old = Array(previous)

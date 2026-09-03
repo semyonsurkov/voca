@@ -25,13 +25,30 @@ final class FeedbackSounds {
         stopData  = Self.synthesizeChime(notes: [(784, 0), (523, 0.06)], noteDuration: 0.13)
     }
 
-    func playStart() async {
-        guard Preferences.shared.dictationSoundEffects else { return }
+    /// Проигрывает стартовый сигнал и сразу возвращает, сколько секунд записи
+    /// на него придётся.
+    ///
+    /// Раньше здесь ждали окончания сигнала, и только потом открывался
+    /// микрофон: между нажатием и записью проходила треть секунды, начала
+    /// слов терялись, а человек считал, что хоткей залипает. Теперь микрофон
+    /// открывается сразу, а этот отрезок вырезается из записи перед
+    /// распознаванием.
+    @discardableResult
+    func playStart() -> TimeInterval {
+        guard Preferences.shared.dictationSoundEffects else { return 0 }
         play(data: startData, player: &startPlayer)
-        guard let startPlayer else { return }
-        try? await Task.sleep(for: .seconds(startPlayer.duration + audioRouteSettleDuration))
-        startPlayer.stop()
-        self.startPlayer = nil
+        guard let startPlayer else { return 0 }
+        let leadIn = startPlayer.duration + audioRouteSettleDuration
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(leadIn))
+            self?.stopStartPlayer()
+        }
+        return leadIn
+    }
+
+    private func stopStartPlayer() {
+        startPlayer?.stop()
+        startPlayer = nil
     }
 
     func playStop() {
