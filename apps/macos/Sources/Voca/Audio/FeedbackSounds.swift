@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import os
 
 /// Plays start/stop feedback tones for dictation.
@@ -36,15 +37,14 @@ final class FeedbackSounds {
     @discardableResult
     func playStart() -> TimeInterval {
         guard Preferences.shared.dictationSoundEffects else { return 0 }
-        play(data: startData, player: &startPlayer)
-        guard let startPlayer else { return 0 }
-        let leadIn = startPlayer.duration + audioRouteSettleDuration
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(leadIn))
-            self?.stopStartPlayer()
-        }
-        return leadIn
+        playTone(startData)
+        logger.notice("Start tone played")
+        return Self.startToneDuration + audioRouteSettleDuration
     }
+
+    /// Длительность стартового сигнала, задана синтезом: две ноты по 0.11 с
+    /// со сдвигом 0.055 с.
+    private static let startToneDuration: TimeInterval = 0.165
 
     private func stopStartPlayer() {
         startPlayer?.stop()
@@ -53,10 +53,22 @@ final class FeedbackSounds {
 
     func playStop() {
         guard Preferences.shared.dictationSoundEffects else { return }
-        play(data: stopData, player: &stopPlayer)
+        playTone(stopData)
     }
 
     // MARK: - Playback
+
+    /// Через NSSound, а не AVAudioPlayer.
+    ///
+    /// Живой ввод держит AVAudioEngine на том же устройстве, и звук,
+    /// запущенный через AVAudioPlayer, стартовал успешно, но слышно его не
+    /// было ни до запуска движка, ни после. NSSound идёт другим путём и с
+    /// движком не спорит.
+    private func playTone(_ data: Data?) {
+        guard let data, let sound = NSSound(data: data) else { return }
+        sound.volume = 0.35
+        if !sound.play() { logger.error("Feedback tone did not start playing") }
+    }
 
     private func play(data: Data?, player: inout AVAudioPlayer?) {
         guard let data else { return }

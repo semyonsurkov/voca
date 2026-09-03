@@ -67,10 +67,29 @@ final class GlobalHotkey: @unchecked Sendable {
     // NSLock guards isHeld — written from C callback on main thread,
     // read/written from start()/stop() on main thread.
     private let lock = NSLock()
+    /// До какого момента смена модификаторов игнорируется.
+    ///
+    /// Когда приложение печатает в чужое поле, оно шлёт нажатия без
+    /// модификаторов, а система в ответ сама снимает физически удерживаемые
+    /// ⌃⌥ отдельным событием. Это событие не наше и подписи не несёт, поэтому
+    /// выглядит как настоящее отпускание и обрывало запись на полуслове.
+    private var _syntheticInputUntil: CFAbsoluteTime = 0
     private var _isHeld = false
     private var isHeld: Bool {
         get { lock.withLock { _isHeld } }
         set { lock.withLock { _isHeld = newValue } }
+    }
+
+    /// Окно нечувствительности к смене модификаторов, пока приложение печатает.
+    private static let syntheticInputWindow: CFAbsoluteTime = 0.12
+
+    /// Вызывается перед отправкой своих нажатий.
+    func beginSyntheticInput() {
+        lock.withLock { _syntheticInputUntil = CFAbsoluteTimeGetCurrent() + Self.syntheticInputWindow }
+    }
+
+    private var isWithinSyntheticInput: Bool {
+        lock.withLock { CFAbsoluteTimeGetCurrent() < _syntheticInputUntil }
     }
 
     // While armed, Escape is consumed and fires onCancel (set by
@@ -292,24 +311,27 @@ final class GlobalHotkey: @unchecked Sendable {
             return Unmanaged.passRetained(event)
 
         case .flagsChanged:
+            // Пока идёт своя печать, снятие модификаторов делает система, а не
+            // человек, и останавливать запись по нему нельзя.
+            if isWithinSyntheticInput { return Unmanaged.passRetained(event) }
             if triggerKeyCode == nil {
                 // Modifier-only mode: press = start, release any required mod = stop
                 let modOnly = modifierOnlyMatches(event)
                 if modOnly && !isHeld {
                     isHeld = true
                     Task { @MainActor in self.onKeyDown?() }
-                    logger.debug("Hotkey: modifier-only START")
+                    logger.notice("Hotkey START (modifier-only)")
                 } else if !modOnly && isHeld {
                     isHeld = false
                     Task { @MainActor in self.onKeyUp?() }
-                    logger.debug("Hotkey: modifier-only STOP")
+                    logger.notice("Hotkey STOP (modifier-only)")
                 }
             } else {
                 // Key-combo mode: stop if required modifiers are released while held
                 if !allModsPressed && isHeld {
                     isHeld = false
                     Task { @MainActor in self.onKeyUp?() }
-                    logger.debug("Hotkey: modifier released while held → STOP")
+                    logger.notice("Hotkey STOP (modifier released)")
                 }
             }
             return Unmanaged.passRetained(event)
@@ -319,7 +341,7 @@ final class GlobalHotkey: @unchecked Sendable {
             if pressedKeyCode == CGKeyCode(kVK_Escape), escapeArmed {
                 escapeArmed = false
                 Task { @MainActor in self.onCancel?() }
-                logger.debug("Hotkey: Escape → CANCEL")
+                logger.notice("Hotkey CANCEL (escape)")
                 return nil   // consume — don't leak Esc into the frontmost app
             }
             // Optional history-toggle combo — fires once per press (ignores
@@ -330,7 +352,7 @@ final class GlobalHotkey: @unchecked Sendable {
                 let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
                 if event.flags.intersection(relevant) == historyModifierFlags.intersection(relevant) {
                     Task { @MainActor in self.onHistoryToggle?() }
-                    logger.debug("Hotkey: history toggle")
+                    logger.notice("Hotkey history toggle")
                     return nil   // consume
                 }
             }
@@ -345,7 +367,7 @@ final class GlobalHotkey: @unchecked Sendable {
             }
             isHeld = true
             Task { @MainActor in self.onKeyDown?() }
-            logger.debug("Hotkey: key-combo START")
+            logger.notice("Hotkey START (key combo)")
             return nil   // consume event
 
         case .keyUp:
@@ -359,7 +381,7 @@ final class GlobalHotkey: @unchecked Sendable {
             }
             isHeld = false
             Task { @MainActor in self.onKeyUp?() }
-            logger.debug("Hotkey: key-combo STOP")
+            logger.notice("Hotkey STOP (key combo)")
             return nil   // consume event
 
         case .tapDisabledByTimeout, .tapDisabledByUserInput:

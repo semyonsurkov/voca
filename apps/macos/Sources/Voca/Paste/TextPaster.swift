@@ -1,11 +1,14 @@
 import AppKit
 import Carbon
+import os
 
 /// Inserts text into the active app via synthetic ⌘V.
 /// Port of apps/desktop/src-tauri/src/paste.rs
 /// Requires Accessibility permission (AXIsProcessTrusted).
 @MainActor
 enum TextPaster {
+    private static let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "Paste")
+
     /// Сколько ждать, пока целевое приложение станет активным, прежде чем
     /// отказаться от вставки.
     private static let activationTimeout: UInt64 = 600_000_000   // 600 мс
@@ -67,6 +70,7 @@ enum TextPaster {
             throw error
         }
 
+        logger.notice("Pasting \(text.count) chars into \(targetApp?.localizedName ?? "frontmost", privacy: .public)")
         sendCmdV()
 
         if autoSend {

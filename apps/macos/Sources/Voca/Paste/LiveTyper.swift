@@ -1,4 +1,5 @@
 import Carbon
+import os
 import CoreGraphics
 
 /// Types text into the focused field via synthetic keyboard events, and
@@ -8,6 +9,8 @@ import CoreGraphics
 ///
 /// Requires Accessibility (same grant as the ⌘V paste path).
 enum LiveTyper {
+    private static let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "LiveTyper")
+
     /// Stamped onto every event this typer posts so the global event tap can
     /// tell our own keystrokes from the user's and not mistake them for
     /// someone editing the field mid-dictation.
@@ -85,6 +88,7 @@ enum LiveTyper {
               let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
         else { return }
+        logger.notice("Typing \(string.count) chars")
         let utf16 = Array(string.utf16)
         utf16.withUnsafeBufferPointer { buf in
             down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
@@ -122,6 +126,10 @@ enum LiveTyper {
     }
 
     private static func post(_ down: CGEvent, _ up: CGEvent) {
+        // Перехватчик горячей клавиши должен знать, что дальше идёт наш ввод:
+        // система снимет удерживаемые модификаторы своим событием, и без этого
+        // предупреждения оно выглядит как отпускание клавиш человеком.
+        GlobalHotkey.shared.beginSyntheticInput()
         down.setIntegerValueField(.eventSourceUserData, value: eventSignature)
         up.setIntegerValueField(.eventSourceUserData, value: eventSignature)
         down.post(tap: .cgAnnotatedSessionEventTap)

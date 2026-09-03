@@ -301,7 +301,7 @@ final class DictationModel {
             }
             startInFlight = false
             if startCancelled {
-                logger.info("startRecording aborted: released while model was loading")
+                logger.notice("Start aborted: released while model was loading")
                 StreamingTranscriber.shared.cancelSession()
                 StreamingTranscriber.shared.onPartial = nil
                 MediaPlaybackController.shared.resumePausedMediaAfterRecording()
@@ -358,7 +358,7 @@ final class DictationModel {
         stopTimer()
         setState(.transcribing)
 
-        logger.info("stopRecording: transcribing…")
+        logger.notice("Recording stopped, transcribing")
         var didFinishRecording = false
 
         do {
@@ -488,7 +488,7 @@ final class DictationModel {
         if typingDetached {
             // The user edited the field mid-dictation; touching it now would
             // delete their work, so the transcript only goes to history.
-            logger.info("live typing detached — field left as the user left it")
+            logger.notice("Live typing detached, field left untouched")
             typedText = ""
             guard !text.isEmpty else { setState(.idle); return }
             lastTranscript = text
@@ -552,7 +552,7 @@ final class DictationModel {
     func cancelRecording() async {
         guard state == .recording else { return }
         logger.notice("Dictation cancelled")
-        logger.info("cancelRecording: discarding audio")
+        logger.notice("Recording discarded")
         stopTimer()
         if isStreamingSession {
             isStreamingSession = false
@@ -610,6 +610,7 @@ final class DictationModel {
     // MARK: - State helpers
 
     private func setState(_ newState: State) {
+        logger.notice("State -> \(String(describing: newState), privacy: .public)")
         GlobalHotkey.shared.escapeArmed = (newState == .recording)
         withAnimation(.easeOut(duration: VocaTheme.motionStandard)) {
             state = newState
