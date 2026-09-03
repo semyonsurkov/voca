@@ -238,23 +238,23 @@ final class DictationModel {
         } else {
             capturedApp = ActiveApp.capture()
         }
-        logger.info("startRecording: target=\(self.capturedApp?.displayName ?? "unknown")")
+        logger.notice("Dictation start, target \(self.capturedApp?.displayName ?? "unknown", privacy: .public)")
 
         // Оба шага обязаны завершиться до открытия микрофона, иначе музыка и
         // сигнал попадут в запись. Но выполняются они параллельно: пауза
         // музыки идёт через Apple Events и может занять сотни миллисекунд,
         // а последовательное ожидание складывало задержки.
-        // Микрофон открывается сразу. Сигнал играет параллельно, а отрезок
-        // записи под ним вырезается перед распознаванием: ожидание конца
-        // сигнала стоило трети секунды и съедало начала слов.
+        // Сигнал играет уже после открытия микрофона, см. startBatchRecording:
+        // запуск записи обрывает воспроизведение, а ожидание его окончания
+        // стоило трети секунды и съедало начала слов.
         await MediaPlaybackController.shared.pausePlayingMedia()
-        startChimeLeadIn = FeedbackSounds.shared.playStart()
 
         // Experimental live streaming path (offline only): feed the mic to the
         // streaming model and show a growing partial transcript.
         if prefs.liveStreaming && prefs.usesLocalModel, StreamingTranscriber.shared.state == .ready {
             // Typing needs Accessibility, same grant as the ⌘V paste path.
             guard TextPaster.isAccessibilityGranted else {
+                logger.error("Dictation aborted: Accessibility not granted")
                 TextPaster.requestAccessibility()
                 await MediaPlaybackController.shared.resumePausedMedia()
                 setState(.error(message: String(
@@ -266,7 +266,7 @@ final class DictationModel {
             // Secure input (a password field has focus) silently swallows
             // synthetic events, so live typing would type into a void.
             guard !LiveTyper.isSecureInputActive else {
-                logger.info("secure input active — batch fallback for this dictation")
+                logger.notice("Secure input active, batch fallback for this dictation")
                 return await startBatchRecording()
             }
             typedText = ""
@@ -279,7 +279,9 @@ final class DictationModel {
             startCancelled = false
             do {
                 try await StreamingTranscriber.shared.startSession()
+                startChimeLeadIn = FeedbackSounds.shared.playStart()
             } catch {
+                logger.error("Live session failed to start: \(error.localizedDescription)")
                 startInFlight = false
                 logger.error("startSession failed: \(error.localizedDescription)")
                 await MediaPlaybackController.shared.resumePausedMedia()
@@ -316,6 +318,10 @@ final class DictationModel {
     private func startBatchRecording() async {
         do {
             try recorder.startRecording()
+            // Порядок важен. Тон до старта записи обрывается открытием
+            // микрофона, тон после неё слышен и попадает в начало записи,
+            // которое вырезается перед распознаванием.
+            startChimeLeadIn = FeedbackSounds.shared.playStart()
         } catch {
             logger.error("startRecording failed: \(error.localizedDescription)")
             await MediaPlaybackController.shared.resumePausedMedia()
@@ -431,6 +437,8 @@ final class DictationModel {
         setState(.transcribing)
 
         let duration = Double(samples.count) / Double(StreamingTranscriber.sampleRate)
+        let chimeLeadIn = startChimeLeadIn
+        startChimeLeadIn = 0
         var corrected = streamingText
         // Уточняющий проход не запускается, когда пакетная модель уже в
         // отказе: он гарантированно провалится и добавит в журнал ещё одну
@@ -439,7 +447,12 @@ final class DictationModel {
         if case .failed = SpeechRecognizer.shared.state { batchModelUsable = false } else { batchModelUsable = true }
         if !samples.isEmpty, batchModelUsable {
             let wav = StreamingTranscriber.wavData(from: samples)
-            let recording = RecordingResult(audioData: wav, duration: duration, hasSpeech: true)
+            let recording = RecordingResult(
+                audioData: wav,
+                duration: duration,
+                hasSpeech: true,
+                leadingTrimSeconds: chimeLeadIn
+            )
             do {
                 let batch = try await TranscriptionService.shared.transcribe(recording: recording)
                 if !batch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -519,6 +532,7 @@ final class DictationModel {
     /// Escape during recording — discard audio, no transcription, no paste.
     func cancelRecording() async {
         guard state == .recording else { return }
+        logger.notice("Dictation cancelled")
         logger.info("cancelRecording: discarding audio")
         stopTimer()
         if isStreamingSession {

@@ -87,7 +87,7 @@ final class GlobalHotkey: @unchecked Sendable {
 
     func start() {
         guard AXIsProcessTrusted() else {
-            logger.warning("Accessibility not trusted — hotkey unavailable")
+            logger.notice("Hotkey not installed: Accessibility not trusted")
             return
         }
         // Accessibility alone is not sufficient for a session-level key/flags
@@ -95,7 +95,7 @@ final class GlobalHotkey: @unchecked Sendable {
         // so a "tap installed but never delivers events" failure is
         // diagnosable instead of looking like a code bug.
         if !CGPreflightListenEventAccess() {
-            logger.warning("Input Monitoring not granted — tap may install but never deliver events")
+            logger.notice("Hotkey installing without Input Monitoring: tap will stay silent")
         }
         guard eventTap == nil else { return }
 
@@ -124,7 +124,7 @@ final class GlobalHotkey: @unchecked Sendable {
         )
 
         guard let tap else {
-            logger.error("Failed to create CGEvent tap — check Input Monitoring permission")
+            logger.error("Hotkey tap creation failed")
             return
         }
 
@@ -132,6 +132,7 @@ final class GlobalHotkey: @unchecked Sendable {
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         eventTap = tap
+        logger.notice("Hotkey tap installed")
         runLoopSource = source
         // A non-nil tap is not necessarily a healthy one — macOS can install
         // a tap that never actually delivers events (TCC identity edge
@@ -178,7 +179,7 @@ final class GlobalHotkey: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard let self, let tap = self.eventTap else { return }
                 if !CGEvent.tapIsEnabled(tap: tap) {
-                    self.logger.warning("GlobalHotkey: tap found disabled by health check — reinstalling")
+                    self.logger.notice("Hotkey tap found disabled by health check, reinstalling")
                     self.stop()
                     self.start()
                     return
@@ -356,7 +357,7 @@ final class GlobalHotkey: @unchecked Sendable {
             // hotkey silently stops responding until the app restarts.
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
-                logger.warning("GlobalHotkey: tap disabled (\(String(describing: type))) — re-enabled")
+                logger.notice("Hotkey tap disabled by system (\(String(describing: type), privacy: .public)), re-enabled")
             }
             return Unmanaged.passRetained(event)
 

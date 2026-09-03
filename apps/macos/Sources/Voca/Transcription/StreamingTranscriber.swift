@@ -215,7 +215,9 @@ final class StreamingTranscriber: ObservableObject {
         // that would otherwise trip a runtime executor assertion and crash.
         // continuation is a value type captured strongly; it is finished in
         // finishSession()/cancelSession() when the tap is removed.
+        logger.notice("Mic input format: \(format.channelCount) ch @ \(format.sampleRate, format: .fixed(precision: 0)) Hz")
         guard let resampler = MicResampler(from: format, targetSampleRate: Self.sampleRate) else {
+            logger.error("Mic resampler unavailable for input format, is microphone access granted?")
             throw StreamingError.notReady
         }
         input.installTap(onBus: 0, bufferSize: Self.tapBufferSize, format: format) { @Sendable buffer, _ in
