@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct MenuBarView: View {
     @Environment(DictationModel.self) private var dictation
@@ -17,6 +18,10 @@ struct MenuBarView: View {
             Divider()
             modeSection
             Divider()
+            if let issue = dictation.hotkeyPermissionIssue {
+                permissionWarning(issue)
+                Divider()
+            }
             if !dictation.lastTranscript.isEmpty {
                 lastTranscriptSection
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
@@ -134,6 +139,30 @@ struct MenuBarView: View {
     }
 
     private var usesLocalModel: Bool { prefs.usesLocalModel }
+
+    /// Молчащая горячая клавиша выглядит как поломка приложения, поэтому
+    /// причина называется прямо, со ссылкой на нужный раздел настроек.
+    private func permissionWarning(_ issue: DictationModel.HotkeyPermissionIssue) -> some View {
+        HStack(spacing: VocaTheme.space2) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(VocaTheme.warning)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(issue.message)
+                    .font(VocaTheme.fontCaption)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let url = issue.settingsURL {
+                    Button("Открыть системные настройки") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(.link)
+                        .font(VocaTheme.fontCaption)
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, VocaTheme.space3)
+        .padding(.vertical, VocaTheme.space2)
+    }
 
     private var lastTranscriptSection: some View {
         VStack(alignment: .leading, spacing: VocaTheme.space1) {

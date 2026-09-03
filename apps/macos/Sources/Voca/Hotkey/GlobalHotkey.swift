@@ -30,6 +30,11 @@ final class GlobalHotkey: @unchecked Sendable {
     /// bails out on missing Accessibility trust — callers use this to retry.
     var isRunning: Bool { eventTap != nil }
 
+    /// Выданы ли системные разрешения, без которых перехватчик не работает.
+    /// Читается интерфейсом, чтобы человек видел причину молчащего хоткея.
+    var accessibilityGranted: Bool { AXIsProcessTrusted() }
+    var inputMonitoringGranted: Bool { CGPreflightListenEventAccess() }
+
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
@@ -230,6 +235,19 @@ final class GlobalHotkey: @unchecked Sendable {
     }
 
     // MARK: - Event handling
+    //
+    // Границы перехвата, которые здесь соблюдаются и проверяются чтением
+    // одного этого метода:
+    //
+    // 1. Из события читаются только код клавиши, биты модификаторов и признак
+    //    автоповтора. Содержимое ввода (`keyboardEventUnicodeString`) не
+    //    читается нигде в проекте.
+    // 2. Ничего не накапливается: между событиями живут только признак
+    //    удержания горячей клавиши и флаг взведённого Esc.
+    // 3. На диск и в сеть отсюда не уходит ничего.
+    // 4. Событие подавляется (`return nil`) ровно в трёх случаях: взведённый
+    //    Esc, настроенное сочетание истории и настроенная клавиша диктовки.
+    //    Во всех остальных случаях событие возвращается системе без изменений.
 
     private func handleEvent(
         type: CGEventType,

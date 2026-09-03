@@ -88,7 +88,7 @@ struct OnboardingView: View {
                 icon: "mic.fill",
                 iconColor: VocaTheme.accent,
                 title: "Микрофон",
-                description: "Запись голоса для распознавания речи",
+                description: "Запись голоса для распознавания. Без него диктовка не запустится",
                 status: mic,
                 onTap: requestMicrophone
             )
@@ -96,7 +96,7 @@ struct OnboardingView: View {
                 icon: "accessibility",
                 iconColor: VocaTheme.accentWarm,
                 title: "Универсальный доступ",
-                description: "Вставка текста (⌘V) в активное приложение",
+                description: "Вставка текста в активное окно. Без него текст останется только в истории",
                 status: ax,
                 deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
             )
@@ -104,7 +104,7 @@ struct OnboardingView: View {
                 icon: "keyboard.fill",
                 iconColor: VocaTheme.accent,
                 title: "Мониторинг ввода",
-                description: "Глобальный хоткей push-to-talk для записи",
+                description: "Горячая клавиша поверх других приложений. Без него запись включается только из меню",
                 status: im,
                 deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
             )

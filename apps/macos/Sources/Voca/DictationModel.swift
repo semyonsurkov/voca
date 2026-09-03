@@ -134,22 +134,61 @@ final class DictationModel {
 
     // MARK: - Hotkey retry
 
+    /// Какого разрешения не хватает для работы глобальной горячей клавиши.
+    /// Интерфейс показывает это вместо молчаливого бездействия: раньше
+    /// приложение выглядело работающим, а хоткей не срабатывал.
+    enum HotkeyPermissionIssue {
+        case accessibility
+        case inputMonitoring
+
+        var message: String {
+            let locale = LocalizationManager.currentLocale
+            switch self {
+            case .accessibility:
+                return String(localized: "Горячая клавиша не работает: нет доступа к Универсальному доступу.", locale: locale)
+            case .inputMonitoring:
+                return String(localized: "Горячая клавиша не работает: нет доступа к Мониторингу ввода.", locale: locale)
+            }
+        }
+
+        var settingsURL: URL? {
+            switch self {
+            case .accessibility:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            case .inputMonitoring:
+                return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+            }
+        }
+    }
+
+    private(set) var hotkeyPermissionIssue: HotkeyPermissionIssue?
+
     /// start() silently does nothing without Accessibility trust, and macOS
     /// grants it only after the user flips a toggle in System Settings —
     /// so keep retrying until the event tap is actually installed.
     private func startHotkeyRetryLoop() {
-        guard !GlobalHotkey.shared.isRunning else { return }
+        guard !GlobalHotkey.shared.isRunning else {
+            hotkeyPermissionIssue = nil
+            return
+        }
         hotkeyRetryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard let self else { return }
                 let hotkey = GlobalHotkey.shared
-                if hotkey.isRunning { return }
+                if hotkey.isRunning {
+                    self.hotkeyPermissionIssue = nil
+                    return
+                }
                 hotkey.start()
                 if hotkey.isRunning {
+                    self.hotkeyPermissionIssue = nil
                     self.logger.info("GlobalHotkey started after permission grant")
                     return
                 }
+                self.hotkeyPermissionIssue = hotkey.accessibilityGranted
+                    ? (hotkey.inputMonitoringGranted ? nil : .inputMonitoring)
+                    : .accessibility
             }
         }
     }
@@ -306,11 +345,17 @@ final class DictationModel {
                 return
             }
 
-            await TextPaster.paste(
-                text: text,
-                autoSend: prefs.autoSend,
-                into: capturedApp?.runningApp
-            )
+            do {
+                try await TextPaster.paste(
+                    text: text,
+                    autoSend: prefs.autoSend,
+                    into: capturedApp?.runningApp
+                )
+            } catch {
+                logger.error("paste failed: \(error.localizedDescription)")
+                setState(.error(message: error.localizedDescription))
+                return
+            }
 
             scheduleIdleReset()
 

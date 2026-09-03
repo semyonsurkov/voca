@@ -6,19 +6,40 @@ import Carbon
 /// Requires Accessibility permission (AXIsProcessTrusted).
 @MainActor
 enum TextPaster {
-    private static let restoreDelay: UInt64 = 250_000_000  // 250ms
+    /// Сколько ждать, пока целевое приложение станет активным, прежде чем
+    /// отказаться от вставки.
+    private static let activationTimeout: UInt64 = 600_000_000   // 600 мс
+    private static let activationPollInterval: UInt64 = 25_000_000  // 25 мс
+    /// Пауза между ⌘V и возвратом буфера: приложение читает буфер обмена
+    /// асинхронно, и вернуть содержимое раньше значит вставить чужое.
+    private static let pasteSettleDelay: UInt64 = 250_000_000  // 250 мс
 
-    /// Pastes `text` into the previously focused app.
-    /// - Parameters:
-    ///   - text: The string to paste.
-    ///   - autoSend: If true, sends a Return keystroke after pasting.
-    ///   - targetApp: The NSRunningApplication to activate before pasting.
+    enum PasteFailure: LocalizedError {
+        case clipboardWriteFailed
+        case targetAppNeverActivated
+
+        var errorDescription: String? {
+            let locale = LocalizationManager.currentLocale
+            switch self {
+            case .clipboardWriteFailed:
+                return String(localized: "Не удалось записать текст в буфер обмена. Текст сохранён в истории.", locale: locale)
+            case .targetAppNeverActivated:
+                return String(localized: "Приложение, куда вставлялся текст, не вышло на передний план. Текст сохранён в истории.", locale: locale)
+            }
+        }
+    }
+
+    /// Вставляет `text` в ранее активное приложение через синтетический ⌘V.
+    ///
+    /// Расшифровка попадает в системный буфер обмена, и это видно всем
+    /// менеджерам буфера, поэтому она лежит там ровно столько, сколько нужно
+    /// на вставку: по завершении буфер возвращается к прежнему содержимому, а
+    /// если прежнего не было или вставка сорвалась, очищается.
     static func paste(
         text: String,
         autoSend: Bool = false,
         into targetApp: NSRunningApplication? = nil
-    ) async {
-        // Save clipboard
+    ) async throws {
         let pb = NSPasteboard.general
         let savedItems = pb.pasteboardItems?.compactMap { item -> NSPasteboardItem? in
             let copy = NSPasteboardItem()
@@ -30,34 +51,54 @@ enum TextPaster {
             return copy
         }
 
-        // Place our text
         pb.clearContents()
-        pb.setString(text, forType: .string)
-
-        // Activate target application and give it time to receive focus.
-        // Skip both when it's already frontmost — common case, saves 150ms.
-        if let app = targetApp,
-           NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
-            app.activate(options: [])
-            try? await Task.sleep(nanoseconds: 150_000_000)  // 150ms settle
+        guard pb.setString(text, forType: .string) else {
+            restoreClipboard(savedItems)
+            throw PasteFailure.clipboardWriteFailed
         }
 
-        // Synthesize ⌘V
+        do {
+            try await activateTargetApp(targetApp)
+        } catch {
+            restoreClipboard(savedItems)
+            throw error
+        }
+
         sendCmdV()
 
-        // Optionally send Return
         if autoSend {
-            try? await Task.sleep(nanoseconds: 80_000_000)  // 80ms
+            try? await Task.sleep(nanoseconds: 80_000_000)  // 80 мс
             sendReturn()
         }
 
-        // Restore clipboard after a delay
-        Task {
-            try? await Task.sleep(nanoseconds: restoreDelay)
-            if let items = savedItems, !items.isEmpty {
-                pb.clearContents()
-                pb.writeObjects(items)
-            }
+        try? await Task.sleep(nanoseconds: pasteSettleDelay)
+        restoreClipboard(savedItems)
+    }
+
+    /// Ждёт, пока целевое приложение действительно станет активным, вместо
+    /// фиксированной паузы: на загруженной машине 150 мс не хватало, и ⌘V
+    /// уходил в предыдущее окно.
+    private static func activateTargetApp(_ targetApp: NSRunningApplication?) async throws {
+        guard let app = targetApp else { return }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
+
+        app.activate(options: [])
+        var waited: UInt64 = 0
+        while waited < activationTimeout {
+            try? await Task.sleep(nanoseconds: activationPollInterval)
+            waited += activationPollInterval
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
+        }
+        throw PasteFailure.targetAppNeverActivated
+    }
+
+    /// Возврат прежнего содержимого, а при его отсутствии очистка: оставить
+    /// расшифровку в буфере после вставки нельзя.
+    private static func restoreClipboard(_ savedItems: [NSPasteboardItem]?) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if let items = savedItems, !items.isEmpty {
+            pb.writeObjects(items)
         }
     }
 
