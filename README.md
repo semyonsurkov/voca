@@ -2,6 +2,8 @@
 
 Диктовка для macOS: удерживаете `⌃⌥`, говорите, отпускаете, текст появляется в том окне, где стоял курсор. Распознавание идёт на самом компьютере, речь и расшифровки никуда не отправляются.
 
+Модель распознавания выбирается в настройках: Parakeet TDT быстрее, Qwen3-ASR точнее на речи, где русский смешан с английским. Загружается только выбранная, удалить лишнюю можно там же.
+
 Приложение видит нажатия клавиш и печатает в чужие окна, поэтому границы того, что оно делает с данными, описаны отдельно и проверяются командами: [карта данных](docs/security-data-map.md), [разрешения](docs/security-permissions.md), [модель угроз](docs/security-threat-model.md).
 
 ## Установка
@@ -15,7 +17,7 @@ cd voca
 cp -R apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/
 ```
 
-Нужен Mac на Apple Silicon с macOS 14 и новее, Xcode из App Store и `xcodegen`.
+Нужен Mac на Apple Silicon с macOS 15 Sequoia и новее, Xcode из App Store с компонентом Metal Toolchain и `xcodegen`.
 
 ## Конфигурации сборки
 
@@ -64,4 +66,4 @@ log stream --predicate 'subsystem == "com.semyonsurkov.voca"' --style compact
 
 Код под MIT, см. [LICENSE](LICENSE). О найденных уязвимостях пишите по адресу из [SECURITY.md](SECURITY.md).
 
-Модели распознавания лицензируются отдельно и загружаются на машину пользователя из HuggingFace. `parakeet-tdt-0.6b-v3` под CC-BY-4.0, `Nemotron-3.5-ASR-Streaming-Multilingual-0.6b` под OpenMDW-1.1, обе созданы NVIDIA и преобразованы в CoreML командой FluidInference. Обе допускают коммерческое использование при указании авторства. Подробности в [docs/dependencies.md](docs/dependencies.md).
+Модели распознавания лицензируются отдельно и загружаются на машину пользователя из HuggingFace. `Qwen3-ASR-0.6B` под Apache-2.0 от Alibaba Cloud. `parakeet-tdt-0.6b-v3` и `nemotron-3.5-asr-streaming-0.6b` созданы NVIDIA, первая под CC-BY-4.0, вторая под OpenMDW-1.1, обе требуют указания авторства. Все три допускают коммерческое использование. Подробности и открытый вопрос по лицензии конвертации Parakeet в [docs/dependencies.md](docs/dependencies.md).

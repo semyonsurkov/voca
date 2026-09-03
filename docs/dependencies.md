@@ -6,26 +6,31 @@
 
 | Пакет | Версия | Лицензия | Зачем |
 |---|---|---|---|
-| [FluidAudio](https://github.com/FluidInference/FluidAudio) | 0.15.6 | Apache-2.0 | локальное распознавание речи моделью Parakeet на Neural Engine |
+| [speech-swift](https://github.com/soniqo/speech-swift) | 0.0.27 | Apache-2.0 | локальное распознавание речи: Parakeet на Neural Engine, Qwen и потоковая модель на GPU через MLX |
 
-Транзитивных зависимостей у FluidAudio нет, весь список пакетов сборки состоит из одной позиции.
+Подключаются только продукты `ParakeetASR`, `NemotronStreamingASR` и `Qwen3ASR`. Продукт `AudioServer` и утилиты командной строки не подключаются: именно они тянут серверный стек Hummingbird с вебсокетами, MCP SDK и WhisperKit.
+
+Транзитивных зависимостей много: разрешение графа даёт 39 пакетов, среди них swift-nio, hummingbird, async-http-client, TLS и WhisperKit. В бинарник они не попадают, и это проверяется по манглингу Swift-модулей, команда приведена в [adr/0002](adr/0002-speech-swift-and-macos-15.md). Полный список с ревизиями лежит в `Package.resolved` под контролем версий.
 
 Остальное приложение построено на системных фреймворках Apple: SwiftUI, SwiftData, AVFoundation, CoreGraphics, CryptoKit, AppKit.
 
 ## Модель распознавания
 
-Веса моделей лицензируются отдельно от библиотеки и отдельно друг от друга. Обе требуют указания авторства, поэтому оно приведено ниже.
+Веса моделей лицензируются отдельно от библиотеки и отдельно друг от друга.
 
-| Модель | Размер | Лицензия | Источник |
+| Модель | Размер | Лицензия | Источник весов |
 |---|---|---|---|
-| `parakeet-tdt-0.6b-v3` | ~460 МБ | CC-BY-4.0 | [FluidInference/parakeet-tdt-0.6b-v3-coreml](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml), исходная модель [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
-| `Nemotron-3.5-ASR-Streaming-Multilingual-0.6b` | ~630 МБ | OpenMDW-1.1 | [FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML](https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML), исходная модель `nvidia/nemotron-3.5-asr-streaming-0.6b` |
+| Parakeet TDT 0.6B v3 | ~610 МБ | не объявлена конвертером, исходная модель под CC-BY-4.0 | [aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s](https://huggingface.co/aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s), исходная [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
+| Qwen3-ASR 0.6B | ~750 МБ | Apache-2.0 | [mlx-community/Qwen3-ASR-0.6B-5bit](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-5bit), исходная [Qwen/Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) |
+| Nemotron 3.5 ASR Streaming 0.6B | ~305 МБ | OpenMDW-1.1 | [aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit](https://huggingface.co/aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit), исходная `nvidia/nemotron-3.5-asr-streaming-0.6b` |
 
-Обе допускают коммерческое использование. Обе требуют сохранять указание авторства NVIDIA, а OpenMDW-1.1 дополнительно требует сохранять текст своего уведомления при распространении. Voca распространяется исходниками и веса не перепаковывает: модели загружаются на машину пользователя напрямую из HuggingFace, поэтому обязанность по распространению весов на проект не ложится. Указание авторства всё равно приводится здесь и в `README.md`.
+Первые две выбираются для диктовки, третья работает только при включённом живом вводе.
 
-Первая модель распознаёт диктовку, вторая работает только при включённом живом вводе.
+Все три допускают коммерческое использование. Модели NVIDIA требуют сохранять указание авторства, а OpenMDW-1.1 дополнительно требует сохранять текст своего уведомления при распространении весов. Voca распространяется исходниками и веса не перепаковывает: они загружаются на машину пользователя напрямую из HuggingFace, поэтому обязанность по их распространению на проект не ложится. Указание авторства приводится здесь и в `README.md`.
 
-Контрольные суммы файлов лежат в `apps/macos/Resources/parakeet-manifest.json` и `nemotron-manifest.json`, проверяются при каждой загрузке модели в память. Пересобираются скриптом `scripts/model-manifest.sh` после того, как новая версия модели проверена вручную.
+**Открытый вопрос по Parakeet.** Репозиторий с конвертацией не содержит карточки модели и не объявляет лицензию. Исходная модель NVIDIA распространяется под CC-BY-4.0, которая производные разрешает при указании авторства, поэтому использование выглядит правомерным, но формально лицензия конвертации не заявлена. До прояснения это открытый вопрос: либо конвертер объявит лицензию, либо стоит перейти на конвертацию с заявленной лицензией.
+
+Контрольные суммы файлов каждой модели лежат в `apps/macos/Resources/*-manifest.json` и проверяются при каждой загрузке модели в память. Пересобираются скриптом `scripts/model-manifest.sh`.
 
 ## Инструменты сборки
 

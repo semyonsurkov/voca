@@ -78,10 +78,7 @@ final class SpeechRecognizer: ObservableObject {
     func reloadAfterIntegrityFailure(_ candidate: RecognitionModel) async {
         rejected.remove(candidate)
         integrityFailure = nil
-        if loadedModel == candidate {
-            model = nil
-            loadedModel = nil
-        }
+        if loadedModel == candidate { unloadCurrent() }
         state = .notDownloaded
         await prepare(candidate)
     }
@@ -91,8 +88,7 @@ final class SpeechRecognizer: ObservableObject {
         loadingTask?.cancel()
         loadingTask = nil
         if loadedModel == candidate {
-            model = nil
-            loadedModel = nil
+            unloadCurrent()
             state = .notDownloaded
         }
         rejected.remove(candidate)
@@ -141,8 +137,26 @@ final class SpeechRecognizer: ObservableObject {
 
     // MARK: - Внутреннее
 
+    /// Освобождает вес прежней модели до загрузки новой.
+    ///
+    /// Без этого две модели существовали бы в памяти одновременно, а это
+    /// больше гигабайта на пике при переключении. Ссылки на объект мало:
+    /// веса живут в буферах MLX и освобождаются только явным unload.
+    private func unloadCurrent() {
+        if let manageable = model as? ModelMemoryManageable, manageable.isLoaded {
+            let name = loadedModel?.rawValue ?? "model"
+            logger.notice("Unloading \(name, privacy: .public), \(manageable.memoryFootprint) bytes")
+            manageable.unload()
+        }
+        model = nil
+        loadedModel = nil
+    }
+
     private func pipeline(_ candidate: RecognitionModel) async throws -> any SpeechRecognitionModel {
         if let model, loadedModel == candidate { return model }
+        // Сюда попадаем либо когда модели нет, либо когда выбрана другая.
+        // Во втором случае прежнюю надо выгрузить до загрузки новой.
+        if model != nil { unloadCurrent() }
         if rejected.contains(candidate), let failure = integrityFailure { throw failure }
 
         // Пригодность манифеста выясняется до загрузки: испорченная сборка
