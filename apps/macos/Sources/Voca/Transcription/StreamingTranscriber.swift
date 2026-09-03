@@ -79,11 +79,21 @@ final class StreamingTranscriber: ObservableObject {
 
     private func load() async {
         do {
+            // Пригодность манифеста выясняется до загрузки: через потоковую
+            // модель идёт та же речь, что и через пакетную, поэтому она
+            // проверяется тем же способом.
+            if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: .nemotron) {
+                throw TranscriptionError.modelManifestUnavailable(reason)
+            }
+
             state = modelsAreCached ? .preparing : .downloading
             let dir = try await StreamingNemotronMultilingualAsrManager.downloadVariant(
                 languageCode: language, chunkMs: chunkMs
             )
             state = .preparing
+
+            if let failure = await verifyIntegrity(of: dir) { throw failure }
+
             let mgr = StreamingNemotronMultilingualAsrManager()
             try await mgr.loadModels(from: dir)
             await mgr.setLanguage(language)
@@ -93,6 +103,26 @@ final class StreamingTranscriber: ObservableObject {
         } catch {
             logger.error("Streaming prepare failed: \(error.localizedDescription)")
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Возвращает ошибку целостности или nil. При расхождении сумм каталог
+    /// модели удаляется: работать файлами неизвестного происхождения нельзя.
+    private func verifyIntegrity(of directory: URL) async -> TranscriptionError? {
+        let outcome = await Task.detached(priority: .utility) {
+            ModelIntegrity.verify(.nemotron, modelDirectory: directory)
+        }.value
+
+        switch outcome {
+        case .verified:
+            return nil
+        case .mismatch:
+            let description = outcome.failureDescription ?? "неизвестные файлы"
+            try? FileManager.default.removeItem(at: directory)
+            manager = nil
+            return .modelIntegrityFailed(description)
+        case .manifestUnavailable(let reason):
+            return .modelManifestUnavailable(reason)
         }
     }
 

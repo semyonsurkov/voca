@@ -10,8 +10,10 @@ import os
 /// - **Key combo**: press key+modifiers → start, release key (any mod state) → stop.
 ///
 /// Requires Accessibility + Input Monitoring permissions.
-/// @unchecked Sendable — all mutable state protected by NSLock; callbacks
-/// run on CFRunLoopGetMain() (main thread) so no actor isolation is needed.
+/// @unchecked Sendable — isHeld and escapeArmed are protected by NSLock, and
+/// callbacks run on CFRunLoopGetMain() (main thread). Installing and tearing
+/// down the tap (eventTap, runLoopSource) happens on the main actor only:
+/// both the retry loop and the health check call start()/stop() from there.
 final class GlobalHotkey: @unchecked Sendable {
     static let shared = GlobalHotkey()
     private init() {}
@@ -168,7 +170,10 @@ final class GlobalHotkey: @unchecked Sendable {
 
     private func startHealthCheck() {
         healthCheckTask?.cancel()
-        healthCheckTask = Task { [weak self] in
+        // На главном акторе: с тех пор как цикл повторных попыток сам
+        // переустанавливает перехватчик, eventTap мутируется с двух сторон,
+        // и проверка здоровья из пула потоков гонялась бы с ним.
+        healthCheckTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard let self, let tap = self.eventTap else { return }

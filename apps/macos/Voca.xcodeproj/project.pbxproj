@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		032F35F94847949CB8020B05 /* nemotron-manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = BDF8C83E942EC7816609ADD4 /* nemotron-manifest.json */; };
 		0A694A205F4D0CA5355A91CD /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88162689209D72B7C5326083 /* HistoryView.swift */; };
 		0A8CDA1AF12458C7FEDA5396 /* AppContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40678C8A4DB497C29D2781B1 /* AppContainer.swift */; };
 		10345B15DE5597EF6AE0DE9A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F72F3DB49676F207E4B15CA2 /* Assets.xcassets */; };
@@ -81,6 +82,7 @@
 		B5F34310E19A45499278D2C0 /* LiveTyper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTyper.swift; sourceTree = "<group>"; };
 		BB5B02787891595184524C88 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		BB8F88425F7C8492F4C27D99 /* Voca.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Voca.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BDF8C83E942EC7816609ADD4 /* nemotron-manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "nemotron-manifest.json"; sourceTree = "<group>"; };
 		C793C17246A5D6B078FBD55E /* DictationModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationModel.swift; sourceTree = "<group>"; };
 		CB3DDCFFA54DEB9B8F5E9F30 /* MediaPlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPlaybackController.swift; sourceTree = "<group>"; };
 		DAE3D2680D4D13AD5FB32EAD /* GlobalHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkey.swift; sourceTree = "<group>"; };
@@ -89,7 +91,7 @@
 		E2F8E109A55758A44EAC4D48 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		ED018AA9AEB0DEED21D5B39F /* LocalizationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationManager.swift; sourceTree = "<group>"; };
 		F72F3DB49676F207E4B15CA2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		"TEMP_CFAEBCD4-2566-46A9-8CD9-387DC8516AFE" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
+		"TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,6 +160,7 @@
 			isa = PBXGroup;
 			children = (
 				406566577CFF14ED7390D924 /* Localizable.xcstrings */,
+				BDF8C83E942EC7816609ADD4 /* nemotron-manifest.json */,
 				768A8CD8D3E826A3825327C4 /* parakeet-manifest.json */,
 			);
 			path = Resources;
@@ -254,10 +257,10 @@
 			path = Audio;
 			sourceTree = "<group>";
 		};
-		"TEMP_C718869A-108A-4273-B128-917C8FE207CB" /* macos */ = {
+		"TEMP_CD938363-0CB3-4F21-BDEA-800F751BE7A9" /* macos */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_CFAEBCD4-2566-46A9-8CD9-387DC8516AFE" /* Secrets.xcconfig */,
+				"TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */,
 			);
 			path = macos;
 			sourceTree = "<group>";
@@ -329,6 +332,7 @@
 			files = (
 				10345B15DE5597EF6AE0DE9A /* Assets.xcassets in Resources */,
 				F65FE1A9CAFB378713464287 /* Localizable.xcstrings in Resources */,
+				032F35F94847949CB8020B05 /* nemotron-manifest.json in Resources */,
 				FF7DD6A6328ED2A61A47A8E2 /* parakeet-manifest.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -383,7 +387,7 @@
 /* Begin XCBuildConfiguration section */
 		5B7B26BE7120B548B24974DD /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_CFAEBCD4-2566-46A9-8CD9-387DC8516AFE" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
@@ -537,7 +541,7 @@
 		};
 		AABE51B7767E595127E23A70 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_CFAEBCD4-2566-46A9-8CD9-387DC8516AFE" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
@@ -557,7 +561,7 @@
 		};
 		DC50E824F26C774400ADFEDF /* ReleaseOffline */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_CFAEBCD4-2566-46A9-8CD9-387DC8516AFE" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;

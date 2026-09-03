@@ -63,11 +63,16 @@ if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
 # с невнятным «No signing certificate found». Вывод читается в переменную, а не
 # через конвейер: под pipefail ранний выход grep даёт ложный отказ. Имя
 # сравнивается вместе с кавычками, иначе «Voca» сойдётся с «Voca Dev Signing».
-elif ! printf '%s' "$(security find-identity -v -p codesigning 2>/dev/null || true)" \
-     | grep -qF "\"$SIGN_IDENTITY\""; then
-  fail "идентичность '$SIGN_IDENTITY' из Secrets.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи"
 else
-  info "подпись сертификатом '$SIGN_IDENTITY'"
+  SIGNING_IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+fi
+
+if [ -n "${SIGNING_IDENTITIES+x}" ]; then
+  case "$SIGNING_IDENTITIES" in
+    *"\"$SIGN_IDENTITY\""*) info "подпись сертификатом '$SIGN_IDENTITY'" ;;
+    *)
+      fail "идентичность '$SIGN_IDENTITY' из Secrets.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи" ;;
+  esac
 fi
 
 # --- Сборка ------------------------------------------------------------------
@@ -91,7 +96,9 @@ info "собираю конфигурацию $CONFIGURATION"
 
 # Без манифеста приложение не может проверить модель распознавания и
 # отказывается работать, поэтому дефект ловится здесь, а не у человека.
-[ -f "$PRODUCT/Contents/Resources/parakeet-manifest.json" ] || fail "в собранном приложении нет parakeet-manifest.json: проверьте каталог apps/macos/Resources"
+for manifest in parakeet nemotron; do
+  [ -f "$PRODUCT/Contents/Resources/$manifest-manifest.json" ] || fail "в собранном приложении нет $manifest-manifest.json: проверьте каталог apps/macos/Resources"
+done
 
 # --- Итог --------------------------------------------------------------------
 

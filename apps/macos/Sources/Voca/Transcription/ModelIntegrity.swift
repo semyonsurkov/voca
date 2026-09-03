@@ -15,11 +15,23 @@ import os
 /// проверку с принесённых файлов, снаружи он переживает удаление каталога.
 /// Обе схемы уже стоили по дефекту, экономия того не стоит.
 enum ModelIntegrity {
+    /// Локальные модели, файлы которых закреплены манифестом в репозитории.
+    /// Речь пользователя проходит через обе, поэтому обе и проверяются.
+    enum Model: String {
+        /// Пакетное распознавание, каталог `parakeet-tdt-0.6b-v3`.
+        case parakeet = "parakeet-manifest"
+        /// Живой поток, каталог `nemotron-multilingual/<вариант>/<чанк>ms`.
+        case nemotron = "nemotron-manifest"
+    }
+
     struct Manifest: Decodable {
         /// Имя каталога модели. Сверяется с проверяемым каталогом, иначе
         /// манифест, снятый с другой модели, молча сошёлся бы по
         /// относительным путям.
         let model: String
+        /// Хвост пути от каталога моделей FluidAudio. У потоковой модели
+        /// каталог вложенный, и одного имени для сверки не хватает.
+        let directory: String
         let algorithm: String
         let files: [String: String]
     }
@@ -52,8 +64,8 @@ enum ModelIntegrity {
 
     /// Проверяет, что манифест вообще пригоден. Вызывается до загрузки модели,
     /// чтобы испорченная сборка не выкачивала 461 МБ ради отказа в конце.
-    static func manifestAvailability() -> Outcome {
-        switch loadManifest() {
+    static func manifestAvailability(for model: Model) -> Outcome {
+        switch loadManifest(model) {
         case .success:
             return .verified
         case .failure(let reason):
@@ -61,15 +73,15 @@ enum ModelIntegrity {
         }
     }
 
-    static func verify(modelDirectory: URL) -> Outcome {
+    static func verify(_ model: Model, modelDirectory: URL) -> Outcome {
         let manifest: Manifest
-        switch loadManifest() {
+        switch loadManifest(model) {
         case .success(let loaded):
             manifest = loaded
         case .failure(let reason):
             return .manifestUnavailable(reason)
         }
-        guard modelDirectory.lastPathComponent == manifest.model else {
+        guard modelDirectory.path.hasSuffix(manifest.directory) else {
             return .manifestUnavailable("манифест снят с другой модели: \(manifest.model)")
         }
 
@@ -84,7 +96,7 @@ enum ModelIntegrity {
         }
 
         if failed.isEmpty {
-            logger.notice("Model integrity verified: \(manifest.files.count) files")
+            logger.notice("Model integrity verified: \(manifest.model, privacy: .public), \(manifest.files.count) files")
             return .verified
         }
         logger.error("Model integrity check failed for \(failed.count) file(s)")
@@ -96,9 +108,9 @@ enum ModelIntegrity {
         case failure(String)
     }
 
-    private static func loadManifest() -> ManifestLoad {
-        guard let url = Bundle.main.url(forResource: "parakeet-manifest", withExtension: "json") else {
-            logger.error("parakeet-manifest.json is missing from the bundle")
+    private static func loadManifest(_ model: Model) -> ManifestLoad {
+        guard let url = Bundle.main.url(forResource: model.rawValue, withExtension: "json") else {
+            logger.error("\(model.rawValue, privacy: .public).json is missing from the bundle")
             return .failure("файл контрольных сумм отсутствует в сборке")
         }
         guard let data = try? Data(contentsOf: url),

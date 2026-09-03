@@ -184,7 +184,7 @@ rm -rf /Applications/Voca.app
 # история диктовки
 rm -rf ~/Library/Application\ Support/com.semyonsurkov.voca
 
-# модель распознавания, около 460 МБ
+# модели распознавания, около 1,1 ГБ
 rm -rf ~/Library/Application\ Support/FluidAudio
 
 # настройки

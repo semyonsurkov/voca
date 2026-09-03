@@ -1,18 +1,34 @@
 #!/usr/bin/env bash
-# Пересобирает контрольные суммы модели распознавания из локальной копии.
+# Пересобирает контрольные суммы локальных моделей распознавания из копий,
+# лежащих на этой машине.
 #
 # Запускать после того, как модель обновилась и новая версия проверена:
-# приложение сверяет загруженные файлы именно с этим манифестом и отказывается
-# работать при расхождении.
+# приложение сверяет загруженные файлы именно с этими манифестами и
+# отказывается работать при расхождении.
+#
+#   ./scripts/model-manifest.sh            обе модели
+#   ./scripts/model-manifest.sh parakeet   только пакетную
+#   ./scripts/model-manifest.sh nemotron   только потоковую, для живого ввода
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODEL_DIR="$HOME/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3"
-OUTPUT="$REPO_ROOT/apps/macos/Resources/parakeet-manifest.json"
+MODELS_ROOT="$HOME/Library/Application Support/FluidAudio/Models"
+RESOURCES="$REPO_ROOT/apps/macos/Resources"
 
-[ -d "$MODEL_DIR" ] || { echo "Модель не найдена: $MODEL_DIR" >&2; exit 1; }
+WHICH="${1:-all}"
 
-MODEL_DIR="$MODEL_DIR" OUTPUT="$OUTPUT" python3 - <<'PY'
+generate() {
+  local name="$1" relative="$2"
+  local dir="$MODELS_ROOT/$relative"
+  local output="$RESOURCES/$name-manifest.json"
+
+  if [ ! -d "$dir" ]; then
+    echo "Модель не найдена: $dir" >&2
+    echo "Запустите приложение, дождитесь загрузки этой модели и повторите." >&2
+    return 1
+  fi
+
+  MODEL_DIR="$dir" MODEL_RELATIVE="$relative" OUTPUT="$output" python3 - <<'PYGEN'
 import hashlib, json, os, pathlib
 
 root = pathlib.Path(os.environ["MODEL_DIR"]).resolve()
@@ -30,11 +46,23 @@ for path in sorted(root.rglob("*")):
 
 manifest = {
     "model": root.name,
+    "directory": os.environ["MODEL_RELATIVE"],
     "algorithm": "sha256",
     "files": files,
 }
 output = pathlib.Path(os.environ["OUTPUT"])
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
-print(f"{len(files)} файлов записано в {output}")
-PY
+print(f"{len(files)} файлов записано в {output.name}")
+PYGEN
+}
+
+case "$WHICH" in
+  parakeet) generate parakeet "parakeet-tdt-0.6b-v3" ;;
+  nemotron) generate nemotron "nemotron-multilingual/multilingual/1120ms" ;;
+  all)
+    generate parakeet "parakeet-tdt-0.6b-v3"
+    generate nemotron "nemotron-multilingual/multilingual/1120ms"
+    ;;
+  *) echo "Неизвестная модель '$WHICH'. Допустимые: parakeet, nemotron, all" >&2; exit 1 ;;
+esac
