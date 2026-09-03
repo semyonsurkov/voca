@@ -153,6 +153,8 @@ final class StreamingTranscriber: ObservableObject {
                 logger.error("Failed to delete streaming model: \(removalError)")
             }
             return .modelIntegrityFailed(description)
+        case .unexpectedFiles:
+            return .modelHasUnexpectedFiles(outcome.failureDescription ?? "неизвестные файлы")
         case .manifestUnavailable(let reason):
             return .modelManifestUnavailable(reason)
         }

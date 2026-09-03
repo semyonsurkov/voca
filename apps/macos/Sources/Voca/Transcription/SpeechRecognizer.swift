@@ -274,6 +274,9 @@ final class SpeechRecognizer: ObservableObject {
             let description = outcome.failureDescription ?? "неизвестные файлы"
             await delete(candidate)
             return .modelIntegrityFailed(description)
+        case .unexpectedFiles:
+            // Модель не удаляется: её файлы целы, лишнее человек уберёт сам.
+            return .modelHasUnexpectedFiles(outcome.failureDescription ?? "неизвестные файлы")
         case .manifestUnavailable(let reason):
             return .modelManifestUnavailable(reason)
         }

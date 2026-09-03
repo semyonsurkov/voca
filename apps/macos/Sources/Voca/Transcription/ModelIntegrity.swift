@@ -43,6 +43,11 @@ enum ModelIntegrity {
         case verified
         /// Перечисленные файлы отсутствуют или отличаются.
         case mismatch([String])
+        /// В каталоге лежит то, чего в манифесте нет. Отличается от
+        /// расхождения сумм намеренно: сами файлы модели целы, поэтому
+        /// удалять полгигабайта из-за постороннего файла несоразмерно, его
+        /// достаточно убрать.
+        case unexpectedFiles([String])
         /// Манифеста в сборке нет либо он нечитаем. Это отказ, а не пропуск
         /// проверки: сборка без манифеста не выполняет того, что обещано в
         /// docs/install.md, и работать ей нельзя.
@@ -52,7 +57,7 @@ enum ModelIntegrity {
             switch self {
             case .verified:
                 return nil
-            case .mismatch(let paths):
+            case .mismatch(let paths), .unexpectedFiles(let paths):
                 let shown = paths.prefix(3).joined(separator: ", ")
                 let rest = paths.count > 3 ? " и ещё \(paths.count - 3)" : ""
                 return "\(shown)\(rest)"
@@ -123,12 +128,43 @@ enum ModelIntegrity {
             if actual != expected { failed.append(relativePath) }
         }
 
-        if failed.isEmpty {
-            logger.notice("Model integrity verified: \(manifest.model, privacy: .public), \(manifest.files.count) files")
-            return .verified
+        if !failed.isEmpty {
+            logger.error("Model integrity check failed for \(failed.count) file(s)")
+            return .mismatch(failed)
         }
-        logger.error("Model integrity check failed for \(failed.count) file(s)")
-        return .mismatch(failed)
+
+        // Лишние файлы проверяются отдельно: перебор только по манифесту
+        // оставлял бы незамеченным подложенный файл, который загрузчик
+        // подхватит, но удалять из-за него всю модель незачем.
+        let extra = unexpectedFiles(in: modelDirectory, manifest: manifest)
+        if !extra.isEmpty {
+            logger.error("Unexpected files in model directory: \(extra.count)")
+            return .unexpectedFiles(extra)
+        }
+
+        logger.notice("Model integrity verified: \(manifest.model, privacy: .public), \(manifest.files.count) files")
+        return .verified
+    }
+
+    /// Файлы в каталоге модели, которых нет в манифесте. Точечные служебные
+    /// пропускаются: их не кладёт ни модель, ни приложение.
+    private static func unexpectedFiles(in directory: URL, manifest: Manifest) -> [String] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey]
+        ) else { return [] }
+
+        var unexpected: [String] = []
+        let base = directory.standardizedFileURL.path
+        for case let url as URL in enumerator {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(base) else { continue }
+            let relative = String(path.dropFirst(base.count).drop(while: { $0 == "/" }))
+            guard !relative.isEmpty, !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { continue }
+            if manifest.files[relative] == nil { unexpected.append(relative) }
+        }
+        return unexpected
     }
 
     private enum ManifestLoad {
