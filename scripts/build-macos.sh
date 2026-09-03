@@ -28,6 +28,11 @@ esac
 # аппаратный флаг, а не разрядность текущего процесса.
 [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ] || fail "нужен Mac на Apple Silicon: распознавание считается на Neural Engine, а зависимость FluidAudio не собирается под x86_64"
 
+# Порог системы проверяется здесь, а не только компилятором: сообщение
+# xcodebuild про неподдерживаемую цель развёртывания читается плохо.
+MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
+[ "$MACOS_MAJOR" -ge 15 ] 2>/dev/null || fail "нужна macOS 15 Sequoia или новее, у вас $(sw_vers -productVersion). Распознавание держит кеш на Neural Engine между шагами вывода, и ниже Sequoia библиотека не работает"
+
 command -v xcodebuild >/dev/null 2>&1 || fail "не найден xcodebuild. Установите Xcode из App Store и запустите его один раз, чтобы принять лицензию"
 
 XCODE_PATH="$(xcode-select -p 2>/dev/null || true)"
@@ -39,6 +44,10 @@ esac
 # Наличия бинарника мало: при непринятой лицензии он есть, а сборка падает
 # уже после генерации проекта с системным текстом вместо понятной подсказки.
 xcodebuild -version >/dev/null 2>&1 || fail "Xcode не готов к работе. Выполните: sudo xcodebuild -license accept"
+
+# MLX компилирует шейдеры Metal, а компонент с их компилятором в Xcode не
+# входит и ставится отдельно.
+xcrun --find metal >/dev/null 2>&1 || fail "не найден компилятор Metal. Выполните: xcodebuild -downloadComponent MetalToolchain"
 
 command -v xcodegen >/dev/null 2>&1 || fail "не найден xcodegen. Установите: brew install xcodegen"
 
@@ -82,6 +91,11 @@ info "генерирую проект Xcode"
 
 # ARCHS передаётся аргументом, а не только через project.yml: настройки проекта
 # не доходят до таргетов SPM, и срез x86_64 ломает сборку FluidAudio.
+#
+# -skipPackagePluginValidation: mlx-swift везёт build-плагин CudaBuild, и без
+# флага Xcode останавливает сборку до того, как человек доверит плагин вручную.
+# Плагин принадлежит ml-explore, версия пакета закреплена точно. Разбор в
+# docs/adr/0002.
 info "собираю конфигурацию $CONFIGURATION"
 ( cd "$APP_DIR" && xcodebuild \
     -project Voca.xcodeproj \
@@ -90,6 +104,7 @@ info "собираю конфигурацию $CONFIGURATION"
     -derivedDataPath "$DERIVED_DATA" \
     ARCHS=arm64 \
     ONLY_ACTIVE_ARCH=YES \
+    -skipPackagePluginValidation \
     build )
 
 [ -d "$PRODUCT" ] || fail "сборка прошла, но приложение не найдено по пути $PRODUCT"

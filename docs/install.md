@@ -9,17 +9,24 @@
 | Требование | Проверка |
 |---|---|
 | Mac на Apple Silicon (M1 и новее) | `uname -m` выводит `arm64` |
-| macOS 14 или новее | `sw_vers -productVersion` |
+| macOS 15 Sequoia или новее | `sw_vers -productVersion` |
 | Xcode из App Store, запущенный хотя бы раз | `xcodebuild -version` выводит версию |
+| Компонент Metal Toolchain | `xcrun --find metal` печатает путь |
 | XcodeGen | `xcodegen --version` |
 | Около 2,5 ГБ свободного места, а с живым вводом около 3,2 ГБ | сборка занимает ~2 ГБ, модель диктовки ещё ~460 МБ, модель живого ввода ещё ~630 МБ |
 
-Intel-маки не поддерживаются: распознавание считается на Neural Engine, а библиотека распознавания под x86_64 не собирается.
+Intel-маки не поддерживаются: распознавание считается на Neural Engine, а библиотека распознавания под x86_64 не собирается. Порог macOS 15 идёт от неё же: она держит кеш на Neural Engine между шагами вывода и ниже Sequoia не работает.
 
 Установить XcodeGen, если его нет:
 
 ```bash
 brew install xcodegen
+```
+
+Поставить компонент Metal Toolchain, если его нет. Он весит около 688 МБ и нужен потому, что распознавание компилирует шейдеры Metal, а компилятора шейдеров в Xcode по умолчанию нет:
+
+```bash
+xcodebuild -downloadComponent MetalToolchain
 ```
 
 Если `xcodebuild` ругается на лицензию или указывает на Command Line Tools, выполните один раз:
