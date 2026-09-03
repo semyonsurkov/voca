@@ -3,6 +3,9 @@ import SwiftData
 
 /// SwiftData model for local transcript history.
 /// Replaces localStorage `voca_local_transcript_history` from the Tauri app.
+///
+/// Аудио здесь не хранится намеренно: запись удаляется сразу после
+/// распознавания, поэтому полей, ссылающихся на файл, в модели нет.
 @Model
 final class TranscriptEntry {
     var id: String
@@ -14,8 +17,6 @@ final class TranscriptEntry {
     var recognitionLanguage: String  // "auto" | "ru" | "en" | ...
     var targetApp: String?
     var createdAt: Date
-    var audioFilePath: String?
-    var hasAudioFile: Bool
 
     init(
         id: String = UUID().uuidString,
@@ -26,9 +27,7 @@ final class TranscriptEntry {
         transcriptionMode: String = "online",
         recognitionLanguage: String = "auto",
         targetApp: String? = nil,
-        createdAt: Date = Date(),
-        audioFilePath: String? = nil,
-        hasAudioFile: Bool = false
+        createdAt: Date = Date()
     ) {
         self.id = id
         self.transcript = transcript
@@ -39,8 +38,6 @@ final class TranscriptEntry {
         self.recognitionLanguage = recognitionLanguage
         self.targetApp = targetApp
         self.createdAt = createdAt
-        self.audioFilePath = audioFilePath
-        self.hasAudioFile = hasAudioFile
     }
 
     static func create(

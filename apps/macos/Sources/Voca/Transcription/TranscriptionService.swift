@@ -33,7 +33,7 @@ final class TranscriptionService {
         )
         return normalize(text)
         #else
-        if prefs.offlineMode {
+        if prefs.usesLocalModel {
             let text = try await LocalParakeetTranscriber.shared.transcribe(
                 audioData: recording.audioData,
                 language: prefs.recognitionLanguage.languageCode

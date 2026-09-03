@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import AppKit
+import UniformTypeIdentifiers
 
 // MARK: - Filter
 
@@ -31,6 +32,8 @@ struct HistoryView: View {
     @State private var search = ""
     @State private var filter: TimeFilter = .all
     @State private var toDelete: TranscriptEntry?
+    @State private var showClearAllConfirm = false
+    @State private var exportError: String?
 
     private var filtered: [TranscriptEntry] {
         let cutoff = filter.cutoff()
@@ -70,6 +73,22 @@ struct HistoryView: View {
             Button("Отмена", role: .cancel) { toDelete = nil }
         } message: {
             Text("Запись будет удалена навсегда.")
+        }
+        .alert("Удалить всю историю?", isPresented: $showClearAllConfirm) {
+            Button("Удалить всё", role: .destructive) {
+                HistoryMaintenance.deleteAllEntries()
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Все \(entries.count) записей будут удалены с диска навсегда. Отменить это нельзя.")
+        }
+        .alert("Не удалось выгрузить историю", isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button("Понятно", role: .cancel) { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
         }
     }
 
@@ -111,11 +130,48 @@ struct HistoryView: View {
             // tint inherited from MainWindow
             .tint(VocaTheme.systemAccent)
             .frame(width: 320)
+
+            Menu {
+                Button("Выгрузить историю в файл…") { exportHistory() }
+                    .disabled(entries.isEmpty)
+                Divider()
+                Button("Удалить всю историю…", role: .destructive) { showClearAllConfirm = true }
+                    .disabled(entries.isEmpty)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Выгрузка и удаление истории")
+            .accessibilityLabel("Действия с историей")
         }
         .padding(.horizontal, VocaTheme.space4)
         .padding(.vertical, VocaTheme.space3)
         .background(.bar)
     }
+
+    // MARK: - Export
+
+    /// Файл пишется туда, куда указал человек, и никуда не отправляется.
+    private func exportHistory() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "voca-history-\(Self.exportDateFormatter.string(from: Date())).json"
+        panel.title = "Выгрузить историю"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try HistoryMaintenance.exportJSON()
+            try data.write(to: url, options: .atomic)
+        } catch {
+            exportError = error.localizedDescription
+        }
+    }
+
+    private static let exportDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     // MARK: - List
 

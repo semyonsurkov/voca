@@ -48,15 +48,7 @@ struct SettingsView: View {
     private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
     #endif
 
-    /// В локальной конфигурации выбора провайдера нет, распознавание всегда
-    /// идёт локальной моделью, поэтому интерфейс не показывает переключатель.
-    private var usesLocalModel: Bool {
-        #if OFFLINE_ONLY
-        true
-        #else
-        offlineMode
-        #endif
-    }
+    private var usesLocalModel: Bool { prefs.usesLocalModel }
 
     // No inner sidebar — the main window already has one; sections live in
     // a horizontal tab row that works both embedded and in the ⌘, window.
@@ -130,6 +122,36 @@ struct SettingsView: View {
                     settingRow("Пауза музыки", "Возобновлять воспроизведение после записи") {
                         Toggle("", isOn: $prefs.pauseMediaWhileDictating).labelsHidden().toggleStyle(.switch)
                     }
+                }
+
+                settingsGroup(title: "История") {
+                    settingRow(
+                        "Срок хранения",
+                        "Записи старше срока удаляются при запуске приложения"
+                    ) {
+                        Picker("", selection: retentionBinding) {
+                            ForEach(HistoryRetention.allCases) { item in
+                                Text(LocalizedStringKey(item.displayName)).tag(item)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    if prefs.historyRetention == .forever {
+                        rowDivider
+                        Label(
+                            "Расшифровки останутся на диске до тех пор, пока вы не удалите их вручную в окне истории.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(VocaTheme.warning)
+                        .padding(14)
+                    }
+                    rowDivider
+                    Text("История лежит в ~/Library/Application Support/com.semyonsurkov.voca и доступна только вашей учётной записи.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(14)
                 }
 
                 settingsGroup(title: "Запуск и Dock") {
@@ -494,6 +516,16 @@ struct SettingsView: View {
             .foregroundStyle(isSelected ? VocaTheme.textOnAccent : VocaTheme.textSecondary)
         }
         .buttonStyle(.plain)
+    }
+
+    private var retentionBinding: Binding<HistoryRetention> {
+        Binding(
+            get: { prefs.historyRetention },
+            set: { newValue in
+                prefs.historyRetention = newValue
+                HistoryMaintenance.purgeExpiredEntries(retention: newValue)
+            }
+        )
     }
 
     private func themeIcon(_ item: AppTheme) -> String {

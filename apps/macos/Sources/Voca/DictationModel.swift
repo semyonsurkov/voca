@@ -179,7 +179,7 @@ final class DictationModel {
 
         // Experimental live streaming path (offline only): feed the mic to the
         // streaming model and show a growing partial transcript.
-        if prefs.liveStreaming && prefs.offlineMode, StreamingTranscriber.shared.state == .ready {
+        if prefs.liveStreaming && prefs.usesLocalModel, StreamingTranscriber.shared.state == .ready {
             // Typing needs Accessibility, same grant as the ⌘V paste path.
             guard TextPaster.isAccessibilityGranted else {
                 TextPaster.requestAccessibility()
@@ -228,7 +228,7 @@ final class DictationModel {
             return
         }
 
-        if prefs.liveStreaming && prefs.offlineMode {
+        if prefs.liveStreaming && prefs.usesLocalModel {
             // Streaming model still loading — record the normal way this once
             // so the key press is instant; live typing resumes once it's ready.
             logger.info("live streaming not ready — batch fallback for this dictation")
@@ -288,7 +288,7 @@ final class DictationModel {
             let text = try await TranscriptionService.shared.transcribe(recording: recording)
             lastTranscript = text
             setState(.done(text: text))
-            logger.info("transcription done: \(text.prefix(80))")
+            logger.info("transcription done: \(text.count) characters")
 
             saveEntry(text: text, duration: recording.duration)
 
@@ -442,7 +442,7 @@ final class DictationModel {
         let entry = TranscriptEntry.create(
             from: text,
             duration: duration,
-            mode: prefs.offlineMode ? "offline" : "online",
+            mode: prefs.usesLocalModel ? "offline" : "online",
             language: prefs.recognitionLanguage.rawValue,
             targetApp: capturedApp?.displayName
         )
@@ -450,6 +450,7 @@ final class DictationModel {
         ctx.insert(entry)
         do {
             try ctx.save()
+            AppContainer.restrictStoreFiles()
             logger.info("History entry saved: \(entry.wordCount) words")
         } catch {
             logger.error("Failed to save history entry: \(error.localizedDescription)")

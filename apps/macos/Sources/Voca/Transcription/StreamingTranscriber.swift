@@ -170,7 +170,7 @@ final class StreamingTranscriber: ObservableObject {
         let samples = captured
         captured = []
         rmsLevel = 0
-        logger.info("Streaming session final: \(final.prefix(80)) (\(samples.count) samples)")
+        logger.info("Streaming session final: \(final.count) characters (\(samples.count) samples)")
         return (final, samples)
     }
 

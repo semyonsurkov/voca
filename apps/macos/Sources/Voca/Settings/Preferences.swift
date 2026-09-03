@@ -40,6 +40,32 @@ final class Preferences: ObservableObject {
     @AppStorage("groq_speech_model") var groqSpeechModel: String = "whisper-large-v3-turbo"
     @AppStorage("openai_speech_model") var openaiSpeechModel: String = "whisper-1"
 
+    /// Единственное место, где решается, локальное распознавание или нет.
+    /// В конфигурации ReleaseOffline онлайн-путь не скомпилирован вовсе,
+    /// поэтому значение настройки на него не влияет.
+    var usesLocalModel: Bool {
+        #if OFFLINE_ONLY
+        true
+        #else
+        offlineMode
+        #endif
+    }
+
+    // MARK: - History
+    /// Число дней хранения истории; 0 означает бессрочно. См. HistoryRetention.
+    @AppStorage("history_retention_days") var historyRetentionDays: Int = HistoryRetention.default.rawValue
+
+    var historyRetention: HistoryRetention {
+        get { HistoryRetention(rawValue: historyRetentionDays) ?? .default }
+        set { historyRetentionDays = newValue.rawValue }
+    }
+
+    /// Отличает значение по умолчанию от выбранного человеком: у @AppStorage
+    /// эти два случая снаружи неразличимы.
+    var hasChosenHistoryRetention: Bool {
+        UserDefaults.standard.object(forKey: "history_retention_days") != nil
+    }
+
     // MARK: - UI state
     @AppStorage("recording_overlay_position") var recordingOverlayPosition: String = ""
     @AppStorage("voca_auth_mode") var authMode: String = "account"

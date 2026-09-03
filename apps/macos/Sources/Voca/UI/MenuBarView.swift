@@ -133,13 +133,7 @@ struct MenuBarView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var usesLocalModel: Bool {
-        #if OFFLINE_ONLY
-        true
-        #else
-        prefs.offlineMode
-        #endif
-    }
+    private var usesLocalModel: Bool { prefs.usesLocalModel }
 
     private var lastTranscriptSection: some View {
         VStack(alignment: .leading, spacing: VocaTheme.space1) {

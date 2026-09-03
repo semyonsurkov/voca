@@ -77,7 +77,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(Preferences.shared.showAppInTaskbar ? .regular : .accessory)
 
-        if Preferences.shared.offlineMode {
+        // До того, как окно истории покажет записи: просроченного человек
+        // видеть не должен.
+        HistoryMaintenance.applyRetentionDefaultOnFirstRun(Preferences.shared)
+        HistoryMaintenance.purgeExpiredEntries(retention: Preferences.shared.historyRetention)
+
+        if Preferences.shared.usesLocalModel {
             Task { @MainActor in
                 await LocalParakeetTranscriber.shared.prepare()
                 // Warm the streaming model too, otherwise the first hotkey
