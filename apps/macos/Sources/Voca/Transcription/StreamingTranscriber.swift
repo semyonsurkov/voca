@@ -47,6 +47,8 @@ final class StreamingTranscriber: ObservableObject {
 
     private var model: NemotronStreamingASRMLXModel?
     private var session: (any StreamingRecognitionSession)?
+    /// Текст по сегментам текущей сессии, ключ это индекс сегмента.
+    private var segments: [Int: String] = [:]
     /// Расхождение сумм на время работы процесса. Без него каждая диктовка
     /// видела бы неготовую модель, молча запускала повторную загрузку 630 МБ,
     /// получала то же расхождение и снова удаляла каталог.
@@ -177,6 +179,7 @@ final class StreamingTranscriber: ObservableObject {
         let liveSession = try loaded.makeStreamingSession(language: language)
         session = liveSession
         partial = ""
+        segments = [:]
         captured = []
 
         // Ordered feed: the audio-thread tap yields resampled 16 kHz samples
@@ -245,12 +248,25 @@ final class StreamingTranscriber: ObservableObject {
         return (final, samples)
     }
 
-    /// Берёт последний непустой текст из пачки обновлений: сессия отдаёт их
-    /// списком, и промежуточные состояния одного сегмента нам не нужны.
+    /// Собирает текст из всех сегментов сессии.
+    ///
+    /// Сессия отдаёт обновления по сегментам, и каждое несёт текст только
+    /// своего сегмента. Раньше здесь брался последний непустой и подменял
+    /// собой всё сказанное, поэтому речь выходила рублеными кусками: каждый
+    /// новый сегмент стирал предыдущий.
     private func apply(_ updates: [StreamingRecognitionUpdate]) {
-        guard let latest = updates.last(where: { !$0.text.isEmpty }) else { return }
-        partial = latest.text
-        onPartial?(latest.text)
+        var changed = false
+        for update in updates where !update.text.isEmpty {
+            if segments[update.segmentIndex] != update.text {
+                segments[update.segmentIndex] = update.text
+                changed = true
+            }
+        }
+        guard changed else { return }
+
+        let text = segments.keys.sorted().compactMap { segments[$0] }.joined(separator: " ")
+        partial = text
+        onPartial?(text)
     }
 
     private static func rms(of samples: [Float]) -> Float? {

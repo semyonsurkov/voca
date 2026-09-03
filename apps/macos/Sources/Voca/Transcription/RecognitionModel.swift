@@ -101,7 +101,7 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         case .parakeetV3:
             return nil
         case .qwen06b:
-            let base = "Расшифруй речь дословно, с пунктуацией и заглавными буквами, разбивая на предложения. Названия и термины на латинице оставляй латиницей, не переводи их в кириллицу."
+            let base = "Расшифруй речь дословно, с пунктуацией и заглавными буквами, разбивая на предложения. Пиши каждое слово целиком на одном языке: не смешивай кириллицу и латиницу внутри слова. Иноязычные названия оставляй в исходном написании."
             let cleaned = terms.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleaned.isEmpty else { return base }
             return base + " Встречающиеся термины: " + cleaned + "."
