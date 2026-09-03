@@ -52,7 +52,10 @@ final class LocalParakeetTranscriber: ObservableObject {
         loadingError = nil
         state = .notDownloaded
         // Человек попросил заново, значит прежний вердикт больше не действует.
+        // Ошибку тоже снимаем: оставленная, она выстрелила бы в конце уже
+        // успешной загрузки.
         integrityRejected = false
+        integrityFailure = nil
 
         // Half a gigabyte of files: removing it on the main actor freezes the
         // settings window, so the filesystem work happens off it.

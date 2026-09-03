@@ -43,6 +43,15 @@ Thumbs.db
 
 # macOS native app — secrets
 apps/macos/Secrets.xcconfig
+
+# Проект Xcode генерируется XcodeGen из project.yml при каждой сборке, причём
+# с новыми случайными идентификаторами внутри. В репозитории он делал рабочее
+# дерево грязным после первой же сборки, и обновление через git pull упиралось
+# в файл, который человек не трогал. Источник истины — project.yml.
+apps/macos/Voca.xcodeproj/*
+!apps/macos/Voca.xcodeproj/project.xcworkspace/
+apps/macos/Voca.xcodeproj/project.xcworkspace/*
+!apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/
 apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/*
 # Версии SPM-пакетов фиксируются в репозитории: без них сборка у коллеги
 # может подтянуть другой FluidAudio и повести себя иначе.

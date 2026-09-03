@@ -441,8 +441,16 @@ struct SettingsView: View {
             }
             .buttonStyle(.borderedProminent)
         case .failed:
-            Button("Повторить") {
-                Task { await localParakeet.prepare() }
+            // Через deleteModel, а не напрямую prepare(): после расхождения
+            // контрольных сумм повторная загрузка заперта, и снимает запрет
+            // только явная просьба человека. Иначе кнопка молча ничего не
+            // делает, хотя текст ошибки велит загрузить модель заново.
+            Button("Загрузить заново") {
+                Task {
+                    await localParakeet.deleteModel()
+                    await localParakeet.prepare()
+                    refreshModelSize()
+                }
             }
             .buttonStyle(.borderedProminent)
         case .ready:
@@ -460,7 +468,9 @@ struct SettingsView: View {
             get: { prefs.liveStreaming },
             set: { newValue in
                 prefs.liveStreaming = newValue
-                if newValue { Task { await StreamingTranscriber.shared.prepare() } }
+                // Явное включение человеком снимает запрет, поставленный
+                // расхождением контрольных сумм: иначе переключатель немой.
+                if newValue { Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() } }
             }
         )
     }

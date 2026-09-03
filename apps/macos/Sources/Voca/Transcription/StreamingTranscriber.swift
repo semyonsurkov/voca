@@ -65,6 +65,16 @@ final class StreamingTranscriber: ObservableObject {
     // MARK: - Model lifecycle
 
     /// Download (if needed) and load the streaming model.
+    /// Снимает запрет, поставленный расхождением контрольных сумм, и грузит
+    /// модель заново. Вызывается кнопкой в настройках: без явной просьбы
+    /// человека повторная загрузка не начинается.
+    func reloadAfterIntegrityFailure() async {
+        integrityRejected = false
+        manager = nil
+        state = .notDownloaded
+        await prepare()
+    }
+
     func prepare() async {
         guard manager == nil else { return }
         // Launch warm-up and the settings toggle can both land here; without
