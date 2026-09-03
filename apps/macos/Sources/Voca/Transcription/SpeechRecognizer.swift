@@ -115,15 +115,13 @@ final class SpeechRecognizer: ObservableObject {
 
     // MARK: - Распознавание
 
-    /// Язык модели не навязывается намеренно.
-    ///
-    /// Жёсткая подсказка включает фильтрацию кандидатов по алфавиту: модель
-    /// начинает отбрасывать нелатинские или некириллические варианты и калечит
-    /// английские слова внутри русской диктовки, из «Qwen» получается «КВН».
-    /// Все модели в выборе определяют язык сами, поэтому подсказка не нужна.
-    /// Настройка языка остаётся значимой только для онлайн-провайдеров, где
-    /// определение языка на стороне сервиса и подсказка ускоряет ответ.
-    func transcribe(audioData: Data, model candidate: RecognitionModel) async throws -> String {
+    /// Язык передаётся в том виде, который понимает конкретная модель:
+    /// см. `RecognitionModel.languageSteering(for:)`.
+    func transcribe(
+        audioData: Data,
+        model candidate: RecognitionModel,
+        language: RecognitionLanguage
+    ) async throws -> String {
         let recognizer = try await pipeline(candidate)
         let samples = try await Task.detached(priority: .userInitiated) { [rate = recognizer.inputSampleRate] in
             try Self.decodeSamples(from: audioData, targetSampleRate: rate)
@@ -132,7 +130,24 @@ final class SpeechRecognizer: ObservableObject {
         guard !samples.isEmpty else { throw TranscriptionError.silentRecording }
 
         let started = CFAbsoluteTimeGetCurrent()
-        let text = recognizer.transcribe(audio: samples, sampleRate: recognizer.inputSampleRate, language: nil)
+        let steering = candidate.languageSteering(for: language)
+        let text: String
+        // Общий протокол контекста не знает, а он решает пунктуацию и
+        // сохранение латиницы, поэтому у Qwen вызывается его собственный вход.
+        if let qwen = recognizer as? Qwen3ASRModel, let context = candidate.contextPrompt {
+            text = qwen.transcribe(
+                audio: samples,
+                sampleRate: recognizer.inputSampleRate,
+                language: steering,
+                context: context
+            )
+        } else {
+            text = recognizer.transcribe(
+                audio: samples,
+                sampleRate: recognizer.inputSampleRate,
+                language: steering
+            )
+        }
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         let duration = Double(samples.count) / Double(recognizer.inputSampleRate)
         logger.info("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s for \(duration, format: .fixed(precision: 2))s of audio")

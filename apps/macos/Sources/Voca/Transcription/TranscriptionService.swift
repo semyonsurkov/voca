@@ -30,14 +30,16 @@ final class TranscriptionService {
         // распознавать, решает настройка.
         let text = try await SpeechRecognizer.shared.transcribe(
             audioData: recording.audioData,
-            model: prefs.recognitionModel
+            model: prefs.recognitionModel,
+            language: prefs.recognitionLanguage
         )
         return normalize(text)
         #else
         if prefs.usesLocalModel {
             let text = try await SpeechRecognizer.shared.transcribe(
                 audioData: recording.audioData,
-                model: prefs.recognitionModel
+                model: prefs.recognitionModel,
+                language: prefs.recognitionLanguage
             )
             return normalize(text)
         }
