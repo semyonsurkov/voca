@@ -290,8 +290,12 @@ final class StreamingTranscriber: ObservableObject {
         let tail = joined(pending)
         partial = [committed, tail].filter { !$0.isEmpty }.joined(separator: " ")
 
-        // В поле уходит только закреплённое, и только когда оно изменилось.
-        if committedChanged { onPartial?(committed) }
+        // Наружу уходит весь текст, включая неустойчивый хвост: иначе при
+        // модели, которая закрепляет сегменты только в конце записи, живая
+        // печать не появлялась вовсе. Безопасность обеспечивает получатель,
+        // он только дописывает и никогда не переписывает.
+        _ = committedChanged
+        onPartial?(partial)
     }
 
     private func joined(_ parts: [Int: String]) -> String {

@@ -67,8 +67,10 @@ final class FeedbackSounds {
         do {
             let p = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
             p.volume = 0.18
-            p.play()
+            p.prepareToPlay()
+            let started = p.play()
             player = p
+            if !started { logger.error("Feedback tone did not start playing") }
         } catch {
             logger.warning("FeedbackSounds: playback failed: \(error.localizedDescription)")
         }

@@ -273,7 +273,15 @@ final class DictationModel {
             typingDetached = false
             StreamingTranscriber.shared.onPartial = { [weak self] partial in
                 guard let self, self.isStreamingSession, !self.typingDetached else { return }
-                self.typedText = LiveTyper.reconcile(previous: self.typedText, to: partial)
+                // Только дописывание. Модель пересматривает сказанное на
+                // ходу, и переписывание уже набранного в чужом поле ввода
+                // съедало текст. Если новый вариант не продолжает
+                // напечатанное, ждём: расхождение уйдёт в уточняющий проход.
+                guard partial.hasPrefix(self.typedText) else { return }
+                let delta = String(partial.dropFirst(self.typedText.count))
+                guard !delta.isEmpty else { return }
+                LiveTyper.insert(delta)
+                self.typedText = partial
             }
             startInFlight = true
             startCancelled = false
