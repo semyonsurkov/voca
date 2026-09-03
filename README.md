@@ -62,4 +62,6 @@ log stream --predicate 'subsystem == "com.semyonsurkov.voca"' --style compact
 
 ## Лицензия
 
-MIT, см. [LICENSE](LICENSE). О найденных уязвимостях пишите по адресу из [SECURITY.md](SECURITY.md).
+Код под MIT, см. [LICENSE](LICENSE). О найденных уязвимостях пишите по адресу из [SECURITY.md](SECURITY.md).
+
+Модели распознавания лицензируются отдельно и загружаются на машину пользователя из HuggingFace. `parakeet-tdt-0.6b-v3` под CC-BY-4.0, `Nemotron-3.5-ASR-Streaming-Multilingual-0.6b` под OpenMDW-1.1, обе созданы NVIDIA и преобразованы в CoreML командой FluidInference. Обе допускают коммерческое использование при указании авторства. Подробности в [docs/dependencies.md](docs/dependencies.md).

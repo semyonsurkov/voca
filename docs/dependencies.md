@@ -14,10 +14,16 @@
 
 ## Модель распознавания
 
-| Модель | Размер | Источник |
-|---|---|---|
-| parakeet-tdt-0.6b-v3 | ~460 МБ | загружается FluidAudio при первом обращении к диктовке |
-| nemotron-multilingual | ~630 МБ | загружается при включении живого ввода, настройка выключена по умолчанию |
+Веса моделей лицензируются отдельно от библиотеки и отдельно друг от друга. Обе требуют указания авторства, поэтому оно приведено ниже.
+
+| Модель | Размер | Лицензия | Источник |
+|---|---|---|---|
+| `parakeet-tdt-0.6b-v3` | ~460 МБ | CC-BY-4.0 | [FluidInference/parakeet-tdt-0.6b-v3-coreml](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml), исходная модель [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
+| `Nemotron-3.5-ASR-Streaming-Multilingual-0.6b` | ~630 МБ | OpenMDW-1.1 | [FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML](https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML), исходная модель `nvidia/nemotron-3.5-asr-streaming-0.6b` |
+
+Обе допускают коммерческое использование. Обе требуют сохранять указание авторства NVIDIA, а OpenMDW-1.1 дополнительно требует сохранять текст своего уведомления при распространении. Voca распространяется исходниками и веса не перепаковывает: модели загружаются на машину пользователя напрямую из HuggingFace, поэтому обязанность по распространению весов на проект не ложится. Указание авторства всё равно приводится здесь и в `README.md`.
+
+Первая модель распознаёт диктовку, вторая работает только при включённом живом вводе.
 
 Контрольные суммы файлов лежат в `apps/macos/Resources/parakeet-manifest.json` и `nemotron-manifest.json`, проверяются при каждой загрузке модели в память. Пересобираются скриптом `scripts/model-manifest.sh` после того, как новая версия модели проверена вручную.
 
