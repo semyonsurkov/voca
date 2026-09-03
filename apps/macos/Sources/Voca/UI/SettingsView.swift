@@ -3,7 +3,9 @@ import SwiftUI
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "Основные"
     case dictation = "Диктовка"
+    #if !OFFLINE_ONLY
     case providers = "Провайдеры"
+    #endif
     case appearance = "Оформление"
 
     var id: Self { self }
@@ -12,7 +14,9 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .dictation: return "waveform"
+        #if !OFFLINE_ONLY
         case .providers: return "key"
+        #endif
         case .appearance: return "circle.lefthalf.filled"
         }
     }
@@ -20,9 +24,11 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @State private var page: SettingsPage = .general
+    #if !OFFLINE_ONLY
     @State private var groqKey = ""
     @State private var savedKey = ""
     @State private var keyError: String?
+    #endif
     @State private var launchAtLoginError: String?
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var l10n = LocalizationManager.shared
@@ -38,7 +44,19 @@ struct SettingsView: View {
     @State private var modelSizeText: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    #if !OFFLINE_ONLY
     private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
+    #endif
+
+    /// В локальной конфигурации выбора провайдера нет, распознавание всегда
+    /// идёт локальной моделью, поэтому интерфейс не показывает переключатель.
+    private var usesLocalModel: Bool {
+        #if OFFLINE_ONLY
+        true
+        #else
+        offlineMode
+        #endif
+    }
 
     // No inner sidebar — the main window already has one; sections live in
     // a horizontal tab row that works both embedded and in the ⌘, window.
@@ -55,8 +73,10 @@ struct SettingsView: View {
         .background(VocaTheme.contentBackground)
         .navigationTitle("Настройки")
         .onAppear {
+            #if !OFFLINE_ONLY
             savedKey = ProviderKeys.get(.groq) ?? ""
             groqKey = savedKey
+            #endif
             // System state is the source of truth — the cached AppStorage
             // bool can drift (e.g. user removed Voca from Login Items by hand).
             prefs.launchAtLogin = LaunchAtLogin.isEnabled
@@ -155,7 +175,7 @@ struct SettingsView: View {
                 settingsGroup {
                     settingRow(
                         "Язык распознавания",
-                        offlineMode
+                        usesLocalModel
                             ? "Локальная модель определяет язык сама, включая смешанную речь"
                             : "Автоматическое определение подходит для нескольких языков"
                     ) {
@@ -166,11 +186,12 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .disabled(offlineMode)
+                        .disabled(usesLocalModel)
                     }
                 }
 
                 settingsGroup(title: "Режим распознавания") {
+                    #if !OFFLINE_ONLY
                     HStack(spacing: 8) {
                         modeSegment("Online", isSelected: !offlineMode) { offlineMode = false }
                         modeSegment("Offline", isSelected: offlineMode) {
@@ -180,14 +201,15 @@ struct SettingsView: View {
                     }
                     .padding(14)
                     rowDivider
-                    Text(offlineMode
-                         ? "Parakeet TDT v3 работает полностью на этом Mac через Apple Neural Engine."
+                    #endif
+                    Text(usesLocalModel
+                         ? "Parakeet TDT v3 работает полностью на этом Mac через Apple Neural Engine. Аудио и текст не покидают компьютер."
                          : "Groq обеспечивает самое быстрое облачное распознавание. Аудио отправляется провайдеру.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
 
-                    if offlineMode {
+                    if usesLocalModel {
                         rowDivider
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
@@ -237,6 +259,7 @@ struct SettingsView: View {
                 }
             }
 
+        #if !OFFLINE_ONLY
         case .providers:
             pageContainer(title: "Провайдеры", subtitle: "Подключение сервисов распознавания") {
                 settingsGroup(title: "Groq") {
@@ -266,6 +289,7 @@ struct SettingsView: View {
                     .padding(14)
                 }
             }
+        #endif
 
         case .appearance:
             pageContainer(title: "Оформление", subtitle: "Внешний вид Voca") {
@@ -480,6 +504,7 @@ struct SettingsView: View {
         }
     }
 
+    #if !OFFLINE_ONLY
     private func saveKey() {
         let value = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ProviderKeys.set(value, for: .groq) else {
@@ -490,6 +515,7 @@ struct SettingsView: View {
         savedKey = value
         groqKey = value
     }
+    #endif
 
     // MARK: - Launch at login / Dock bindings
 

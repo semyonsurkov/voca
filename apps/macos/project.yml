@@ -8,11 +8,25 @@ options:
   createIntermediateGroups: true
   developmentLanguage: ru
 
+# Debug и Release оставляют онлайн-распознавание для личной версии.
+# ReleaseOffline собирает локальный режим: тела онлайн-провайдеров под
+# `#if !OFFLINE_ONLY` не компилируются, поэтому ни эндпоинтов, ни работы с
+# API-ключами в бинарнике не остаётся.
+configs:
+  Debug: debug
+  Release: release
+  ReleaseOffline: release
+
 settings:
   base:
     PRODUCT_NAME: Voca
     SWIFT_VERSION: 6.0
     MACOSX_DEPLOYMENT_TARGET: "14.0"
+    # Только Apple Silicon: распознавание идёт на Neural Engine, а модели
+    # FluidAudio опираются на Float16, которого на macOS x86_64 нет. Настройка
+    # стоит на уровне проекта, потому что её должны наследовать и SPM-таргеты.
+    ARCHS: arm64
+    EXCLUDED_ARCHS: x86_64
     ENABLE_HARDENED_RUNTIME: NO
     # Stable self-signed identity: keeps the code signature identical across
     # rebuilds so Keychain ACLs and Accessibility/Input Monitoring grants
@@ -22,16 +36,12 @@ settings:
     # keychain; "-" (ad-hoc) keeps the build working on machines without one.
     CODE_SIGN_IDENTITY: "$(VOCA_SIGN_IDENTITY:default=-)"
     DEVELOPMENT_TEAM: ""
-    SWIFT_STRICT_CONCURRENCY: complete
     OTHER_SWIFT_FLAGS: ""
 
 packages:
-  Supabase:
-    url: https://github.com/supabase/supabase-swift
-    from: 2.5.0
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
-    from: 0.9.1
+    exactVersion: 0.15.6
 
 targets:
   Voca:
@@ -46,13 +56,18 @@ targets:
       - path: Resources
         optional: true
     # Real xcconfig wiring: XCCONFIG_FILE is not a build setting Xcode knows,
-    # so values there (signing identity, Supabase keys) were never applied.
+    # so values there (the signing identity) were never applied.
     configFiles:
       Debug: Secrets.xcconfig
       Release: Secrets.xcconfig
+      ReleaseOffline: Secrets.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.semyonsurkov.voca
+        # Строгая проверка конкурентности предъявляется нашему коду, а не
+        # сторонним пакетам: на уровне проекта её наследовали SPM-таргеты и
+        # FluidAudio переставал собираться.
+        SWIFT_STRICT_CONCURRENCY: complete
         INFOPLIST_FILE: Sources/Voca/Info.plist
         CODE_SIGN_ENTITLEMENTS: Voca.entitlements
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
@@ -64,9 +79,10 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
+        ReleaseOffline:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
     dependencies:
-      - package: Supabase
-        product: Supabase
       - package: FluidAudio
         product: FluidAudio
 
@@ -78,4 +94,4 @@ schemes:
     run:
       config: Debug
     archive:
-      config: Release
+      config: ReleaseOffline

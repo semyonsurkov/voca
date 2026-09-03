@@ -3,7 +3,6 @@ import SwiftData
 import os
 
 /// Local usage statistics aggregated from SwiftData history.
-/// Cloud stats (Supabase) — Phase 4.
 @MainActor
 @Observable
 final class StatsModel {

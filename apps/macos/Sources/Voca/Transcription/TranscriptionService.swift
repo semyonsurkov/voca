@@ -24,6 +24,15 @@ final class TranscriptionService {
 
         let prefs = Preferences.shared
 
+        #if OFFLINE_ONLY
+        // Локальная конфигурация знает единственный путь распознавания,
+        // поэтому выбор провайдера здесь не делается вовсе.
+        let text = try await LocalParakeetTranscriber.shared.transcribe(
+            audioData: recording.audioData,
+            language: prefs.recognitionLanguage.languageCode
+        )
+        return normalize(text)
+        #else
         if prefs.offlineMode {
             let text = try await LocalParakeetTranscriber.shared.transcribe(
                 audioData: recording.audioData,
@@ -65,8 +74,10 @@ final class TranscriptionService {
         default:
             throw TranscriptionError.unknownProvider(provider)
         }
+        #endif
     }
 
+    #if !OFFLINE_ONLY
     // MARK: - Providers
 
     private func transcribeWithGroq(
@@ -107,8 +118,6 @@ final class TranscriptionService {
         return normalize(result.text)
     }
 
-    // MARK: - Normalisation
-
     private func punctuationPrompt(language: String?) -> String {
         switch language {
         case "en":
@@ -117,6 +126,9 @@ final class TranscriptionService {
             return "Связная диктовка с естественной пунктуацией. Законченные предложения, запятые, вопросы и абзацы."
         }
     }
+    #endif
+
+    // MARK: - Normalisation
 
     private func normalize(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

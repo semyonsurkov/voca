@@ -43,6 +43,10 @@ Thumbs.db
 
 # macOS native app — secrets
 apps/macos/Secrets.xcconfig
-apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/
+apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/*
+# Версии SPM-пакетов фиксируются в репозитории: без них сборка у коллеги
+# может подтянуть другой FluidAudio и повести себя иначе.
+!apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+!apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 apps/macos/*.xcworkspace
 apps/macos/build/

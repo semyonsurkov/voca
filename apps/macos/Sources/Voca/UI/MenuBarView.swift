@@ -7,12 +7,15 @@ struct MenuBarView: View {
     @State private var recordHovered = false
     @State private var openWindowHovered = false
     @State private var quitHovered = false
+    @ObservedObject private var prefs = Preferences.shared
 
     var body: some View {
         VStack(spacing: 0) {
             headerSection
             Divider()
             dictationSection
+            Divider()
+            modeSection
             Divider()
             if !dictation.lastTranscript.isEmpty {
                 lastTranscriptSection
@@ -104,6 +107,38 @@ struct MenuBarView: View {
         .disabled(dictation.isTranscribing)
         .onHover { recordHovered = $0 }
         .padding(VocaTheme.space3)
+    }
+
+    /// Режим распознавания виден без захода в настройки: человек должен
+    /// понимать, покидает ли его речь этот компьютер, до того как заговорит.
+    private var modeSection: some View {
+        HStack(spacing: VocaTheme.space2) {
+            Image(systemName: usesLocalModel ? "lock.laptopcomputer" : "cloud")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(usesLocalModel ? VocaTheme.success : VocaTheme.textMuted)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(usesLocalModel ? "Локальное распознавание" : "Облачное распознавание")
+                    .font(VocaTheme.fontCaption)
+                Text(usesLocalModel
+                     ? "Аудио и текст не покидают этот Mac"
+                     : "Аудио отправляется внешнему провайдеру")
+                    .font(VocaTheme.fontCaption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, VocaTheme.space3)
+        .padding(.vertical, VocaTheme.space2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var usesLocalModel: Bool {
+        #if OFFLINE_ONLY
+        true
+        #else
+        prefs.offlineMode
+        #endif
     }
 
     private var lastTranscriptSection: some View {

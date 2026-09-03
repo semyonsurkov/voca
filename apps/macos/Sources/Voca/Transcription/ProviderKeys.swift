@@ -1,3 +1,6 @@
+// Ключи внешних провайдеров нужны только онлайн-режиму.
+#if !OFFLINE_ONLY
+
 import Foundation
 import Security
 import os
@@ -84,3 +87,5 @@ enum ProviderKeys {
         SecItemDelete(query as CFDictionary)
     }
 }
+
+#endif
