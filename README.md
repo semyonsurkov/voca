@@ -1,124 +1,65 @@
 # Voca
 
-`Voca` — desktop-приложение на `Tauri + React` для диктовки, локального хранения истории, оффлайн/онлайн распознавания и облачной синхронизации.
+Диктовка для macOS: удерживаете `⌃⌥`, говорите, отпускаете, текст появляется в том окне, где стоял курсор. Распознавание идёт на самом компьютере, речь и расшифровки никуда не отправляются.
 
-## Структура
+Приложение видит нажатия клавиш и печатает в чужие окна, поэтому границы того, что оно делает с данными, описаны отдельно и проверяются командами: [карта данных](docs/security-data-map.md), [разрешения](docs/security-permissions.md), [модель угроз](docs/security-threat-model.md).
 
-- `apps/windows` — основное Windows-приложение
-- `apps/windows/src-tauri` — Rust/Tauri backend
-- `packages` — shared-пакеты
-- `supabase` — локальная конфигурация Supabase для auth/sync
-- `doc` — продуктовая и аналитическая документация
+## Установка
 
-## Требования
-
-- `Node.js` 20+
-- `pnpm` 10+
-- `Rust` stable
-- Tauri prerequisites для Windows
-- Docker Desktop, если нужен локальный Supabase
-
-## Быстрый старт
+Готовых сборок нет, приложение собирается из исходников на своей машине. Полный порядок с требованиями, подписью, разрешениями и удалением лежит в **[docs/install.md](docs/install.md)**. Коротко:
 
 ```bash
-pnpm install
-pnpm --filter @voca/windows tauri dev
+git clone git@github.com:semyonsurkov/voca.git
+cd voca
+./scripts/build-macos.sh
+cp -R apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/
 ```
 
-## Основные команды
+Нужен Mac на Apple Silicon с macOS 14 и новее, Xcode из App Store и `xcodegen`.
 
-Из корня репозитория:
+## Конфигурации сборки
+
+| Конфигурация | Что внутри |
+|---|---|
+| `ReleaseOffline` | распознавание только локальной моделью, код внешних провайдеров не компилируется. Эта сборка отдаётся людям |
+| `Release` | личная версия автора, дополнительно умеет распознавать через Groq и OpenAI |
+| `Debug` | то же, что `Release`, без оптимизаций |
+
+Скрипт сборки принимает конфигурацию аргументом:
 
 ```bash
-npm run dev
-npm run build
-npm run tauri -- dev
-npm run supabase:start
-npm run supabase:stop
-npm run supabase:reset
+./scripts/build-macos.sh Release
 ```
 
-Только для desktop-клиента:
+## Структура репозитория
+
+```
+apps/macos       нативный macOS-клиент на Swift 6 и SwiftUI
+apps/desktop     клиент для Windows на Tauri и React
+packages/shared  общие компоненты интерфейса для веб-части
+supabase         локальная конфигурация Supabase для облачного режима Windows-клиента
+scripts          сборка и обслуживание
+docs             документация, начинать с docs/README.md
+openspec         планирование изменений
+```
+
+macOS-клиент и Windows-клиент независимы: общего кода у них нет, и это описание относится к macOS-клиенту. Продуктовое описание Windows-версии лежит в [docs/desktop-windows.md](docs/desktop-windows.md).
+
+## Разработка
 
 ```bash
-pnpm --filter @voca/windows dev
-pnpm --filter @voca/windows build
-pnpm --filter @voca/windows tauri dev
+# сборка личной конфигурации
+./scripts/build-macos.sh Release
+
+# журнал приложения
+log stream --predicate 'subsystem == "com.semyonsurkov.voca"' --style compact
+
+# пересобрать контрольные суммы модели после её обновления
+./scripts/model-manifest.sh
 ```
 
-## Окружение и секреты
+Изменения планируются через OpenSpec: `openspec list` покажет активные, артефакты лежат в `openspec/changes/`.
 
-- Клиентские переменные для SPA лежат в `apps/windows/.env`
-- OAuth secrets и server-only значения должны жить вне фронтенда
-- Для локального auth-flow используется self-hosted Supabase из папки `supabase`
+## Лицензия
 
-## Режимы работы
-
-### Локальный режим
-
-- доступен без регистрации
-- история и статистика хранятся локально
-- локальная база и файловое хранилище используются как источник данных
-
-### Облачный режим
-
-- включается после входа через Supabase Auth
-- история и статистика синхронизируются через сервер
-- локальные данные остаются доступными для desktop-режима
-
-## Как устроено приложение
-
-### Запись и диктовка
-
-- старт/стоп записи идут через глобальную горячую клавишу или UI
-- звук start/stop воспроизводится нативно через Tauri
-- при включённой настройке `Mute music while dictating` приложение временно снижает общую системную громкость во время записи
-
-### Flow bar
-
-- overlay-окно создаётся отдельным `recording` webview
-- позиция сохраняется между перезапусками
-- режим отображения управляется настройкой `Show Flow bar at all times`
-
-### История
-
-- каждая запись получает текст, длительность, счётчики слов/символов и привязку к активному приложению
-- история доступна в UI и синхронизируется с файловой системой, если пользователь вручную удалил папки записей
-
-### Auth
-
-- основной auth flow идёт через Supabase
-- поддерживаются локальный режим без аккаунта и облачный режим с аккаунтом
-- OAuth для desktop идёт через внешний браузер и возврат обратно в приложение
-
-## Troubleshooting
-
-### `tauri dev` не стартует
-
-- убедись, что не висит старый `tauri-app.exe`
-- если бинарь залочен, закрой старое окно приложения и запусти команду снова
-
-### Vite слушает не тот хост
-
-- dev server должен быть доступен по `http://127.0.0.1:1420`
-- если Tauri ждёт фронтенд, но не находит его, проверь `vite.config.ts` и `tauri.conf.json`
-
-### Не работает локальный Supabase
-
-- запусти `npm run supabase:start`
-- проверь `supabase/config.toml`
-- убедись, что Docker запущен
-
-### Не срабатывает OAuth
-
-- проверь redirect URI в провайдере
-- проверь, что локальный Supabase поднят
-- проверь, что deep-link `voca://` разрешён и Tauri запущен именно через `pnpm tauri dev`
-
-## Проверка перед коммитом
-
-```bash
-pnpm --filter @voca/windows build
-cd apps/windows/src-tauri
-cargo check
-```
+MIT, см. [LICENSE](LICENSE). О найденных уязвимостях пишите по адресу из [SECURITY.md](SECURITY.md).
