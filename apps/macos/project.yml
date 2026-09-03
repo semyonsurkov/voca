@@ -52,8 +52,8 @@ targets:
       - path: Sources/Voca
         excludes:
           - "**/.DS_Store"
-    resources:
       - path: Resources
+        buildPhase: resources
         optional: true
     # Real xcconfig wiring: XCCONFIG_FILE is not a build setting Xcode knows,
     # so values there (the signing identity) were never applied.
@@ -82,6 +82,10 @@ targets:
         ReleaseOffline:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
+          # Без этого Xcode подмешивает com.apple.security.get-task-allow, и
+          # к работающему приложению может подключиться отладчик любого
+          # процесса пользователя, прочитав расшифровки прямо из памяти.
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
     dependencies:
       - package: FluidAudio
         product: FluidAudio

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Сборка macOS-клиента Voca из исходников.
+#
+# По умолчанию собирается конфигурация ReleaseOffline: распознавание идёт
+# локальной моделью, внешние провайдеры в неё не компилируются.
+# Полная инструкция по установке: docs/install.md
+set -euo pipefail
+
+CONFIGURATION="${1:-ReleaseOffline}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_DIR="$REPO_ROOT/apps/macos"
+DERIVED_DATA="$APP_DIR/build"
+PRODUCT="$DERIVED_DATA/Build/Products/$CONFIGURATION/Voca.app"
+
+fail() { printf '\033[31mОшибка:\033[0m %s\n' "$1" >&2; exit 1; }
+info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
+warn() { printf '\033[33mВнимание:\033[0m %s\n' "$1" >&2; }
+
+case "$CONFIGURATION" in
+  ReleaseOffline|Release|Debug) ;;
+  *) fail "неизвестная конфигурация '$CONFIGURATION'. Допустимые: ReleaseOffline, Release, Debug" ;;
+esac
+
+# --- Предусловия -------------------------------------------------------------
+
+[ "$(uname -s)" = "Darwin" ] || fail "сборка возможна только на macOS"
+[ "$(uname -m)" = "arm64" ] || fail "нужен Mac на Apple Silicon: распознавание считается на Neural Engine, а зависимость FluidAudio не собирается под x86_64"
+
+command -v xcodebuild >/dev/null 2>&1 || fail "не найден xcodebuild. Установите Xcode из App Store и запустите его один раз, чтобы принять лицензию"
+
+XCODE_PATH="$(xcode-select -p 2>/dev/null || true)"
+case "$XCODE_PATH" in
+  *CommandLineTools*) fail "xcode-select указывает на Command Line Tools, а нужен полный Xcode. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
+  "") fail "Xcode не выбран. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
+esac
+
+command -v xcodegen >/dev/null 2>&1 || fail "не найден xcodegen. Установите: brew install xcodegen"
+
+# --- Подпись -----------------------------------------------------------------
+
+SECRETS="$APP_DIR/Secrets.xcconfig"
+if [ ! -f "$SECRETS" ]; then
+  info "Secrets.xcconfig не найден, создаю из шаблона"
+  cp "$APP_DIR/Secrets.xcconfig.template" "$SECRETS"
+fi
+
+# Имя сертификата содержит пробелы, поэтому режется только обрамление и
+# комментарий xcconfig, а не всё подряд.
+SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:]]*||p' "$SECRETS" \
+  | tail -1 \
+  | sed -e 's|//.*$||' -e 's|[[:space:]]*$||')"
+if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
+  warn "сборка подписывается ad-hoc. macOS привязывает разрешения Универсального доступа и Мониторинга ввода к подписи, поэтому после каждой пересборки их придётся выдавать заново."
+  warn "как завести постоянный самоподписанный сертификат, описано в docs/install.md, раздел «Постоянная подпись»."
+elif ! security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
+  fail "сертификат '$SIGN_IDENTITY' из Secrets.xcconfig не найден в связке ключей. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи"
+else
+  info "подпись сертификатом '$SIGN_IDENTITY'"
+fi
+
+# --- Сборка ------------------------------------------------------------------
+
+info "генерирую проект Xcode"
+( cd "$APP_DIR" && xcodegen generate )
+
+# ARCHS передаётся аргументом, а не только через project.yml: настройки проекта
+# не доходят до таргетов SPM, и срез x86_64 ломает сборку FluidAudio.
+info "собираю конфигурацию $CONFIGURATION"
+( cd "$APP_DIR" && xcodebuild \
+    -project Voca.xcodeproj \
+    -scheme Voca \
+    -configuration "$CONFIGURATION" \
+    -derivedDataPath "$DERIVED_DATA" \
+    ARCHS=arm64 \
+    ONLY_ACTIVE_ARCH=YES \
+    build )
+
+[ -d "$PRODUCT" ] || fail "сборка прошла, но приложение не найдено по пути $PRODUCT"
+
+# --- Итог --------------------------------------------------------------------
+
+printf '\n'
+info "готово: $PRODUCT"
+if [ "$CONFIGURATION" = "ReleaseOffline" ]; then
+  info "проверить, что онлайн-провайдеров в сборке нет:"
+  printf '    strings -a "%s/Contents/MacOS/Voca" | grep -E "api\\.groq\\.com|api\\.openai\\.com|openrouter\\.ai"\n' "$PRODUCT"
+fi
+info "установить: cp -R \"$PRODUCT\" /Applications/"

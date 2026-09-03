@@ -6,6 +6,7 @@ enum TranscriptionError: LocalizedError, Equatable {
     case apiError(statusCode: Int, body: String)
     case rateLimitExceeded
     case localModelUnavailable(String)
+    case modelIntegrityFailed(String)
     case silentRecording
     case unknownProvider(String)
 
@@ -28,6 +29,8 @@ enum TranscriptionError: LocalizedError, Equatable {
             return String(localized: "Лимит Groq исчерпан. Добавьте ключ OpenAI для автоматического резерва или попробуйте позже.", locale: locale)
         case .localModelUnavailable(let message):
             return String(localized: "Не удалось запустить локальное распознавание: \(message)", locale: locale)
+        case .modelIntegrityFailed(let files):
+            return String(localized: "Файлы модели распознавания не совпали с контрольными суммами (\(files)). Модель удалена, загрузите её заново.", locale: locale)
         case .silentRecording:
             return String(localized: "Речь не обнаружена.", locale: locale)
         case .unknownProvider(let name):

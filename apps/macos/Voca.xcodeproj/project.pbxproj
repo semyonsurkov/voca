@@ -38,11 +38,14 @@
 		B70215F12FFEF6BD85984B39 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C8B6DD7178F9554FE8FCB31 /* SettingsView.swift */; };
 		BEDC918B0B524C5183000095 /* FeedbackSounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF41C72F1996FA3B86CAAE2 /* FeedbackSounds.swift */; };
 		C759C27BCFEC8ACDF60E44EA /* TranscriptStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 567A0F5BC874CBEE00E1B248 /* TranscriptStore.swift */; };
+		C88730E1828DA69F2E834A59 /* ModelIntegrity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED7E2512CCC4C6A1F190B12 /* ModelIntegrity.swift */; };
 		D6C67EA1E53BDD527909C614 /* GroqTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98199DEC08FFA0AEEAF52B93 /* GroqTranscriber.swift */; };
 		E33258169E6F3B76B26E702F /* ProviderKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BEC48195FB362388CB07BB /* ProviderKeys.swift */; };
 		E7297612C01CE78C38BFA117 /* LaunchAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D3B4B8FAB686DCC9A15A6AF /* LaunchAtLogin.swift */; };
+		F65FE1A9CAFB378713464287 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 406566577CFF14ED7390D924 /* Localizable.xcstrings */; };
 		F9ABDF9D97AD0B479B0949AB /* StreamingTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AE8484AE5D1991D862629A5 /* StreamingTranscriber.swift */; };
 		FD92BB54FDC045E57A42037C /* TranscriptionError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CAD07B4343DD3F34BD9FE50 /* TranscriptionError.swift */; };
+		FF7DD6A6328ED2A61A47A8E2 /* parakeet-manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 768A8CD8D3E826A3825327C4 /* parakeet-manifest.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -51,6 +54,7 @@
 		22662B30EBF93533D9B843D2 /* VocaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocaApp.swift; sourceTree = "<group>"; };
 		2A6E36AED21F1E3B0E9CFC73 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		2C8B6DD7178F9554FE8FCB31 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		406566577CFF14ED7390D924 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		40678C8A4DB497C29D2781B1 /* AppContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContainer.swift; sourceTree = "<group>"; };
 		4AE8484AE5D1991D862629A5 /* StreamingTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingTranscriber.swift; sourceTree = "<group>"; };
 		4B79F5DE6FFDDEACEDC50208 /* AudioRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorder.swift; sourceTree = "<group>"; };
@@ -59,6 +63,7 @@
 		57786B3D41384952F4E1E1AE /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
 		5B81475B2F32BC5D43663B29 /* MainWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindow.swift; sourceTree = "<group>"; };
 		5E73CAD80674DF342984225A /* HotkeyRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyRecorder.swift; sourceTree = "<group>"; };
+		768A8CD8D3E826A3825327C4 /* parakeet-manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "parakeet-manifest.json"; sourceTree = "<group>"; };
 		78F30EFE26E2D58DD3EF4EBD /* SpeechDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechDetector.swift; sourceTree = "<group>"; };
 		88162689209D72B7C5326083 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		89ADFFD87F9A82080EADDA57 /* StatsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsModel.swift; sourceTree = "<group>"; };
@@ -71,6 +76,7 @@
 		9D30AE3E983D79B15DB7147C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9E6D88EB6E75F64BD110300E /* StatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsView.swift; sourceTree = "<group>"; };
 		ADF7BEDBAC1B17345AB5FD16 /* FlowBarPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowBarPanel.swift; sourceTree = "<group>"; };
+		AED7E2512CCC4C6A1F190B12 /* ModelIntegrity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelIntegrity.swift; sourceTree = "<group>"; };
 		B1BEC48195FB362388CB07BB /* ProviderKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderKeys.swift; sourceTree = "<group>"; };
 		B5F34310E19A45499278D2C0 /* LiveTyper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTyper.swift; sourceTree = "<group>"; };
 		BB5B02787891595184524C88 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
@@ -83,7 +89,7 @@
 		E2F8E109A55758A44EAC4D48 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		ED018AA9AEB0DEED21D5B39F /* LocalizationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationManager.swift; sourceTree = "<group>"; };
 		F72F3DB49676F207E4B15CA2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		"TEMP_C3CA7E42-8213-41EE-ABFD-2FCF6A7C7850" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
+		"TEMP_2A189833-DE2B-4094-8AD7-26CB0F71CF08" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -148,6 +154,15 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		5FF04E7C8598F9C6D8D069F7 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				406566577CFF14ED7390D924 /* Localizable.xcstrings */,
+				768A8CD8D3E826A3825327C4 /* parakeet-manifest.json */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
 		76C787132D5E3DFEF10C1076 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -179,6 +194,7 @@
 		7B78B119D7B3704C5DD47F15 = {
 			isa = PBXGroup;
 			children = (
+				5FF04E7C8598F9C6D8D069F7 /* Resources */,
 				76C787132D5E3DFEF10C1076 /* Sources */,
 				56B0C3F7339A505F84AE6220 /* Products */,
 			);
@@ -197,6 +213,7 @@
 			children = (
 				98199DEC08FFA0AEEAF52B93 /* GroqTranscriber.swift */,
 				95244FA4690EFD62CFB59DA7 /* LocalParakeetTranscriber.swift */,
+				AED7E2512CCC4C6A1F190B12 /* ModelIntegrity.swift */,
 				B1BEC48195FB362388CB07BB /* ProviderKeys.swift */,
 				4AE8484AE5D1991D862629A5 /* StreamingTranscriber.swift */,
 				8CAD07B4343DD3F34BD9FE50 /* TranscriptionError.swift */,
@@ -237,10 +254,10 @@
 			path = Audio;
 			sourceTree = "<group>";
 		};
-		"TEMP_5CBC0E67-2FE2-4512-A713-B435442985ED" /* macos */ = {
+		"TEMP_E92ECA1B-E471-45F3-A29A-A2E4C91FC2A7" /* macos */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_C3CA7E42-8213-41EE-ABFD-2FCF6A7C7850" /* Secrets.xcconfig */,
+				"TEMP_2A189833-DE2B-4094-8AD7-26CB0F71CF08" /* Secrets.xcconfig */,
 			);
 			path = macos;
 			sourceTree = "<group>";
@@ -311,6 +328,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				10345B15DE5597EF6AE0DE9A /* Assets.xcassets in Resources */,
+				F65FE1A9CAFB378713464287 /* Localizable.xcstrings in Resources */,
+				FF7DD6A6328ED2A61A47A8E2 /* parakeet-manifest.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -340,6 +359,7 @@
 				779C62A4F4C9767EF216B5C8 /* MainWindow.swift in Sources */,
 				3D9169870179FD962A38E67E /* MediaPlaybackController.swift in Sources */,
 				4E63E7F4CEBB1FF65170CC9D /* MenuBarView.swift in Sources */,
+				C88730E1828DA69F2E834A59 /* ModelIntegrity.swift in Sources */,
 				8444D0AFF926B7B593D7A691 /* OnboardingView.swift in Sources */,
 				2ADFFF3B75F512E3593F1C42 /* Preferences.swift in Sources */,
 				E33258169E6F3B76B26E702F /* ProviderKeys.swift in Sources */,
@@ -363,7 +383,7 @@
 /* Begin XCBuildConfiguration section */
 		5B7B26BE7120B548B24974DD /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_C3CA7E42-8213-41EE-ABFD-2FCF6A7C7850" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_2A189833-DE2B-4094-8AD7-26CB0F71CF08" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
@@ -516,7 +536,7 @@
 		};
 		AABE51B7767E595127E23A70 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_C3CA7E42-8213-41EE-ABFD-2FCF6A7C7850" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_2A189833-DE2B-4094-8AD7-26CB0F71CF08" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
@@ -535,10 +555,11 @@
 		};
 		DC50E824F26C774400ADFEDF /* ReleaseOffline */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_C3CA7E42-8213-41EE-ABFD-2FCF6A7C7850" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_2A189833-DE2B-4094-8AD7-26CB0F71CF08" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = Sources/Voca/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";

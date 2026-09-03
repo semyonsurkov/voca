@@ -20,6 +20,7 @@ final class LocalParakeetTranscriber: ObservableObject {
     private var manager: AsrManager?
     private var loadingTask: Task<Void, Never>?
     private var loadingError: String?
+    private var integrityFailure: String?
 
     private init() {
         refreshState()
@@ -47,6 +48,7 @@ final class LocalParakeetTranscriber: ObservableObject {
         manager = nil
         loadingError = nil
         state = .notDownloaded
+        ModelIntegrity.forgetVerification()
 
         // Half a gigabyte of files: removing it on the main actor freezes the
         // settings window, so the filesystem work happens off it.
@@ -142,6 +144,12 @@ final class LocalParakeetTranscriber: ObservableObject {
                             : .preparing
                     }
                 }
+                // Целостность проверяется до первого использования модели:
+                // и после загрузки из сети, и для файлов, принесённых руками.
+                if let failure = await verifyIntegrity() {
+                    integrityFailure = failure
+                    return
+                }
                 let loadedManager = AsrManager(config: .default)
                 try await loadedManager.loadModels(models)
                 manager = loadedManager
@@ -153,6 +161,13 @@ final class LocalParakeetTranscriber: ObservableObject {
         await task.value
         loadingTask = nil
 
+        if let failure = integrityFailure {
+            integrityFailure = nil
+            let error = TranscriptionError.modelIntegrityFailed(failure)
+            state = .failed(error.localizedDescription ?? failure)
+            throw error
+        }
+
         guard let manager else {
             let message = loadingError ?? "ошибка загрузки Parakeet"
             state = .failed(message)
@@ -161,6 +176,20 @@ final class LocalParakeetTranscriber: ObservableObject {
         state = .ready
         logger.info("Parakeet TDT v3 is ready")
         return manager
+    }
+
+    /// Возвращает описание расхождения или nil, если всё сошлось. При
+    /// расхождении каталог модели удаляется: работать файлами неизвестного
+    /// происхождения нельзя, а оставленные они помешают повторной загрузке.
+    private func verifyIntegrity() async -> String? {
+        let folder = modelFolderURL
+        let outcome = await Task.detached(priority: .utility) {
+            ModelIntegrity.verifyIfNeeded(modelDirectory: folder)
+        }.value
+
+        guard case .mismatch = outcome, let description = outcome.failureDescription else { return nil }
+        await deleteModel()
+        return description
     }
 
     private nonisolated var modelFolderURL: URL {

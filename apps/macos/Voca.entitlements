@@ -2,11 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!--
+	Приложение не в песочнице, поэтому большинство entitlements на него не
+	влияет. Здесь остаётся только то, что имеет смысл: доступ к микрофону,
+	который потребуется, если когда-нибудь включится hardened runtime.
+
+	Убрано намеренно:
+	- com.apple.security.accessibility: не существует как entitlement для
+	  сторонних приложений, доступ выдаётся через TCC в системных настройках;
+	- com.apple.security.network.client: работает только в песочнице, а
+	  локальная сборка в сеть и не ходит.
+
+	Состав сверяется с docs/security-permissions.md.
+	-->
 	<key>com.apple.security.device.audio-input</key>
-	<true/>
-	<key>com.apple.security.accessibility</key>
-	<true/>
-	<key>com.apple.security.network.client</key>
 	<true/>
 </dict>
 </plist>
