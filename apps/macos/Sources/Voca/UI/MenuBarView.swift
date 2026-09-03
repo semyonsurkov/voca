@@ -8,7 +8,10 @@ struct MenuBarView: View {
     @State private var recordHovered = false
     @State private var openWindowHovered = false
     @State private var quitHovered = false
-    @ObservedObject private var prefs = Preferences.shared
+    // Читается здесь, а не через Preferences.shared: @AppStorage внутри класса
+    // не публикует изменения, и панель могла бы утверждать «данные не покидают
+    // этот Mac» уже после переключения на облачного провайдера.
+    @AppStorage("offline_mode") private var offlineMode = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -138,7 +141,13 @@ struct MenuBarView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var usesLocalModel: Bool { prefs.usesLocalModel }
+    private var usesLocalModel: Bool {
+        #if OFFLINE_ONLY
+        true
+        #else
+        offlineMode
+        #endif
+    }
 
     /// Молчащая горячая клавиша выглядит как поломка приложения, поэтому
     /// причина называется прямо, со ссылкой на нужный раздел настроек.

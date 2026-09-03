@@ -20,7 +20,7 @@ final class LocalParakeetTranscriber: ObservableObject {
     private var manager: AsrManager?
     private var loadingTask: Task<Void, Never>?
     private var loadingError: String?
-    private var integrityFailure: String?
+    private var integrityFailure: TranscriptionError?
 
     private init() {
         refreshState()
@@ -48,7 +48,6 @@ final class LocalParakeetTranscriber: ObservableObject {
         manager = nil
         loadingError = nil
         state = .notDownloaded
-        ModelIntegrity.forgetVerification()
 
         // Half a gigabyte of files: removing it on the main actor freezes the
         // settings window, so the filesystem work happens off it.
@@ -163,9 +162,8 @@ final class LocalParakeetTranscriber: ObservableObject {
 
         if let failure = integrityFailure {
             integrityFailure = nil
-            let error = TranscriptionError.modelIntegrityFailed(failure)
-            state = .failed(error.localizedDescription ?? failure)
-            throw error
+            state = .failed(failure.localizedDescription)
+            throw failure
         }
 
         guard let manager else {
@@ -178,18 +176,27 @@ final class LocalParakeetTranscriber: ObservableObject {
         return manager
     }
 
-    /// Возвращает описание расхождения или nil, если всё сошлось. При
-    /// расхождении каталог модели удаляется: работать файлами неизвестного
-    /// происхождения нельзя, а оставленные они помешают повторной загрузке.
-    private func verifyIntegrity() async -> String? {
+    /// Возвращает описание отказа или nil, если всё сошлось.
+    ///
+    /// При расхождении сумм каталог модели удаляется: работать файлами
+    /// неизвестного происхождения нельзя. Отсутствие манифеста каталог не
+    /// трогает, потому что виновата сборка, а не модель.
+    private func verifyIntegrity() async -> TranscriptionError? {
         let folder = modelFolderURL
         let outcome = await Task.detached(priority: .utility) {
             ModelIntegrity.verifyIfNeeded(modelDirectory: folder)
         }.value
 
-        guard case .mismatch = outcome, let description = outcome.failureDescription else { return nil }
-        await deleteModel()
-        return description
+        switch outcome {
+        case .verified:
+            return nil
+        case .mismatch:
+            let description = outcome.failureDescription ?? "неизвестные файлы"
+            await deleteModel()
+            return .modelIntegrityFailed(description)
+        case .manifestUnavailable(let reason):
+            return .modelManifestUnavailable(reason)
+        }
     }
 
     private nonisolated var modelFolderURL: URL {

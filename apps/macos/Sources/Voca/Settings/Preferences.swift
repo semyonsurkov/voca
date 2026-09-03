@@ -68,7 +68,6 @@ final class Preferences: ObservableObject {
 
     // MARK: - UI state
     @AppStorage("recording_overlay_position") var recordingOverlayPosition: String = ""
-    @AppStorage("voca_auth_mode") var authMode: String = "account"
 }
 
 // MARK: - Enums

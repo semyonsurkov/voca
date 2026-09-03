@@ -79,8 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // До того, как окно истории покажет записи: просроченного человек
         // видеть не должен.
-        HistoryMaintenance.applyRetentionDefaultOnFirstRun(Preferences.shared)
-        HistoryMaintenance.purgeExpiredEntries(retention: Preferences.shared.historyRetention)
+        let context = AppContainer.shared.mainContext
+        HistoryMaintenance.applyRetentionDefaultOnFirstRun(Preferences.shared, in: context)
+        HistoryMaintenance.purgeExpiredEntries(retention: Preferences.shared.historyRetention, in: context)
 
         if Preferences.shared.usesLocalModel {
             Task { @MainActor in
@@ -178,22 +179,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "voca" {
-            if url.host == "open-main" {
-                let screen = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                    .queryItems?.first(where: { $0.name == "screen" })?.value
-                NotificationCenter.default.post(
-                    name: .vocaOpenMainWindow,
-                    object: nil,
-                    userInfo: screen.map { ["screen": $0] }
-                )
-            } else {
-                NotificationCenter.default.post(
-                    name: .vocaAuthCallback,
-                    object: nil,
-                    userInfo: ["url": url]
-                )
-            }
+        for url in urls where url.scheme == "voca" && url.host == "open-main" {
+            let screen = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "screen" })?.value
+            NotificationCenter.default.post(
+                name: .vocaOpenMainWindow,
+                object: nil,
+                userInfo: screen.map { ["screen": $0] }
+            )
         }
     }
 
@@ -206,7 +199,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension Notification.Name {
-    static let vocaAuthCallback = Notification.Name("VocaAuthCallback")
     static let vocaOnboardingCompleted = Notification.Name("VocaOnboardingCompleted")
     static let vocaOpenMainWindow = Notification.Name("VocaOpenMainWindow")
     static let vocaToggleHistory = Notification.Name("VocaToggleHistory")

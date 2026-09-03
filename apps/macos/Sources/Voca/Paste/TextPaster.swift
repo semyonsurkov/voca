@@ -13,6 +13,9 @@ enum TextPaster {
     /// Пауза между ⌘V и возвратом буфера: приложение читает буфер обмена
     /// асинхронно, и вернуть содержимое раньше значит вставить чужое.
     private static let pasteSettleDelay: UInt64 = 250_000_000  // 250 мс
+    /// Пауза между вставкой и Return: без неё приложение получает Enter
+    /// раньше, чем успевает обработать вставленный текст.
+    private static let autoSendDelay: UInt64 = 80_000_000  // 80 мс
 
     enum PasteFailure: LocalizedError {
         case clipboardWriteFailed
@@ -67,7 +70,7 @@ enum TextPaster {
         sendCmdV()
 
         if autoSend {
-            try? await Task.sleep(nanoseconds: 80_000_000)  // 80 мс
+            try? await Task.sleep(nanoseconds: autoSendDelay)
             sendReturn()
         }
 

@@ -50,6 +50,10 @@ struct HistoryView: View {
         VStack(spacing: 0) {
             controls
             Divider()
+            if let quarantined = AppContainer.quarantinedStorePath {
+                quarantineNotice(path: quarantined)
+                Divider()
+            }
             Group {
                 if filtered.isEmpty {
                     emptyState
@@ -76,7 +80,7 @@ struct HistoryView: View {
         }
         .alert("Удалить всю историю?", isPresented: $showClearAllConfirm) {
             Button("Удалить всё", role: .destructive) {
-                HistoryMaintenance.deleteAllEntries()
+                HistoryMaintenance.deleteAllEntries(in: modelContext)
             }
             Button("Отмена", role: .cancel) {}
         } message: {
@@ -150,6 +154,29 @@ struct HistoryView: View {
         .background(.bar)
     }
 
+    /// Пустая история после карантина базы выглядит как потеря данных, хотя
+    /// файл лежит рядом. Молчать об этом нельзя.
+    private func quarantineNotice(path: String) -> some View {
+        HStack(spacing: VocaTheme.space2) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(VocaTheme.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Прежняя история не открылась и отложена в сторону")
+                    .font(VocaTheme.fontBodyMedium)
+                Text("Файл сохранён рядом с базой, данные не удалены.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Показать в Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+        }
+        .padding(.horizontal, VocaTheme.space4)
+        .padding(.vertical, VocaTheme.space3)
+        .background(VocaTheme.warning.opacity(0.08))
+    }
+
     // MARK: - Export
 
     /// Файл пишется туда, куда указал человек, и никуда не отправляется.
@@ -160,7 +187,7 @@ struct HistoryView: View {
         panel.title = "Выгрузить историю"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let data = try HistoryMaintenance.exportJSON()
+            let data = try HistoryMaintenance.exportJSON(from: modelContext)
             try data.write(to: url, options: .atomic)
         } catch {
             exportError = error.localizedDescription

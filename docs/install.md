@@ -71,9 +71,12 @@ VOCA_SIGN_IDENTITY = Voca Dev Signing
 ## 4. Установить
 
 ```bash
-cp -R apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/
+rm -rf /Applications/Voca.app
+ditto apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/Voca.app
 open /Applications/Voca.app
 ```
+
+Именно с удалением прежней копии. Простое `cp -R` поверх существующего бандла не заменяет его, а сливает каталоги: внутри остаются файлы прошлой сборки, подпись перестаёт сходиться с содержимым, и приложение либо падает, либо теряет выданные разрешения.
 
 Держите рабочую копию именно в `/Applications`: путь стабильный, и разрешения выдаются один раз.
 
@@ -109,7 +112,22 @@ xattr /Applications/Voca.app
 ~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3
 ```
 
-Приложение проверит принесённые файлы по контрольным суммам из `apps/macos/Resources/parakeet-manifest.json` и, если они сойдутся, посчитает модель установленной.
+Приложение проверит принесённые файлы по контрольным суммам из `apps/macos/Resources/parakeet-manifest.json` и, если они сойдутся, посчитает модель установленной. Результат проверки запоминается файлом `.voca-verified` внутри самого каталога модели, поэтому повторные запуски не пересчитывают полгигабайта заново, а подмена любого файла проверку запускает снова.
+
+Важно: при расхождении сумм приложение удаляет каталог модели целиком, и на машине без интернета восстановить его будет нечем. Поэтому перед копированием сверьте файлы на машине-источнике, где интернет есть:
+
+```bash
+cd ~/Library/Application\ Support/FluidAudio/Models/parakeet-tdt-0.6b-v3
+python3 -c "
+import hashlib, json, pathlib
+manifest = json.load(open('/путь/к/voca/apps/macos/Resources/parakeet-manifest.json'))
+bad = [p for p, want in manifest['files'].items()
+       if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() != want]
+print('расхождений нет' if not bad else 'не сошлись: ' + ', '.join(bad))
+"
+```
+
+Манифест и модель должны быть из одной ревизии репозитория: если версия модели обновилась, суммы пересобираются командой `./scripts/model-manifest.sh` на машине, где новая модель уже проверена.
 
 ## 7. Первая диктовка
 
@@ -156,6 +174,7 @@ rm -rf /Applications/Voca.app
 rm -rf ~/Library/Application\ Support/com.semyonsurkov.voca
 
 # модель распознавания, около 460 МБ
+# вместе с ней уходит и отметка о пройденной проверке целостности
 rm -rf ~/Library/Application\ Support/FluidAudio
 
 # настройки
@@ -172,7 +191,7 @@ defaults delete com.semyonsurkov.voca
 git pull
 ./scripts/build-macos.sh
 rm -rf /Applications/Voca.app
-cp -R apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/
+ditto apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/Voca.app
 ```
 
 История и настройки переживают обновление. Разрешения тоже, если подпись постоянная.

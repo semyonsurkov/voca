@@ -137,7 +137,7 @@ final class DictationModel {
     /// Какого разрешения не хватает для работы глобальной горячей клавиши.
     /// Интерфейс показывает это вместо молчаливого бездействия: раньше
     /// приложение выглядело работающим, а хоткей не срабатывал.
-    enum HotkeyPermissionIssue {
+    enum HotkeyPermissionIssue: Equatable {
         case accessibility
         case inputMonitoring
 
@@ -163,32 +163,47 @@ final class DictationModel {
 
     private(set) var hotkeyPermissionIssue: HotkeyPermissionIssue?
 
+    /// Причина неработающей горячей клавиши считается по выданным
+    /// разрешениям, а не по факту установки перехватчика.
+    ///
+    /// При выданном Универсальном доступе и невыданном Мониторинге ввода
+    /// `CGEvent.tapCreate` возвращает живой перехватчик, который не получит ни
+    /// одного события. Опора на `isRunning` в этом случае считала бы, что всё
+    /// хорошо, и человек остался бы с молчащей клавишей без объяснений.
+    private func refreshHotkeyPermissionIssue() {
+        let hotkey = GlobalHotkey.shared
+        if !hotkey.accessibilityGranted {
+            hotkeyPermissionIssue = .accessibility
+        } else if !hotkey.inputMonitoringGranted {
+            hotkeyPermissionIssue = .inputMonitoring
+        } else {
+            hotkeyPermissionIssue = nil
+        }
+    }
+
     /// start() silently does nothing without Accessibility trust, and macOS
     /// grants it only after the user flips a toggle in System Settings —
     /// so keep retrying until the event tap is actually installed.
     private func startHotkeyRetryLoop() {
-        guard !GlobalHotkey.shared.isRunning else {
-            hotkeyPermissionIssue = nil
-            return
+        refreshHotkeyPermissionIssue()
+        if hotkeyPermissionIssue == .inputMonitoring {
+            // Показывает системный запрос и добавляет приложение в список,
+            // иначе человеку пришлось бы искать его там вручную.
+            GlobalHotkey.shared.requestInputMonitoring()
         }
+        guard hotkeyPermissionIssue != nil || !GlobalHotkey.shared.isRunning else { return }
+
         hotkeyRetryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard let self else { return }
                 let hotkey = GlobalHotkey.shared
-                if hotkey.isRunning {
-                    self.hotkeyPermissionIssue = nil
-                    return
-                }
-                hotkey.start()
-                if hotkey.isRunning {
-                    self.hotkeyPermissionIssue = nil
+                if !hotkey.isRunning { hotkey.start() }
+                self.refreshHotkeyPermissionIssue()
+                if hotkey.isRunning, self.hotkeyPermissionIssue == nil {
                     self.logger.info("GlobalHotkey started after permission grant")
                     return
                 }
-                self.hotkeyPermissionIssue = hotkey.accessibilityGranted
-                    ? (hotkey.inputMonitoringGranted ? nil : .inputMonitoring)
-                    : .accessibility
             }
         }
     }

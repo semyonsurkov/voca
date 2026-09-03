@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "Основные"
@@ -30,6 +31,8 @@ struct SettingsView: View {
     @State private var keyError: String?
     #endif
     @State private var launchAtLoginError: String?
+    @State private var pendingRetention: HistoryRetention?
+    @State private var pendingRetentionCount = 0
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var l10n = LocalizationManager.shared
     @AppStorage("theme") private var theme: AppTheme = .auto
@@ -63,6 +66,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(VocaTheme.contentBackground)
+        .overlay(retentionConfirmation)
         .navigationTitle("Настройки")
         .onAppear {
             #if !OFFLINE_ONLY
@@ -518,14 +522,44 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
+    /// Сокращение срока стирает записи безвозвратно, поэтому оно спрашивает
+    /// подтверждение числом так же, как полная очистка истории. Промах мышью
+    /// по строке «7 дней» иначе уносил бы месяцы расшифровок молча.
     private var retentionBinding: Binding<HistoryRetention> {
         Binding(
             get: { prefs.historyRetention },
             set: { newValue in
-                prefs.historyRetention = newValue
-                HistoryMaintenance.purgeExpiredEntries(retention: newValue)
+                let context = AppContainer.shared.mainContext
+                let doomed = HistoryMaintenance.expiredCount(retention: newValue, in: context)
+                guard doomed > 0 else {
+                    prefs.historyRetention = newValue
+                    return
+                }
+                pendingRetentionCount = doomed
+                pendingRetention = newValue
             }
         )
+    }
+
+    private var retentionConfirmation: some View {
+        EmptyView()
+            .alert("Удалить записи старше срока?", isPresented: Binding(
+                get: { pendingRetention != nil },
+                set: { if !$0 { pendingRetention = nil } }
+            )) {
+                Button("Удалить", role: .destructive) {
+                    guard let retention = pendingRetention else { return }
+                    prefs.historyRetention = retention
+                    HistoryMaintenance.purgeExpiredEntries(
+                        retention: retention,
+                        in: AppContainer.shared.mainContext
+                    )
+                    pendingRetention = nil
+                }
+                Button("Отмена", role: .cancel) { pendingRetention = nil }
+            } message: {
+                Text("Под новый срок не попадает записей: \(pendingRetentionCount). Они будут удалены с диска навсегда.")
+            }
     }
 
     private func themeIcon(_ item: AppTheme) -> String {

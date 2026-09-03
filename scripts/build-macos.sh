@@ -24,7 +24,9 @@ esac
 # --- Предусловия -------------------------------------------------------------
 
 [ "$(uname -s)" = "Darwin" ] || fail "сборка возможна только на macOS"
-[ "$(uname -m)" = "arm64" ] || fail "нужен Mac на Apple Silicon: распознавание считается на Neural Engine, а зависимость FluidAudio не собирается под x86_64"
+# uname под Rosetta врёт про x86_64 даже на M-серии, поэтому решает
+# аппаратный флаг, а не разрядность текущего процесса.
+[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ] || fail "нужен Mac на Apple Silicon: распознавание считается на Neural Engine, а зависимость FluidAudio не собирается под x86_64"
 
 command -v xcodebuild >/dev/null 2>&1 || fail "не найден xcodebuild. Установите Xcode из App Store и запустите его один раз, чтобы принять лицензию"
 
@@ -33,6 +35,10 @@ case "$XCODE_PATH" in
   *CommandLineTools*) fail "xcode-select указывает на Command Line Tools, а нужен полный Xcode. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
   "") fail "Xcode не выбран. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
 esac
+
+# Наличия бинарника мало: при непринятой лицензии он есть, а сборка падает
+# уже после генерации проекта с системным текстом вместо понятной подсказки.
+xcodebuild -version >/dev/null 2>&1 || fail "Xcode не готов к работе. Выполните: sudo xcodebuild -license accept"
 
 command -v xcodegen >/dev/null 2>&1 || fail "не найден xcodegen. Установите: brew install xcodegen"
 
@@ -52,8 +58,11 @@ SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:
 if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
   warn "сборка подписывается ad-hoc. macOS привязывает разрешения Универсального доступа и Мониторинга ввода к подписи, поэтому после каждой пересборки их придётся выдавать заново."
   warn "как завести постоянный самоподписанный сертификат, описано в docs/install.md, раздел «Завести постоянную подпись»."
-elif ! security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
-  fail "сертификат '$SIGN_IDENTITY' из Secrets.xcconfig не найден в связке ключей. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи"
+# find-identity, а не find-certificate: сертификат без закрытого ключа
+# проверку наличия проходит, а подписать им нельзя, и xcodebuild падает позже
+# с невнятным «No signing certificate found».
+elif ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "$SIGN_IDENTITY"; then
+  fail "идентичность '$SIGN_IDENTITY' из Secrets.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи"
 else
   info "подпись сертификатом '$SIGN_IDENTITY'"
 fi
@@ -77,6 +86,10 @@ info "собираю конфигурацию $CONFIGURATION"
 
 [ -d "$PRODUCT" ] || fail "сборка прошла, но приложение не найдено по пути $PRODUCT"
 
+# Без манифеста приложение не может проверить модель распознавания и
+# отказывается работать, поэтому дефект ловится здесь, а не у человека.
+[ -f "$PRODUCT/Contents/Resources/parakeet-manifest.json" ] || fail "в собранном приложении нет parakeet-manifest.json: проверьте каталог apps/macos/Resources"
+
 # --- Итог --------------------------------------------------------------------
 
 printf '\n'
@@ -85,4 +98,8 @@ if [ "$CONFIGURATION" = "ReleaseOffline" ]; then
   info "проверить, что онлайн-провайдеров в сборке нет:"
   printf '    strings -a "%s/Contents/MacOS/Voca" | grep -E "api\\.groq\\.com|api\\.openai\\.com|openrouter\\.ai"\n' "$PRODUCT"
 fi
-info "установить: cp -R \"$PRODUCT\" /Applications/"
+# Именно с удалением: cp -R поверх существующего бандла сливает каталоги,
+# внутри остаются файлы прежней сборки, и подпись перестаёт сходиться с
+# содержимым.
+info "установить или обновить:"
+printf '    rm -rf /Applications/Voca.app && ditto "%s" /Applications/Voca.app\n' "$PRODUCT"

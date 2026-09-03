@@ -1,18 +1,24 @@
 import Foundation
 
 enum TranscriptionError: LocalizedError, Equatable {
+    #if !OFFLINE_ONLY
+    // Случаи внешних провайдеров: в локальной сборке их код не компилируется,
+    // а тексты ссылались бы на разделы настроек, которых в ней нет.
     case noApiKey
     case invalidResponse
     case apiError(statusCode: Int, body: String)
     case rateLimitExceeded
+    case unknownProvider(String)
+    #endif
     case localModelUnavailable(String)
     case modelIntegrityFailed(String)
+    case modelManifestUnavailable(String)
     case silentRecording
-    case unknownProvider(String)
 
     var errorDescription: String? {
         let locale = LocalizationManager.currentLocale
         switch self {
+        #if !OFFLINE_ONLY
         case .noApiKey:
             return String(localized: "API-ключ не настроен. Добавьте его в Настройки → Провайдеры.", locale: locale)
         case .invalidResponse:
@@ -27,14 +33,17 @@ enum TranscriptionError: LocalizedError, Equatable {
             return String(localized: "Сервис распознавания временно недоступен (код \(code)).", locale: locale)
         case .rateLimitExceeded:
             return String(localized: "Лимит Groq исчерпан. Добавьте ключ OpenAI для автоматического резерва или попробуйте позже.", locale: locale)
+        case .unknownProvider(let name):
+            return String(localized: "Неизвестный провайдер: \(name). Проверь настройки речевого профиля.", locale: locale)
+        #endif
         case .localModelUnavailable(let message):
             return String(localized: "Не удалось запустить локальное распознавание: \(message)", locale: locale)
         case .modelIntegrityFailed(let files):
             return String(localized: "Файлы модели распознавания не совпали с контрольными суммами (\(files)). Модель удалена, загрузите её заново.", locale: locale)
+        case .modelManifestUnavailable(let reason):
+            return String(localized: "Сборка не может проверить модель распознавания: \(reason). Соберите приложение заново по docs/install.md.", locale: locale)
         case .silentRecording:
             return String(localized: "Речь не обнаружена.", locale: locale)
-        case .unknownProvider(let name):
-            return String(localized: "Неизвестный провайдер: \(name). Проверь настройки речевого профиля.", locale: locale)
         }
     }
 }

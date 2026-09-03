@@ -59,3 +59,20 @@ final class TranscriptEntry {
         )
     }
 }
+
+/// Явная версия схемы вместо выведенной.
+///
+/// Из модели уже удалялись поля `audioFilePath` и `hasAudioFile`, и SwiftData
+/// справился облегчённой миграцией сам. Но выведенная миграция ничем не
+/// закреплена: следующее изменение модели может её не пройти, и база уедет в
+/// карантин вместо переноса. Версия даёт точку, от которой пишутся явные
+/// стадии, когда они понадобятся.
+enum VocaSchemaV1: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+    static var models: [any PersistentModel.Type] { [TranscriptEntry.self] }
+}
+
+enum VocaMigrationPlan: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { [VocaSchemaV1.self] }
+    static var stages: [MigrationStage] { [] }
+}

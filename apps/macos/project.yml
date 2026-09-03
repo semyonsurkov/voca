@@ -52,9 +52,11 @@ targets:
       - path: Sources/Voca
         excludes:
           - "**/.DS_Store"
+      # Не optional: без parakeet-manifest.json приложение не может
+      # проверить модель распознавания и отказывается работать, поэтому
+      # отсутствие каталога должно ломать сборку, а не всплывать у человека.
       - path: Resources
         buildPhase: resources
-        optional: true
     # Real xcconfig wiring: XCCONFIG_FILE is not a build setting Xcode knows,
     # so values there (the signing identity) were never applied.
     configFiles:
@@ -68,6 +70,11 @@ targets:
         # сторонним пакетам: на уровне проекта её наследовали SPM-таргеты и
         # FluidAudio переставал собираться.
         SWIFT_STRICT_CONCURRENCY: complete
+        # Xcode подмешивает com.apple.security.get-task-allow, и к работающему
+        # приложению может подключиться отладчик любого процесса пользователя,
+        # прочитав расшифровки прямо из памяти. Нужен он только отладке, поэтому
+        # включается обратно ровно в конфигурации Debug.
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
         INFOPLIST_FILE: Sources/Voca/Info.plist
         CODE_SIGN_ENTITLEMENTS: Voca.entitlements
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
@@ -77,15 +84,12 @@ targets:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
         ReleaseOffline:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
-          # Без этого Xcode подмешивает com.apple.security.get-task-allow, и
-          # к работающему приложению может подключиться отладчик любого
-          # процесса пользователя, прочитав расшифровки прямо из памяти.
-          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
     dependencies:
       - package: FluidAudio
         product: FluidAudio

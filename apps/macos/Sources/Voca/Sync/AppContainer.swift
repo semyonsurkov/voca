@@ -8,6 +8,18 @@ enum AppContainer {
     private static let ownerOnlyDirectory = 0o700
     private static let ownerOnlyFile = 0o600
     private static let sqliteSidecarSuffixes = ["", "-wal", "-shm"]
+    /// Сколько байт заголовка базы читать в поисках имени нашей таблицы:
+    /// схема SQLite лежит на первых страницах файла.
+    private static let legacyHeaderProbeBytes = 256 * 1024
+
+    /// Путь отложенной в сторону нечитаемой базы. Ненулевое значение означает,
+    /// что человек открыл приложение с пустой историей не потому, что её не
+    /// было, и он должен об этом узнать, а не гадать.
+    ///
+    /// Значение пишется один раз при создании контейнера и дальше только
+    /// читается, но модель памяти Swift 6 требует явной изоляции, а читает его
+    /// интерфейс, который и так живёт на главном акторе.
+    @MainActor private(set) static var quarantinedStorePath: String?
 
     /// Каталог данных задан явно, а не отдан на выбор SwiftData: путь попадает
     /// в docs/security-data-map.md, и человек должен находить по нему ровно те
@@ -37,7 +49,8 @@ enum AppContainer {
             // Нечитаемую базу не удаляем: человек мог потратить на эту историю
             // месяцы, и молча стереть её хуже, чем оставить файл рядом.
             logger.error("History store unreadable, quarantining: \(error.localizedDescription)")
-            quarantineStore()
+            let quarantined = quarantineStore()
+            Task { @MainActor in quarantinedStorePath = quarantined }
             do {
                 let container = try makeContainer()
                 restrictStoreFiles()
@@ -60,7 +73,8 @@ enum AppContainer {
 
     private static func makeContainer() throws -> ModelContainer {
         try ModelContainer(
-            for: TranscriptEntry.self,
+            for: Schema(versionedSchema: VocaSchemaV1.self),
+            migrationPlan: VocaMigrationPlan.self,
             configurations: ModelConfiguration(url: storeURL)
         )
     }
@@ -98,19 +112,22 @@ enum AppContainer {
     private static func legacyStoreBelongsToVoca() -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: legacyStoreURL) else { return false }
         defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 256 * 1024), !head.isEmpty else { return false }
+        guard let head = try? handle.read(upToCount: legacyHeaderProbeBytes), !head.isEmpty else { return false }
         guard let marker = "ZTRANSCRIPTENTRY".data(using: .ascii) else { return false }
         return head.range(of: marker) != nil
     }
 
-    private static func quarantineStore() {
+    private static func quarantineStore() -> String? {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        var mainStorePath: String?
         for suffix in sqliteSidecarSuffixes {
             let source = URL(fileURLWithPath: storeURL.path + suffix)
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
             let destination = URL(fileURLWithPath: "\(storeURL.path).unreadable-\(stamp)\(suffix)")
             try? FileManager.default.moveItem(at: source, to: destination)
+            if suffix.isEmpty { mainStorePath = destination.path }
         }
+        return mainStorePath
     }
 
     private static func prepareDataDirectory() {

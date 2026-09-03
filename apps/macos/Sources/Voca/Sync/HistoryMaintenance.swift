@@ -27,6 +27,11 @@ enum HistoryRetention: Int, CaseIterable, Identifiable {
 }
 
 /// Удаление устаревших записей истории.
+///
+/// Контекст передаётся снаружи, а не создаётся здесь: список в окне истории
+/// построен на `@Query` от контекста представления, и удаление, сохранённое в
+/// стороннем `ModelContext`, до него не доходит. Окно оставалось бы
+/// заполненным ссылками на удалённые записи.
 enum HistoryMaintenance {
     private static let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "Storage")
 
@@ -35,9 +40,8 @@ enum HistoryMaintenance {
     /// не выбирали, включается бессрочное хранение: настройки покажут
     /// предупреждение, и выбор останется за человеком.
     @MainActor
-    static func applyRetentionDefaultOnFirstRun(_ prefs: Preferences) {
+    static func applyRetentionDefaultOnFirstRun(_ prefs: Preferences, in context: ModelContext) {
         guard !prefs.hasChosenHistoryRetention else { return }
-        let context = ModelContext(AppContainer.shared)
         let existing = (try? context.fetchCount(FetchDescriptor<TranscriptEntry>())) ?? 0
         prefs.historyRetention = existing > 0 ? .forever : .default
         logger.notice("History retention initialised for \(existing) existing entries")
@@ -46,18 +50,8 @@ enum HistoryMaintenance {
     /// Вызывается при запуске до того, как окно истории покажет записи:
     /// человек не должен увидеть то, что по сроку хранения уже удалено.
     @discardableResult
-    static func purgeExpiredEntries(retention: HistoryRetention) -> Int {
-        guard retention != .forever else { return 0 }
-        guard let cutoff = Calendar.current.date(
-            byAdding: .day,
-            value: -retention.rawValue,
-            to: Date()
-        ) else { return 0 }
-
-        let context = ModelContext(AppContainer.shared)
-        let descriptor = FetchDescriptor<TranscriptEntry>(
-            predicate: #Predicate { $0.createdAt < cutoff }
-        )
+    static func purgeExpiredEntries(retention: HistoryRetention, in context: ModelContext) -> Int {
+        guard let descriptor = expiredDescriptor(retention: retention) else { return 0 }
         do {
             let expired = try context.fetch(descriptor)
             guard !expired.isEmpty else { return 0 }
@@ -72,10 +66,26 @@ enum HistoryMaintenance {
         }
     }
 
+    /// Сколько записей попадёт под удаление при выбранном сроке. Нужно, чтобы
+    /// спросить подтверждение числом, а не общими словами.
+    static func expiredCount(retention: HistoryRetention, in context: ModelContext) -> Int {
+        guard let descriptor = expiredDescriptor(retention: retention) else { return 0 }
+        return (try? context.fetchCount(descriptor)) ?? 0
+    }
+
+    private static func expiredDescriptor(retention: HistoryRetention) -> FetchDescriptor<TranscriptEntry>? {
+        guard retention != .forever else { return nil }
+        guard let cutoff = Calendar.current.date(
+            byAdding: .day,
+            value: -retention.rawValue,
+            to: Date()
+        ) else { return nil }
+        return FetchDescriptor<TranscriptEntry>(predicate: #Predicate { $0.createdAt < cutoff })
+    }
+
     /// Полная очистка по требованию пользователя.
     @discardableResult
-    static func deleteAllEntries() -> Int {
-        let context = ModelContext(AppContainer.shared)
+    static func deleteAllEntries(in context: ModelContext) -> Int {
         do {
             let all = try context.fetch(FetchDescriptor<TranscriptEntry>())
             for entry in all { context.delete(entry) }
@@ -91,8 +101,7 @@ enum HistoryMaintenance {
 
     /// Выгрузка истории в JSON. Файл пишется туда, куда указал пользователь,
     /// и никуда не отправляется.
-    static func exportJSON() throws -> Data {
-        let context = ModelContext(AppContainer.shared)
+    static func exportJSON(from context: ModelContext) throws -> Data {
         var descriptor = FetchDescriptor<TranscriptEntry>()
         descriptor.sortBy = [SortDescriptor(\.createdAt, order: .reverse)]
         let entries = try context.fetch(descriptor)
