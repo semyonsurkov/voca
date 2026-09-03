@@ -51,7 +51,7 @@ SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:
   | sed -e 's|//.*$||' -e 's|[[:space:]]*$||')"
 if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
   warn "сборка подписывается ad-hoc. macOS привязывает разрешения Универсального доступа и Мониторинга ввода к подписи, поэтому после каждой пересборки их придётся выдавать заново."
-  warn "как завести постоянный самоподписанный сертификат, описано в docs/install.md, раздел «Постоянная подпись»."
+  warn "как завести постоянный самоподписанный сертификат, описано в docs/install.md, раздел «Завести постоянную подпись»."
 elif ! security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
   fail "сертификат '$SIGN_IDENTITY' из Secrets.xcconfig не найден в связке ключей. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи"
 else
