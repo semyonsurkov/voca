@@ -152,7 +152,10 @@ final class SpeechRecognizer: ObservableObject {
         }
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         let duration = Double(samples.count) / Double(recognizer.inputSampleRate)
-        logger.info("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s for \(duration, format: .fixed(precision: 2))s of audio")
+        // notice, а не info: info в журнал не сохраняется, а эти числа нужны,
+        // чтобы сравнивать модели по фактическим прогонам, а не по обещаниям.
+        let rtf = duration > 0 ? elapsed / duration : 0
+        logger.notice("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))")
 
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TranscriptionError.silentRecording

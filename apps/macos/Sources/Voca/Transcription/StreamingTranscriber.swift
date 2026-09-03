@@ -207,8 +207,11 @@ final class StreamingTranscriber: ObservableObject {
         // that would otherwise trip a runtime executor assertion and crash.
         // continuation is a value type captured strongly; it is finished in
         // finishSession()/cancelSession() when the tap is removed.
+        guard let resampler = MicResampler(from: format, targetSampleRate: Self.sampleRate) else {
+            throw StreamingError.notReady
+        }
         input.installTap(onBus: 0, bufferSize: Self.tapBufferSize, format: format) { @Sendable buffer, _ in
-            guard let samples = Self.monoSamples(from: buffer, targetRate: Self.sampleRate) else { return }
+            guard let samples = resampler.samples(from: buffer), !samples.isEmpty else { return }
             continuation.yield(samples)
         }
         engine.prepare()
@@ -246,34 +249,6 @@ final class StreamingTranscriber: ObservableObject {
         guard let latest = updates.last(where: { !$0.text.isEmpty }) else { return }
         partial = latest.text
         onPartial?(latest.text)
-    }
-
-    /// Сводит буфер с микрофона к моно нужной частоты. Раньше это делал
-    /// помощник прежней библиотеки, теперь считаем сами: канал усредняется,
-    /// частота приводится ресемплером пакета.
-    private nonisolated static func monoSamples(
-        from buffer: AVAudioPCMBuffer,
-        targetRate: Int
-    ) -> [Float]? {
-        guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return nil }
-        let frames = Int(buffer.frameLength)
-        let channelCount = Int(buffer.format.channelCount)
-
-        var mono = [Float](repeating: 0, count: frames)
-        for channel in 0..<channelCount {
-            let data = channels[channel]
-            for frame in 0..<frames {
-                mono[frame] += data[frame]
-            }
-        }
-        if channelCount > 1 {
-            let scale = 1 / Float(channelCount)
-            for frame in 0..<frames { mono[frame] *= scale }
-        }
-
-        let inputRate = Int(buffer.format.sampleRate)
-        guard inputRate != targetRate else { return mono }
-        return AudioFileLoader.resample(mono, from: inputRate, to: targetRate)
     }
 
     private static func rms(of samples: [Float]) -> Float? {
