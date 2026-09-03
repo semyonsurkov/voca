@@ -227,11 +227,13 @@ final class StreamingTranscriber: ObservableObject {
         engine.prepare()
         try engine.start()
         self.engine = engine
+        logger.notice("Live engine started, running \(engine.isRunning)")
     }
 
     /// Stop the mic, flush remaining audio, and return the streaming transcript
     /// plus the captured 16 kHz samples (for a batch correction pass).
     func finishSession() async -> (streamingText: String, samples: [Float]) {
+        let wasRunning = engine?.isRunning ?? false
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -257,7 +259,7 @@ final class StreamingTranscriber: ObservableObject {
         let samples = captured
         captured = []
         rmsLevel = 0
-        logger.info("Streaming session final: \(final.count) characters (\(samples.count) samples)")
+        logger.notice("Live session done: \(final.count) chars, \(samples.count) samples, engine was running \(wasRunning)")
         return (final, samples)
     }
 

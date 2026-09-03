@@ -143,13 +143,21 @@ final class SpeechRecognizer: ObservableObject {
         let text: String
         // Общий протокол контекста не знает, а он решает пунктуацию и
         // сохранение латиницы, поэтому у Qwen вызывается его собственный вход.
-        if let qwen = recognizer as? Qwen3ASRModel,
-           let context = candidate.contextPrompt(terms: terms) {
+        if let qwen = recognizer as? Qwen3ASRModel {
+            // Ограничители повторов. По умолчанию оба выключены, и жадное
+            // декодирование срывается в бесконечный слог: наблюдалось
+            // «Ололололо…» на всю длину вывода. Библиотека включает защиту
+            // сама только на записях длиннее пятнадцати секунд, а срыв бывает
+            // и на коротких.
+            var options = Qwen3DecodingOptions()
+            options.language = steering
+            options.context = candidate.contextPrompt(terms: terms)
+            options.repetitionPenalty = 1.15
+            options.noRepeatNgramSize = 3
             text = qwen.transcribe(
                 audio: samples,
                 sampleRate: recognizer.inputSampleRate,
-                language: steering,
-                context: context
+                options: options
             )
         } else {
             text = recognizer.transcribe(
