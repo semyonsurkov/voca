@@ -39,12 +39,7 @@ struct SettingsView: View {
     @AppStorage("recognition_language") private var recognitionLanguage: RecognitionLanguage = .auto
     @AppStorage("dictation_sound_effects") private var soundEffects = true
     @AppStorage("offline_mode") private var offlineMode = false
-    @ObservedObject private var localParakeet = LocalParakeetTranscriber.shared
     @ObservedObject private var streaming = StreamingTranscriber.shared
-    @State private var showDeleteModelConfirm = false
-    /// Measured once off the main actor — walking the model directory on every
-    /// body evaluation would stall the settings window.
-    @State private var modelSizeText: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     #if !OFFLINE_ONLY
@@ -92,7 +87,6 @@ struct SettingsView: View {
             // System state is the source of truth — the cached AppStorage
             // bool can drift (e.g. user removed Voca from Login Items by hand).
             prefs.launchAtLogin = LaunchAtLogin.isEnabled
-            refreshModelSize()
         }
     }
 
@@ -232,6 +226,12 @@ struct SettingsView: View {
                     }
                 }
 
+                if usesLocalModel {
+                    settingsGroup(title: "Модель распознавания") {
+                        ModelPickerSection()
+                    }
+                }
+
                 settingsGroup(title: "Режим распознавания") {
                     #if !OFFLINE_ONLY
                     HStack(spacing: 8) {
@@ -245,46 +245,13 @@ struct SettingsView: View {
                     rowDivider
                     #endif
                     Text(usesLocalModel
-                         ? "Parakeet TDT v3 работает полностью на этом Mac через Apple Neural Engine. Аудио и текст не покидают компьютер."
+                         ? "Распознавание работает полностью на этом Mac. Аудио и текст не покидают компьютер."
                          : "Groq обеспечивает самое быстрое облачное распознавание. Аудио отправляется провайдеру.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
 
                     if usesLocalModel {
-                        rowDivider
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Локальная модель").font(.body.weight(.medium))
-                                    Text(modelSubtitle)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text("Рекомендовано")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(VocaTheme.success)
-                            }
-                            localModelStatus
-                            localModelActions
-                        }
-                        .padding(14)
-                        .confirmationDialog(
-                            "Удалить локальную модель?",
-                            isPresented: $showDeleteModelConfirm,
-                            titleVisibility: .visible
-                        ) {
-                            Button("Удалить", role: .destructive) {
-                                Task {
-                                    await localParakeet.deleteModel()
-                                    refreshModelSize()
-                                }
-                            }
-                            Button("Отмена", role: .cancel) {}
-                        } message: {
-                            Text("Освободит ~460 МБ. Для офлайн-распознавания модель придётся скачать заново.")
-                        }
-
                         rowDivider
                         settingRow(
                             "Живой ввод (эксперимент)",
@@ -417,51 +384,7 @@ struct SettingsView: View {
         Divider().padding(.leading, 14)
     }
 
-    private var modelSubtitle: String {
-        "Parakeet TDT v3 · русский · " + (modelSizeText ?? "≈460 МБ")
-    }
-
     @MainActor
-    private func refreshModelSize() {
-        let transcriber = localParakeet
-        Task {
-            let bytes = await Task.detached(priority: .utility) {
-                transcriber.installedSizeBytes()
-            }.value
-            modelSizeText = bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
-        }
-    }
-
-    @ViewBuilder
-    private var localModelActions: some View {
-        switch localParakeet.state {
-        case .notDownloaded:
-            Button("Скачать модель") {
-                Task { await localParakeet.prepare() }
-            }
-            .buttonStyle(.borderedProminent)
-        case .failed:
-            // Через deleteModel, а не напрямую prepare(): после расхождения
-            // контрольных сумм повторная загрузка заперта, и снимает запрет
-            // только явная просьба человека. Иначе кнопка молча ничего не
-            // делает, хотя текст ошибки велит загрузить модель заново.
-            Button("Загрузить заново") {
-                Task {
-                    await localParakeet.deleteModel()
-                    await localParakeet.prepare()
-                    refreshModelSize()
-                }
-            }
-            .buttonStyle(.borderedProminent)
-        case .ready:
-            Button("Удалить модель", role: .destructive) {
-                showDeleteModelConfirm = true
-            }
-            .buttonStyle(.bordered)
-        case .downloading, .preparing:
-            EmptyView()
-        }
-    }
 
     private var liveStreamingBinding: Binding<Bool> {
         Binding(
@@ -495,37 +418,6 @@ struct SettingsView: View {
             .font(.caption).foregroundStyle(.secondary)
         case .ready:
             Label("Готово к живому вводу", systemImage: "checkmark.circle.fill")
-                .font(.caption).foregroundStyle(VocaTheme.success)
-        case .failed(let message):
-            Label("Ошибка: \(message)", systemImage: "exclamationmark.triangle.fill")
-                .font(.caption).foregroundStyle(VocaTheme.error)
-        }
-    }
-
-    @ViewBuilder
-    private var localModelStatus: some View {
-        switch localParakeet.state {
-        case .notDownloaded:
-            Label("Модель не загружена", systemImage: "icloud.and.arrow.down")
-                .font(.caption).foregroundStyle(.secondary)
-        case .downloading(let progress):
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Label("Загрузка модели", systemImage: "arrow.down.circle")
-                    Spacer()
-                    Text("\(Int(progress * 100))%")
-                }
-                ProgressView(value: progress)
-            }
-            .font(.caption)
-        case .preparing:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Модель загружена, подготавливаю Core ML…")
-            }
-            .font(.caption).foregroundStyle(.secondary)
-        case .ready:
-            Label("Модель загружена и готова", systemImage: "checkmark.circle.fill")
                 .font(.caption).foregroundStyle(VocaTheme.success)
         case .failed(let message):
             Label("Ошибка: \(message)", systemImage: "exclamationmark.triangle.fill")
