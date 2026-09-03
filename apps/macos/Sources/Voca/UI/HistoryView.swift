@@ -247,9 +247,15 @@ private struct HistoryCard: View {
     @State private var expandHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var needsExpand: Bool {
-        entry.characterCount > 220 || entry.transcript.contains("\n")
-    }
+    /// Обрезан ли текст на самом деле.
+    ///
+    /// Раньше здесь стояла оценка по числу символов, и на широком окне кнопка
+    /// появлялась над текстом, который целиком помещался: нажатие не меняло
+    /// ничего. Теперь сравниваются фактические высоты обрезанного и полного
+    /// текста.
+    @State private var isTruncated = false
+
+    private var needsExpand: Bool { isTruncated }
 
     var body: some View {
         VStack(alignment: .leading, spacing: VocaTheme.space2) {
@@ -348,10 +354,31 @@ private struct HistoryCard: View {
             .foregroundStyle(VocaTheme.textPrimary)
             .lineLimit(expanded ? nil : 3)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(truncationProbe)
+            .onPreferenceChange(TruncationKey.self) { isTruncated = $0 }
             .onTapGesture {
                 guard needsExpand else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick)) { expanded.toggle() }
             }
+    }
+
+    /// Невидимая копия текста без ограничения строк: если она выше
+    /// показанной, значит показанная обрезана.
+    private var truncationProbe: some View {
+        GeometryReader { shown in
+            Text(entry.transcript)
+                .font(VocaTheme.fontBody)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(
+                    GeometryReader { full in
+                        Color.clear.preference(
+                            key: TruncationKey.self,
+                            value: full.size.height > shown.size.height + 1
+                        )
+                    }
+                )
+                .hidden()
+        }
     }
 
     private var expandToggle: some View {
@@ -429,4 +456,11 @@ private extension HistoryView {
     static let dateFmt: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "d MMM"; f.locale = Locale(identifier: "ru_RU"); return f
     }()
+}
+
+private struct TruncationKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
 }

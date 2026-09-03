@@ -238,8 +238,13 @@ final class DictationModel {
         }
         logger.info("startRecording: target=\(self.capturedApp?.displayName ?? "unknown")")
 
-        await MediaPlaybackController.shared.pausePlayingMedia()
-        await FeedbackSounds.shared.playStart()
+        // Оба шага обязаны завершиться до открытия микрофона, иначе музыка и
+        // сигнал попадут в запись. Но выполняются они параллельно: пауза
+        // музыки идёт через Apple Events и может занять сотни миллисекунд,
+        // а последовательное ожидание складывало задержки.
+        async let mediaPaused: Void = MediaPlaybackController.shared.pausePlayingMedia()
+        async let startSound: Void = FeedbackSounds.shared.playStart()
+        _ = await (mediaPaused, startSound)
 
         // Experimental live streaming path (offline only): feed the mic to the
         // streaming model and show a growing partial transcript.
