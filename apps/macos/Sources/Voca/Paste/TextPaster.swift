@@ -22,15 +22,12 @@ enum TextPaster {
 
     enum PasteFailure: LocalizedError {
         case clipboardWriteFailed
-        case targetAppNeverActivated
 
         var errorDescription: String? {
             let locale = LocalizationManager.currentLocale
             switch self {
             case .clipboardWriteFailed:
                 return String(localized: "Не удалось записать текст в буфер обмена. Текст сохранён в истории.", locale: locale)
-            case .targetAppNeverActivated:
-                return String(localized: "Приложение, куда вставлялся текст, не вышло на передний план. Текст сохранён в истории.", locale: locale)
             }
         }
     }
@@ -63,12 +60,7 @@ enum TextPaster {
             throw PasteFailure.clipboardWriteFailed
         }
 
-        do {
-            try await activateTargetApp(targetApp)
-        } catch {
-            restoreClipboard(savedItems)
-            throw error
-        }
+        await activateTargetApp(targetApp)
 
         logger.notice("Pasting \(text.count) chars into \(targetApp?.localizedName ?? "frontmost", privacy: .public)")
         sendCmdV()
@@ -82,10 +74,13 @@ enum TextPaster {
         restoreClipboard(savedItems)
     }
 
-    /// Ждёт, пока целевое приложение действительно станет активным, вместо
-    /// фиксированной паузы: на загруженной машине 150 мс не хватало, и ⌘V
-    /// уходил в предыдущее окно.
-    private static func activateTargetApp(_ targetApp: NSRunningApplication?) async throws {
+    /// Ждёт, пока целевое приложение станет активным, но не дольше потолка.
+    ///
+    /// Ожидание факта вместо фиксированной паузы ускоряет обычный случай: на
+    /// загруженной машине 150 мс не хватало, и ⌘V уходил в предыдущее окно.
+    /// Но истёкший потолок не повод отказываться от вставки: раньше это
+    /// приводило к ошибке вместо текста, хотя вставка прошла бы нормально.
+    private static func activateTargetApp(_ targetApp: NSRunningApplication?) async {
         guard let app = targetApp else { return }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
 
@@ -96,7 +91,7 @@ enum TextPaster {
             waited += activationPollInterval
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
         }
-        throw PasteFailure.targetAppNeverActivated
+        logger.notice("Target app did not come forward in time, pasting anyway")
     }
 
     /// Возврат прежнего содержимого, а при его отсутствии очистка: оставить
