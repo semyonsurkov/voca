@@ -111,7 +111,7 @@ info "собираю конфигурацию $CONFIGURATION"
 
 # Без манифеста приложение не может проверить модель распознавания и
 # отказывается работать, поэтому дефект ловится здесь, а не у человека.
-for manifest in parakeet nemotron; do
+for manifest in parakeet qwen nemotron; do
   [ -f "$PRODUCT/Contents/Resources/$manifest-manifest.json" ] || fail "в собранном приложении нет $manifest-manifest.json: проверьте каталог apps/macos/Resources"
 done
 

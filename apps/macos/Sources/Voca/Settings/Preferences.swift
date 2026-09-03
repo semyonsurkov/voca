@@ -51,6 +51,16 @@ final class Preferences: ObservableObject {
         #endif
     }
 
+    // MARK: - Модель распознавания
+    /// Модель обычной диктовки. Модель живого ввода выбирается отдельно,
+    /// потому что потоковый режим поддерживают не все модели.
+    @AppStorage("recognition_model") var recognitionModelId: String = RecognitionModel.default.rawValue
+
+    var recognitionModel: RecognitionModel {
+        get { RecognitionModel(rawValue: recognitionModelId) ?? .default }
+        set { recognitionModelId = newValue.rawValue }
+    }
+
     // MARK: - History
     /// Число дней хранения истории; 0 означает бессрочно. См. HistoryRetention.
     @AppStorage("history_retention_days") var historyRetentionDays: Int = HistoryRetention.default.rawValue

@@ -97,7 +97,7 @@ final class StreamingTranscriber: ObservableObject {
             // Пригодность манифеста выясняется до загрузки: через потоковую
             // модель идёт та же речь, что и через пакетную, поэтому она
             // проверяется тем же способом.
-            if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: .nemotron) {
+            if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: ModelIntegrity.StreamingModel()) {
                 throw TranscriptionError.modelManifestUnavailable(reason)
             }
 
@@ -125,7 +125,7 @@ final class StreamingTranscriber: ObservableObject {
     /// модели удаляется: работать файлами неизвестного происхождения нельзя.
     private func verifyIntegrity(of directory: URL) async -> TranscriptionError? {
         let outcome = await Task.detached(priority: .utility) {
-            ModelIntegrity.verify(.nemotron, modelDirectory: directory)
+            ModelIntegrity.verify(ModelIntegrity.StreamingModel(), modelDirectory: directory)
         }.value
 
         switch outcome {

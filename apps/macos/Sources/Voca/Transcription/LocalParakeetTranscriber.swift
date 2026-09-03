@@ -148,7 +148,7 @@ final class LocalParakeetTranscriber: ObservableObject {
 
         // Пригодность манифеста выясняется до загрузки: испорченная сборка
         // иначе выкачивала бы 461 МБ ради отказа в самом конце.
-        if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: .parakeet) {
+        if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: RecognitionModel.parakeetV3) {
             let error = TranscriptionError.modelManifestUnavailable(reason)
             state = .failed(error.localizedDescription)
             throw error
@@ -207,7 +207,7 @@ final class LocalParakeetTranscriber: ObservableObject {
     private func verifyIntegrity() async -> TranscriptionError? {
         let folder = modelFolderURL
         let outcome = await Task.detached(priority: .utility) {
-            ModelIntegrity.verify(.parakeet, modelDirectory: folder)
+            ModelIntegrity.verify(RecognitionModel.parakeetV3, modelDirectory: folder)
         }.value
 
         switch outcome {

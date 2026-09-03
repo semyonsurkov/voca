@@ -1,0 +1,252 @@
+import AudioCommon
+import Foundation
+import ParakeetASR
+import Qwen3ASR
+import os
+
+/// Загрузка и запуск выбранной модели распознавания.
+///
+/// Модели за одним протоколом `SpeechRecognitionModel`, поэтому здесь нет
+/// разветвления на каждую: различается только загрузчик, а распознавание
+/// одинаковое. Заменяет привязку к единственной модели, которая была в
+/// `LocalParakeetTranscriber`.
+@MainActor
+final class SpeechRecognizer: ObservableObject {
+    enum State: Equatable {
+        case notDownloaded
+        case downloading(Double)
+        case preparing
+        case ready
+        case failed(String)
+    }
+
+    static let shared = SpeechRecognizer()
+
+    @Published private(set) var state: State = .notDownloaded
+    /// Какая модель сейчас загружена в память.
+    @Published private(set) var loadedModel: RecognitionModel?
+
+    private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "Recognizer")
+    private var model: (any SpeechRecognitionModel)?
+    private var loadingTask: Task<Void, Never>?
+    private var loadingError: String?
+    /// Расхождение сумм на время работы процесса: иначе каждая диктовка
+    /// заново выкачивала бы модель ради того же расхождения.
+    private var rejected: Set<RecognitionModel> = []
+    private var integrityFailure: TranscriptionError?
+
+    private init() {}
+
+    // MARK: - Состояние на диске
+
+    func isInstalled(_ candidate: RecognitionModel) -> Bool {
+        guard let directory = try? cacheDirectory(for: candidate) else { return false }
+        return FileManager.default.fileExists(atPath: directory.path)
+    }
+
+    func installedSizeBytes(_ candidate: RecognitionModel) -> Int64? {
+        guard let directory = try? cacheDirectory(for: candidate),
+              let enumerator = FileManager.default.enumerator(
+                at: directory,
+                includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+              ) else { return nil }
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
+            total += Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        }
+        return total > 0 ? total : nil
+    }
+
+    nonisolated func cacheDirectory(for candidate: RecognitionModel) throws -> URL {
+        try HuggingFaceDownloader.getCacheDirectory(for: candidate.modelId)
+    }
+
+    // MARK: - Загрузка
+
+    /// Готовит модель к работе. Без явной просьбы человека загрузка не
+    /// начинается заново после расхождения контрольных сумм.
+    func prepare(_ candidate: RecognitionModel) async {
+        guard !rejected.contains(candidate) else { return }
+        do {
+            _ = try await pipeline(candidate)
+        } catch {
+            logger.error("Prepare failed for \(candidate.rawValue, privacy: .public): \(error.localizedDescription)")
+        }
+    }
+
+    /// Снимает запрет, поставленный расхождением сумм, и грузит модель заново.
+    func reloadAfterIntegrityFailure(_ candidate: RecognitionModel) async {
+        rejected.remove(candidate)
+        integrityFailure = nil
+        if loadedModel == candidate {
+            model = nil
+            loadedModel = nil
+        }
+        state = .notDownloaded
+        await prepare(candidate)
+    }
+
+    /// Удаляет веса модели с диска.
+    func delete(_ candidate: RecognitionModel) async {
+        loadingTask?.cancel()
+        loadingTask = nil
+        if loadedModel == candidate {
+            model = nil
+            loadedModel = nil
+            state = .notDownloaded
+        }
+        rejected.remove(candidate)
+        integrityFailure = nil
+
+        guard let directory = try? cacheDirectory(for: candidate) else { return }
+        // Полгигабайта файлов на главном акторе подвешивают интерфейс целиком.
+        let failure = await Task.detached(priority: .utility) { () -> String? in
+            do {
+                if FileManager.default.fileExists(atPath: directory.path) {
+                    try FileManager.default.removeItem(at: directory)
+                }
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+        if let failure {
+            logger.error("Failed to delete \(candidate.rawValue, privacy: .public): \(failure)")
+        } else {
+            logger.notice("Model deleted: \(candidate.rawValue, privacy: .public)")
+        }
+    }
+
+    // MARK: - Распознавание
+
+    func transcribe(audioData: Data, model candidate: RecognitionModel, language: String?) async throws -> String {
+        let recognizer = try await pipeline(candidate)
+        let samples = try await Task.detached(priority: .userInitiated) { [rate = recognizer.inputSampleRate] in
+            try Self.decodeSamples(from: audioData, targetSampleRate: rate)
+        }.value
+
+        guard !samples.isEmpty else { throw TranscriptionError.silentRecording }
+
+        let started = CFAbsoluteTimeGetCurrent()
+        let text = recognizer.transcribe(audio: samples, sampleRate: recognizer.inputSampleRate, language: language)
+        let elapsed = CFAbsoluteTimeGetCurrent() - started
+        let duration = Double(samples.count) / Double(recognizer.inputSampleRate)
+        logger.info("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s for \(duration, format: .fixed(precision: 2))s of audio")
+
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw TranscriptionError.silentRecording
+        }
+        return text
+    }
+
+    // MARK: - Внутреннее
+
+    private func pipeline(_ candidate: RecognitionModel) async throws -> any SpeechRecognitionModel {
+        if let model, loadedModel == candidate { return model }
+        if rejected.contains(candidate), let failure = integrityFailure { throw failure }
+
+        // Пригодность манифеста выясняется до загрузки: испорченная сборка
+        // иначе выкачивала бы сотни мегабайт ради отказа в конце.
+        if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: candidate) {
+            let error = TranscriptionError.modelManifestUnavailable(reason)
+            state = .failed(error.localizedDescription)
+            throw error
+        }
+
+        if let loadingTask {
+            await loadingTask.value
+            if let model, loadedModel == candidate { return model }
+        }
+
+        loadingError = nil
+        state = isInstalled(candidate) ? .preparing : .downloading(0)
+
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let loaded = try await Self.load(candidate) { fraction in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        state = fraction < 1 ? .downloading(fraction) : .preparing
+                    }
+                }
+                if let failure = await verifyIntegrity(candidate) {
+                    integrityFailure = failure
+                    rejected.insert(candidate)
+                    return
+                }
+                model = loaded
+                loadedModel = candidate
+            } catch {
+                loadingError = error.localizedDescription
+            }
+        }
+        loadingTask = task
+        await task.value
+        loadingTask = nil
+
+        if let failure = integrityFailure, rejected.contains(candidate) {
+            state = .failed(failure.localizedDescription)
+            throw failure
+        }
+        guard let model, loadedModel == candidate else {
+            let message = loadingError ?? "не удалось загрузить модель"
+            state = .failed(message)
+            throw TranscriptionError.localModelUnavailable(message)
+        }
+        state = .ready
+        logger.notice("Model ready: \(candidate.rawValue, privacy: .public)")
+        return model
+    }
+
+    private static func load(
+        _ candidate: RecognitionModel,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> any SpeechRecognitionModel {
+        switch candidate {
+        case .parakeetV3:
+            return try await ParakeetASRModel.fromPretrained(
+                modelId: candidate.modelId,
+                progressHandler: { @Sendable fraction, _ in progress(fraction) }
+            )
+        case .qwen06b:
+            return try await Qwen3ASRModel.fromPretrained(
+                modelId: candidate.modelId,
+                progressHandler: { @Sendable fraction, _ in progress(fraction) }
+            )
+        }
+    }
+
+    /// При расхождении сумм каталог модели удаляется: работать файлами
+    /// неизвестного происхождения нельзя.
+    private func verifyIntegrity(_ candidate: RecognitionModel) async -> TranscriptionError? {
+        guard let directory = try? cacheDirectory(for: candidate) else { return nil }
+        let outcome = await Task.detached(priority: .utility) {
+            ModelIntegrity.verify(candidate, modelDirectory: directory)
+        }.value
+
+        switch outcome {
+        case .verified:
+            return nil
+        case .mismatch:
+            let description = outcome.failureDescription ?? "неизвестные файлы"
+            await delete(candidate)
+            return .modelIntegrityFailed(description)
+        case .manifestUnavailable(let reason):
+            return .modelManifestUnavailable(reason)
+        }
+    }
+
+    /// Запись приходит WAV-байтами от AVAudioRecorder, а моделям нужны
+    /// сэмплы с их частотой, поэтому декодирование идёт через временный файл:
+    /// AudioFileLoader умеет и пересчёт частоты.
+    private nonisolated static func decodeSamples(from data: Data, targetSampleRate: Int) throws -> [Float] {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voca-decode-\(UUID().uuidString)")
+            .appendingPathExtension("wav")
+        try data.write(to: url, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try AudioFileLoader.load(url: url, targetSampleRate: targetSampleRate)
+    }
+}

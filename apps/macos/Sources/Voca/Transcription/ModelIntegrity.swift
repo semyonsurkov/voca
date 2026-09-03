@@ -15,13 +15,15 @@ import os
 /// проверку с принесённых файлов, снаружи он переживает удаление каталога.
 /// Обе схемы уже стоили по дефекту, экономия того не стоит.
 enum ModelIntegrity {
-    /// Локальные модели, файлы которых закреплены манифестом в репозитории.
-    /// Речь пользователя проходит через обе, поэтому обе и проверяются.
-    enum Model: String {
-        /// Пакетное распознавание, каталог `parakeet-tdt-0.6b-v3`.
-        case parakeet = "parakeet-manifest"
-        /// Живой поток, каталог `nemotron-multilingual/<вариант>/<чанк>ms`.
-        case nemotron = "nemotron-manifest"
+    /// Всё, у чего есть манифест контрольных сумм в сборке. Речь пользователя
+    /// проходит через каждую такую модель, поэтому проверяются все.
+    protocol Manifested {
+        var manifestName: String { get }
+    }
+
+    /// Потоковая модель живого ввода: своего перечисления ей не нужно.
+    struct StreamingModel: Manifested {
+        let manifestName = "nemotron-manifest"
     }
 
     struct Manifest: Decodable {
@@ -62,26 +64,52 @@ enum ModelIntegrity {
 
     private static let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "ModelIntegrity")
 
+    /// Лазейка для снятия манифеста с новой модели: первую копию должен
+    /// скачать сопровождающий, а скачать её нельзя, пока манифеста нет.
+    ///
+    /// Компилируется только в отладочной сборке, поэтому в выпускаемом
+    /// приложении обойти проверку нечем. Порядок описан в
+    /// scripts/model-manifest.sh.
+    private static var bootstrapAllowed: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["VOCA_MODEL_MANIFEST_BOOTSTRAP"] == "1"
+        #else
+        false
+        #endif
+    }
+
     /// Проверяет, что манифест вообще пригоден. Вызывается до загрузки модели,
     /// чтобы испорченная сборка не выкачивала 461 МБ ради отказа в конце.
-    static func manifestAvailability(for model: Model) -> Outcome {
+    static func manifestAvailability(for model: some Manifested) -> Outcome {
         switch loadManifest(model) {
         case .success:
             return .verified
         case .failure(let reason):
+            if bootstrapAllowed {
+                logger.notice("Manifest bootstrap: skipping availability check for \(model.manifestName, privacy: .public)")
+                return .verified
+            }
             return .manifestUnavailable(reason)
         }
     }
 
-    static func verify(_ model: Model, modelDirectory: URL) -> Outcome {
+    static func verify(_ model: some Manifested, modelDirectory: URL) -> Outcome {
         let manifest: Manifest
         switch loadManifest(model) {
         case .success(let loaded):
             manifest = loaded
         case .failure(let reason):
+            if bootstrapAllowed {
+                logger.notice("Manifest bootstrap: accepting \(model.manifestName, privacy: .public) unverified")
+                return .verified
+            }
             return .manifestUnavailable(reason)
         }
         guard modelDirectory.path.hasSuffix(manifest.directory) else {
+            if bootstrapAllowed {
+                logger.notice("Manifest bootstrap: directory mismatch accepted for \(model.manifestName, privacy: .public)")
+                return .verified
+            }
             return .manifestUnavailable("манифест снят с другой модели: \(manifest.model)")
         }
 
@@ -108,9 +136,9 @@ enum ModelIntegrity {
         case failure(String)
     }
 
-    private static func loadManifest(_ model: Model) -> ManifestLoad {
-        guard let url = Bundle.main.url(forResource: model.rawValue, withExtension: "json") else {
-            logger.error("\(model.rawValue, privacy: .public).json is missing from the bundle")
+    private static func loadManifest(_ model: some Manifested) -> ManifestLoad {
+        guard let url = Bundle.main.url(forResource: model.manifestName, withExtension: "json") else {
+            logger.error("\(model.manifestName, privacy: .public).json is missing from the bundle")
             return .failure("файл контрольных сумм отсутствует в сборке")
         }
         guard let data = try? Data(contentsOf: url),

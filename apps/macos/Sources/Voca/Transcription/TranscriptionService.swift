@@ -26,16 +26,19 @@ final class TranscriptionService {
 
         #if OFFLINE_ONLY
         // Локальная конфигурация знает единственный путь распознавания,
-        // поэтому выбор провайдера здесь не делается вовсе.
-        let text = try await LocalParakeetTranscriber.shared.transcribe(
+        // поэтому выбор провайдера здесь не делается вовсе. Какой моделью
+        // распознавать, решает настройка.
+        let text = try await SpeechRecognizer.shared.transcribe(
             audioData: recording.audioData,
+            model: prefs.recognitionModel,
             language: prefs.recognitionLanguage.languageCode
         )
         return normalize(text)
         #else
         if prefs.usesLocalModel {
-            let text = try await LocalParakeetTranscriber.shared.transcribe(
+            let text = try await SpeechRecognizer.shared.transcribe(
                 audioData: recording.audioData,
+                model: prefs.recognitionModel,
                 language: prefs.recognitionLanguage.languageCode
             )
             return normalize(text)
