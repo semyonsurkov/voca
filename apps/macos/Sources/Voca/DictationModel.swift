@@ -421,7 +421,12 @@ final class DictationModel {
 
         let duration = Double(samples.count) / Double(StreamingTranscriber.sampleRate)
         var corrected = streamingText
-        if !samples.isEmpty {
+        // Уточняющий проход не запускается, когда пакетная модель уже в
+        // отказе: он гарантированно провалится и добавит в журнал ещё одну
+        // ошибку про то же самое.
+        let batchModelUsable: Bool
+        if case .failed = SpeechRecognizer.shared.state { batchModelUsable = false } else { batchModelUsable = true }
+        if !samples.isEmpty, batchModelUsable {
             let wav = StreamingTranscriber.wavData(from: samples)
             let recording = RecordingResult(audioData: wav, duration: duration, hasSpeech: true)
             do {

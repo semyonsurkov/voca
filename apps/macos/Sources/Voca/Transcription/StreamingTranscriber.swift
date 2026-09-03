@@ -1,14 +1,15 @@
 import AVFoundation
+import AudioCommon
 import Combine
-import FluidAudio
 import Foundation
+import NemotronStreamingASR
 import OSLog
 
 /// Experimental live streaming transcription (offline, Russian).
 ///
-/// Unlike `LocalParakeetTranscriber` (batch: whole clip → text on stop), this
-/// feeds the microphone to FluidAudio's multilingual streaming model in real
-/// time and emits a growing partial transcript as the user speaks. Used to
+/// Unlike `SpeechRecognizer` (batch: whole clip → text on stop), this feeds
+/// the microphone to a streaming model in real time and emits a growing
+/// partial transcript as the user speaks. Used to
 /// evaluate live dictation before wiring text insertion into the focused field.
 @MainActor
 final class StreamingTranscriber: ObservableObject {
@@ -44,7 +45,8 @@ final class StreamingTranscriber: ObservableObject {
     private let language = "auto"
     private let chunkMs = 1120
 
-    private var manager: StreamingNemotronMultilingualAsrManager?
+    private var model: NemotronStreamingASRMLXModel?
+    private var session: (any StreamingRecognitionSession)?
     /// Расхождение сумм на время работы процесса. Без него каждая диктовка
     /// видела бы неготовую модель, молча запускала повторную загрузку 630 МБ,
     /// получала то же расхождение и снова удаляла каталог.
@@ -53,7 +55,7 @@ final class StreamingTranscriber: ObservableObject {
     private var engine: AVAudioEngine?
     private var feedContinuation: AsyncStream<[Float]>.Continuation?
     private var consumerTask: Task<Void, Never>?
-    private let converter = AudioConverter()
+
     /// 16 kHz mono samples captured this session — reused for a batch
     /// correction pass so the final inserted text is high-accuracy.
     private var captured: [Float] = []
@@ -70,13 +72,14 @@ final class StreamingTranscriber: ObservableObject {
     /// человека повторная загрузка не начинается.
     func reloadAfterIntegrityFailure() async {
         integrityRejected = false
-        manager = nil
+        model = nil
+        session = nil
         state = .notDownloaded
         await prepare()
     }
 
     func prepare() async {
-        guard manager == nil else { return }
+        guard model == nil else { return }
         // Launch warm-up and the settings toggle can both land here; without
         // this the model would be downloaded and loaded twice.
         if let loadingTask {
@@ -91,6 +94,10 @@ final class StreamingTranscriber: ObservableObject {
         loadingTask = nil
     }
 
+    /// Квантование потоковой модели. Пятибитная берётся по той же причине,
+    /// что и у Qwen: точнее восьмибитной при меньшем размере.
+    private static let variant = NemotronMLXVariant.int5
+
     private func load() async {
         guard !integrityRejected else { return }
         do {
@@ -102,17 +109,15 @@ final class StreamingTranscriber: ObservableObject {
             }
 
             state = modelsAreCached ? .preparing : .downloading
-            let dir = try await StreamingNemotronMultilingualAsrManager.downloadVariant(
-                languageCode: language, chunkMs: chunkMs
+            let loaded = try await NemotronStreamingASRMLXModel.fromPretrained(
+                variant: Self.variant,
+                progressHandler: { @Sendable _, _ in }
             )
             state = .preparing
 
-            if let failure = await verifyIntegrity(of: dir) { throw failure }
+            if let failure = await verifyIntegrity(of: Self.modelDirectory) { throw failure }
 
-            let mgr = StreamingNemotronMultilingualAsrManager()
-            try await mgr.loadModels(from: dir)
-            await mgr.setLanguage(language)
-            manager = mgr
+            model = loaded
             state = .ready
             logger.info("Streaming model ready (\(self.language) @ \(self.chunkMs)ms)")
         } catch {
@@ -135,7 +140,7 @@ final class StreamingTranscriber: ObservableObject {
             let description = outcome.failureDescription ?? "неизвестные файлы"
             integrityRejected = true
             // Полгигабайта файлов на главном акторе подвешивают интерфейс
-            // целиком, и это уже наблюдали в LocalParakeetTranscriber.
+            // целиком, и это уже наблюдали на удалении модели.
             let removalError = await Task.detached(priority: .utility) { () -> String? in
                 do {
                     try FileManager.default.removeItem(at: directory)
@@ -158,24 +163,19 @@ final class StreamingTranscriber: ObservableObject {
     /// Start capturing the mic and feeding the streaming model. Partial
     /// transcripts land in `partial` as they arrive.
     func startSession() async throws {
-        let mgr: StreamingNemotronMultilingualAsrManager
-        if let manager {
-            mgr = manager
+        let loaded: NemotronStreamingASRMLXModel
+        if let model {
+            loaded = model
         } else {
             await prepare()
-            guard let manager else { throw StreamingError.notReady }
-            mgr = manager
+            guard let model else { throw StreamingError.notReady }
+            loaded = model
         }
 
-        await mgr.reset()
+        let liveSession = try loaded.makeStreamingSession(language: language)
+        session = liveSession
         partial = ""
         captured = []
-        await mgr.setPartialCallback { [weak self] text in
-            Task { @MainActor in
-                self?.partial = text
-                self?.onPartial?(text)
-            }
-        }
 
         // Ordered feed: the audio-thread tap yields resampled 16 kHz samples
         // into a stream; a single consumer drains it so the actor never sees
@@ -185,25 +185,30 @@ final class StreamingTranscriber: ObservableObject {
         feedContinuation = continuation
         consumerTask = Task { [weak self] in
             for await samples in stream {
-                self?.captured.append(contentsOf: samples)
-                if let self, let level = Self.rms(of: samples) {
-                    self.rmsLevel = level
-                }
-                _ = try? await mgr.process(samples: samples)
+                guard let self else { return }
+                captured.append(contentsOf: samples)
+                if let level = Self.rms(of: samples) { rmsLevel = level }
+
+                let chunk = CapturedAudioChunk(
+                    samples: samples,
+                    sampleRate: Self.sampleRate,
+                    hostTime: nil
+                )
+                guard let updates = try? liveSession.push(chunk) else { continue }
+                apply(updates)
             }
         }
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        let converter = self.converter
         // The tap runs on a realtime audio thread, so the block must be
         // nonisolated: @Sendable strips the enclosing @MainActor isolation
         // that would otherwise trip a runtime executor assertion and crash.
         // continuation is a value type captured strongly; it is finished in
         // finishSession()/cancelSession() when the tap is removed.
         input.installTap(onBus: 0, bufferSize: Self.tapBufferSize, format: format) { @Sendable buffer, _ in
-            guard let samples = try? converter.resampleBuffer(buffer) else { return }
+            guard let samples = Self.monoSamples(from: buffer, targetRate: Self.sampleRate) else { return }
             continuation.yield(samples)
         }
         engine.prepare()
@@ -223,12 +228,52 @@ final class StreamingTranscriber: ObservableObject {
         await consumerTask?.value
         consumerTask = nil
 
-        let final = (try? await manager?.finish()) ?? partial
+        if let liveSession = session, let updates = try? liveSession.finish() {
+            apply(updates)
+        }
+        session = nil
+        let final = partial
         let samples = captured
         captured = []
         rmsLevel = 0
         logger.info("Streaming session final: \(final.count) characters (\(samples.count) samples)")
         return (final, samples)
+    }
+
+    /// Берёт последний непустой текст из пачки обновлений: сессия отдаёт их
+    /// списком, и промежуточные состояния одного сегмента нам не нужны.
+    private func apply(_ updates: [StreamingRecognitionUpdate]) {
+        guard let latest = updates.last(where: { !$0.text.isEmpty }) else { return }
+        partial = latest.text
+        onPartial?(latest.text)
+    }
+
+    /// Сводит буфер с микрофона к моно нужной частоты. Раньше это делал
+    /// помощник прежней библиотеки, теперь считаем сами: канал усредняется,
+    /// частота приводится ресемплером пакета.
+    private nonisolated static func monoSamples(
+        from buffer: AVAudioPCMBuffer,
+        targetRate: Int
+    ) -> [Float]? {
+        guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return nil }
+        let frames = Int(buffer.frameLength)
+        let channelCount = Int(buffer.format.channelCount)
+
+        var mono = [Float](repeating: 0, count: frames)
+        for channel in 0..<channelCount {
+            let data = channels[channel]
+            for frame in 0..<frames {
+                mono[frame] += data[frame]
+            }
+        }
+        if channelCount > 1 {
+            let scale = 1 / Float(channelCount)
+            for frame in 0..<frames { mono[frame] *= scale }
+        }
+
+        let inputRate = Int(buffer.format.sampleRate)
+        guard inputRate != targetRate else { return mono }
+        return AudioFileLoader.resample(mono, from: inputRate, to: targetRate)
     }
 
     private static func rms(of samples: [Float]) -> Float? {
@@ -272,20 +317,17 @@ final class StreamingTranscriber: ObservableObject {
         consumerTask = nil
         rmsLevel = 0
         partial = ""
-        Task { await manager?.reset() }
+        session = nil
     }
 
     // MARK: - Cache
 
-    private var modelFolderURL: URL {
-        // Ask FluidAudio which ship a language maps to instead of hardcoding
-        // "multilingual" — a latin-script language resolves elsewhere and the
-        // cache check would silently look in the wrong place.
-        let variant = StreamingNemotronMultilingualAsrManager.languageDirectory(for: language)
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base
-            .appendingPathComponent("FluidAudio/Models/nemotron-multilingual/\(variant)/\(chunkMs)ms")
+    private static var modelDirectory: URL {
+        (try? HuggingFaceDownloader.getCacheDirectory(for: variant.modelId))
+            ?? FileManager.default.temporaryDirectory
     }
+
+    private var modelFolderURL: URL { Self.modelDirectory }
 
     private var modelsAreCached: Bool {
         FileManager.default.fileExists(atPath: modelFolderURL.appendingPathComponent("metadata.json").path)

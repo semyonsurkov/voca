@@ -17,7 +17,6 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RESOURCES="$REPO_ROOT/apps/macos/Resources"
 SPEECH_CACHE="$HOME/Library/Caches/qwen3-speech/models"
-FLUID_MODELS="$HOME/Library/Application Support/FluidAudio/Models"
 
 WHICH="${1:-all}"
 
@@ -67,11 +66,11 @@ PYGEN
 case "$WHICH" in
   parakeet) generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s" ;;
   qwen)     generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit" ;;
-  nemotron) generate nemotron "$FLUID_MODELS" "nemotron-multilingual/multilingual/1120ms" ;;
+  nemotron) generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit" ;;
   all)
     generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s"
     generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit"
-    generate nemotron "$FLUID_MODELS" "nemotron-multilingual/multilingual/1120ms"
+    generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit"
     ;;
   *) echo "Неизвестная модель '$WHICH'. Допустимые: parakeet, qwen, nemotron, all" >&2; exit 1 ;;
 esac

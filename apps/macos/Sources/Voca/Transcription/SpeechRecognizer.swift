@@ -8,8 +8,7 @@ import os
 ///
 /// Модели за одним протоколом `SpeechRecognitionModel`, поэтому здесь нет
 /// разветвления на каждую: различается только загрузчик, а распознавание
-/// одинаковое. Заменяет привязку к единственной модели, которая была в
-/// `LocalParakeetTranscriber`.
+/// одинаковое. Заменяет прежнюю привязку к единственной модели.
 @MainActor
 final class SpeechRecognizer: ObservableObject {
     enum State: Equatable {

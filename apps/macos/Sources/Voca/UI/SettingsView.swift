@@ -238,7 +238,7 @@ struct SettingsView: View {
                         modeSegment("Online", isSelected: !offlineMode) { offlineMode = false }
                         modeSegment("Offline", isSelected: offlineMode) {
                             offlineMode = true
-                            Task { await LocalParakeetTranscriber.shared.prepare() }
+                            Task { await SpeechRecognizer.shared.prepare(prefs.recognitionModel) }
                         }
                     }
                     .padding(14)
