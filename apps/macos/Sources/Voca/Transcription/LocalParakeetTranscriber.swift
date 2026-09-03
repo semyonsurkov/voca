@@ -21,13 +21,16 @@ final class LocalParakeetTranscriber: ObservableObject {
     private var loadingTask: Task<Void, Never>?
     private var loadingError: String?
     private var integrityFailure: TranscriptionError?
+    /// Расхождение сумм на время работы процесса: иначе каждая следующая
+    /// диктовка заново выкачивала бы модель ради того же расхождения.
+    private var integrityRejected = false
 
     private init() {
         refreshState()
     }
 
     func refreshState() {
-        guard loadingTask == nil, manager == nil else { return }
+        guard loadingTask == nil, manager == nil, !integrityRejected else { return }
         state = modelsAreCached ? .preparing : .notDownloaded
     }
 
@@ -48,6 +51,8 @@ final class LocalParakeetTranscriber: ObservableObject {
         manager = nil
         loadingError = nil
         state = .notDownloaded
+        // Человек попросил заново, значит прежний вердикт больше не действует.
+        integrityRejected = false
 
         // Half a gigabyte of files: removing it on the main actor freezes the
         // settings window, so the filesystem work happens off it.
@@ -129,6 +134,9 @@ final class LocalParakeetTranscriber: ObservableObject {
 
     private func pipeline() async throws -> AsrManager {
         if let manager { return manager }
+        if integrityRejected, let failure = integrityFailure {
+            throw failure
+        }
         if let loadingTask {
             await loadingTask.value
             if let manager { return manager }
@@ -174,7 +182,6 @@ final class LocalParakeetTranscriber: ObservableObject {
         loadingTask = nil
 
         if let failure = integrityFailure {
-            integrityFailure = nil
             state = .failed(failure.localizedDescription)
             throw failure
         }
@@ -206,6 +213,7 @@ final class LocalParakeetTranscriber: ObservableObject {
         case .mismatch:
             let description = outcome.failureDescription ?? "неизвестные файлы"
             await deleteModel()
+            integrityRejected = true
             return .modelIntegrityFailed(description)
         case .manifestUnavailable(let reason):
             return .modelManifestUnavailable(reason)

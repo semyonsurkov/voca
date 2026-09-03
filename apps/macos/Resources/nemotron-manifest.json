@@ -25,5 +25,5 @@
     "preprocessor.mlmodelc/weights/weight.bin": "297514e2b211d14b0e53cb97193d679bb89ead98d28e578f3f1d049ddbcc36b3",
     "tokenizer.json": "fb70c8fcb6472cda2bdb799b156a8941e72762344a7c636d3b1275f1d53c4a6b"
   },
-  "model": "1120ms"
+  "model": "nemotron"
 }

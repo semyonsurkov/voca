@@ -91,7 +91,7 @@
 		E2F8E109A55758A44EAC4D48 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		ED018AA9AEB0DEED21D5B39F /* LocalizationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationManager.swift; sourceTree = "<group>"; };
 		F72F3DB49676F207E4B15CA2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		"TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
+		"TEMP_78EA837E-DF92-4FDE-8E8C-707DC794DD61" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -257,10 +257,10 @@
 			path = Audio;
 			sourceTree = "<group>";
 		};
-		"TEMP_CD938363-0CB3-4F21-BDEA-800F751BE7A9" /* macos */ = {
+		"TEMP_ABFC2ED7-A811-48ED-9E75-419492C90BCD" /* macos */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */,
+				"TEMP_78EA837E-DF92-4FDE-8E8C-707DC794DD61" /* Secrets.xcconfig */,
 			);
 			path = macos;
 			sourceTree = "<group>";
@@ -387,7 +387,7 @@
 /* Begin XCBuildConfiguration section */
 		5B7B26BE7120B548B24974DD /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_78EA837E-DF92-4FDE-8E8C-707DC794DD61" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
@@ -541,7 +541,7 @@
 		};
 		AABE51B7767E595127E23A70 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_78EA837E-DF92-4FDE-8E8C-707DC794DD61" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;
@@ -561,7 +561,7 @@
 		};
 		DC50E824F26C774400ADFEDF /* ReleaseOffline */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5A23A74E-069C-4440-B9E7-B9F0A8039A5B" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_78EA837E-DF92-4FDE-8E8C-707DC794DD61" /* Secrets.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Voca.entitlements;

@@ -28,7 +28,7 @@ generate() {
     return 1
   fi
 
-  MODEL_DIR="$dir" MODEL_RELATIVE="$relative" OUTPUT="$output" python3 - <<'PYGEN'
+  MODEL_DIR="$dir" MODEL_RELATIVE="$relative" MODEL_NAME="$name" OUTPUT="$output" python3 - <<'PYGEN'
 import hashlib, json, os, pathlib
 
 root = pathlib.Path(os.environ["MODEL_DIR"]).resolve()
@@ -45,7 +45,9 @@ for path in sorted(root.rglob("*")):
     files[str(path.relative_to(root))] = digest.hexdigest()
 
 manifest = {
-    "model": root.name,
+    # Имя, которым модель называют в скрипте и документации: у потоковой
+    # последний каталог зовётся «1120ms», и такое имя в ошибке бесполезно.
+    "model": os.environ["MODEL_NAME"],
     "directory": os.environ["MODEL_RELATIVE"],
     "algorithm": "sha256",
     "files": files,

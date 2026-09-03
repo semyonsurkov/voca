@@ -45,6 +45,10 @@ final class StreamingTranscriber: ObservableObject {
     private let chunkMs = 1120
 
     private var manager: StreamingNemotronMultilingualAsrManager?
+    /// Расхождение сумм на время работы процесса. Без него каждая диктовка
+    /// видела бы неготовую модель, молча запускала повторную загрузку 630 МБ,
+    /// получала то же расхождение и снова удаляла каталог.
+    private var integrityRejected = false
     private var loadingTask: Task<Void, Never>?
     private var engine: AVAudioEngine?
     private var feedContinuation: AsyncStream<[Float]>.Continuation?
@@ -78,6 +82,7 @@ final class StreamingTranscriber: ObservableObject {
     }
 
     private func load() async {
+        guard !integrityRejected else { return }
         do {
             // Пригодность манифеста выясняется до загрузки: через потоковую
             // модель идёт та же речь, что и через пакетную, поэтому она
@@ -118,8 +123,20 @@ final class StreamingTranscriber: ObservableObject {
             return nil
         case .mismatch:
             let description = outcome.failureDescription ?? "неизвестные файлы"
-            try? FileManager.default.removeItem(at: directory)
-            manager = nil
+            integrityRejected = true
+            // Полгигабайта файлов на главном акторе подвешивают интерфейс
+            // целиком, и это уже наблюдали в LocalParakeetTranscriber.
+            let removalError = await Task.detached(priority: .utility) { () -> String? in
+                do {
+                    try FileManager.default.removeItem(at: directory)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }.value
+            if let removalError {
+                logger.error("Failed to delete streaming model: \(removalError)")
+            }
             return .modelIntegrityFailed(description)
         case .manifestUnavailable(let reason):
             return .modelManifestUnavailable(reason)

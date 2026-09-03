@@ -26,5 +26,5 @@
     "parakeet_v3_vocab.json": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735",
     "parakeet_vocab.json": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
   },
-  "model": "parakeet-tdt-0.6b-v3"
+  "model": "parakeet"
 }
