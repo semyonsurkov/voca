@@ -18,7 +18,9 @@ import hashlib, json, os, pathlib
 root = pathlib.Path(os.environ["MODEL_DIR"]).resolve()
 files = {}
 for path in sorted(root.rglob("*")):
-    if not path.is_file() or path.name == ".DS_Store":
+    # Точечные служебные файлы в манифест не попадают: они не часть модели,
+    # и попав туда сделали бы проверку невыполнимой на чужой машине.
+    if not path.is_file() or path.name.startswith("."):
         continue
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -28,7 +30,6 @@ for path in sorted(root.rglob("*")):
 
 manifest = {
     "model": root.name,
-    "directory": f"FluidAudio/Models/{root.name}",
     "algorithm": "sha256",
     "files": files,
 }

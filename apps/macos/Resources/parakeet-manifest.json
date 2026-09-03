@@ -1,6 +1,5 @@
 {
   "algorithm": "sha256",
-  "directory": "FluidAudio/Models/parakeet-tdt-0.6b-v3",
   "files": {
     "Decoder.mlmodelc/analytics/coremldata.bin": "4238c4e81ecd0dc94bd7dfbb60f7e2cc824107c1ffe0387b8607b72833dba350",
     "Decoder.mlmodelc/coremldata.bin": "18647af085d87bd8f3121c8a9b4d4564c1ede038dab63d295b4e745cf2d7fb99",

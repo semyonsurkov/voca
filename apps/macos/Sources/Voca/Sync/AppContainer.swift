@@ -16,10 +16,10 @@ enum AppContainer {
     /// что человек открыл приложение с пустой историей не потому, что её не
     /// было, и он должен об этом узнать, а не гадать.
     ///
-    /// Значение пишется один раз при создании контейнера и дальше только
-    /// читается, но модель памяти Swift 6 требует явной изоляции, а читает его
-    /// интерфейс, который и так живёт на главном акторе.
-    @MainActor private(set) static var quarantinedStorePath: String?
+    /// Считается вместе с контейнером, а не присваивается отложенной задачей:
+    /// иначе значение появлялось бы после того, как окно истории уже
+    /// отрисовано, и предупреждение не показалось бы вовсе.
+    static let quarantinedStorePath: String? = containerAndQuarantine.quarantined
 
     /// Каталог данных задан явно, а не отдан на выбор SwiftData: путь попадает
     /// в docs/security-data-map.md, и человек должен находить по нему ровно те
@@ -38,23 +38,24 @@ enum AppContainer {
         return base.appendingPathComponent("default.store")
     }()
 
-    static let shared: ModelContainer = {
+    static var shared: ModelContainer { containerAndQuarantine.container }
+
+    private static let containerAndQuarantine: (container: ModelContainer, quarantined: String?) = {
         prepareDataDirectory()
         adoptLegacyStoreIfNeeded()
         do {
             let container = try makeContainer()
             restrictStoreFiles()
-            return container
+            return (container, nil)
         } catch {
             // Нечитаемую базу не удаляем: человек мог потратить на эту историю
             // месяцы, и молча стереть её хуже, чем оставить файл рядом.
             logger.error("History store unreadable, quarantining: \(error.localizedDescription)")
             let quarantined = quarantineStore()
-            Task { @MainActor in quarantinedStorePath = quarantined }
             do {
                 let container = try makeContainer()
                 restrictStoreFiles()
-                return container
+                return (container, quarantined)
             } catch {
                 fatalError("SwiftData init failed after quarantine: \(error)")
             }

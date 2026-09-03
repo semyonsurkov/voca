@@ -66,7 +66,23 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(VocaTheme.contentBackground)
-        .overlay(retentionConfirmation)
+        .alert("Удалить записи старше срока?", isPresented: Binding(
+            get: { pendingRetention != nil },
+            set: { if !$0 { pendingRetention = nil } }
+        )) {
+            Button("Удалить", role: .destructive) {
+                guard let retention = pendingRetention else { return }
+                prefs.historyRetention = retention
+                HistoryMaintenance.purgeExpiredEntries(
+                    retention: retention,
+                    in: AppContainer.shared.mainContext
+                )
+                pendingRetention = nil
+            }
+            Button("Отмена", role: .cancel) { pendingRetention = nil }
+        } message: {
+            Text("Записей старше нового срока: \(pendingRetentionCount). Они будут удалены с диска навсегда.")
+        }
         .navigationTitle("Настройки")
         .onAppear {
             #if !OFFLINE_ONLY
@@ -539,27 +555,6 @@ struct SettingsView: View {
                 pendingRetention = newValue
             }
         )
-    }
-
-    private var retentionConfirmation: some View {
-        EmptyView()
-            .alert("Удалить записи старше срока?", isPresented: Binding(
-                get: { pendingRetention != nil },
-                set: { if !$0 { pendingRetention = nil } }
-            )) {
-                Button("Удалить", role: .destructive) {
-                    guard let retention = pendingRetention else { return }
-                    prefs.historyRetention = retention
-                    HistoryMaintenance.purgeExpiredEntries(
-                        retention: retention,
-                        in: AppContainer.shared.mainContext
-                    )
-                    pendingRetention = nil
-                }
-                Button("Отмена", role: .cancel) { pendingRetention = nil }
-            } message: {
-                Text("Под новый срок не попадает записей: \(pendingRetentionCount). Они будут удалены с диска навсегда.")
-            }
     }
 
     private func themeIcon(_ item: AppTheme) -> String {

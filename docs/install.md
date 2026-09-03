@@ -112,7 +112,7 @@ xattr /Applications/Voca.app
 ~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v3
 ```
 
-Приложение проверит принесённые файлы по контрольным суммам из `apps/macos/Resources/parakeet-manifest.json` и, если они сойдутся, посчитает модель установленной. Результат проверки запоминается файлом `.voca-verified` внутри самого каталога модели, поэтому повторные запуски не пересчитывают полгигабайта заново, а подмена любого файла проверку запускает снова.
+Приложение проверит принесённые файлы по контрольным суммам из `apps/macos/Resources/parakeet-manifest.json` и, если они сойдутся, посчитает модель установленной. Проверка идёт при каждой загрузке модели и занимает меньше секунды, поэтому её результат нигде не сохраняется и обмануть его нечем.
 
 Важно: при расхождении сумм приложение удаляет каталог модели целиком, и на машине без интернета восстановить его будет нечем. Поэтому перед копированием сверьте файлы на машине-источнике, где интернет есть:
 
@@ -120,9 +120,20 @@ xattr /Applications/Voca.app
 cd ~/Library/Application\ Support/FluidAudio/Models/parakeet-tdt-0.6b-v3
 python3 -c "
 import hashlib, json, pathlib
+
 manifest = json.load(open('/путь/к/voca/apps/macos/Resources/parakeet-manifest.json'))
-bad = [p for p, want in manifest['files'].items()
-       if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() != want]
+
+def digest(path):
+    try:
+        h = hashlib.sha256()
+        with open(path, 'rb') as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b''):
+                h.update(chunk)
+        return h.hexdigest()
+    except FileNotFoundError:
+        return None
+
+bad = [p for p, want in manifest['files'].items() if digest(p) != want]
 print('расхождений нет' if not bad else 'не сошлись: ' + ', '.join(bad))
 "
 ```
@@ -174,7 +185,6 @@ rm -rf /Applications/Voca.app
 rm -rf ~/Library/Application\ Support/com.semyonsurkov.voca
 
 # модель распознавания, около 460 МБ
-# вместе с ней уходит и отметка о пройденной проверке целостности
 rm -rf ~/Library/Application\ Support/FluidAudio
 
 # настройки

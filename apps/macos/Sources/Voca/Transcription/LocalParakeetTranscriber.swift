@@ -130,6 +130,14 @@ final class LocalParakeetTranscriber: ObservableObject {
             throw TranscriptionError.localModelUnavailable(loadingError ?? "ошибка загрузки Parakeet")
         }
 
+        // Пригодность манифеста выясняется до загрузки: испорченная сборка
+        // иначе выкачивала бы 461 МБ ради отказа в самом конце.
+        if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability() {
+            integrityFailure = .modelManifestUnavailable(reason)
+            state = .failed(TranscriptionError.modelManifestUnavailable(reason).localizedDescription)
+            throw TranscriptionError.modelManifestUnavailable(reason)
+        }
+
         loadingError = nil
         state = modelsAreCached ? .preparing : .downloading(0)
         let task = Task<Void, Never> { @MainActor [weak self] in
@@ -184,7 +192,7 @@ final class LocalParakeetTranscriber: ObservableObject {
     private func verifyIntegrity() async -> TranscriptionError? {
         let folder = modelFolderURL
         let outcome = await Task.detached(priority: .utility) {
-            ModelIntegrity.verifyIfNeeded(modelDirectory: folder)
+            ModelIntegrity.verify(modelDirectory: folder)
         }.value
 
         switch outcome {

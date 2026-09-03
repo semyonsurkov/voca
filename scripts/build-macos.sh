@@ -60,8 +60,11 @@ if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
   warn "как завести постоянный самоподписанный сертификат, описано в docs/install.md, раздел «Завести постоянную подпись»."
 # find-identity, а не find-certificate: сертификат без закрытого ключа
 # проверку наличия проходит, а подписать им нельзя, и xcodebuild падает позже
-# с невнятным «No signing certificate found».
-elif ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "$SIGN_IDENTITY"; then
+# с невнятным «No signing certificate found». Вывод читается в переменную, а не
+# через конвейер: под pipefail ранний выход grep даёт ложный отказ. Имя
+# сравнивается вместе с кавычками, иначе «Voca» сойдётся с «Voca Dev Signing».
+elif ! printf '%s' "$(security find-identity -v -p codesigning 2>/dev/null || true)" \
+     | grep -qF "\"$SIGN_IDENTITY\""; then
   fail "идентичность '$SIGN_IDENTITY' из Secrets.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи"
 else
   info "подпись сертификатом '$SIGN_IDENTITY'"

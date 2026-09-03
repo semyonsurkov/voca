@@ -8,6 +8,12 @@ import os
 /// Загрузку модели выполняет сторонний пакет, поэтому целостность
 /// проверяется поверх него: один и тот же код накрывает и загрузку из сети,
 /// и модель, принесённую на машину без интернета руками.
+///
+/// Результат нигде не кешируется намеренно. Полный пересчёт 461 МБ занимает
+/// меньше секунды и идёт вне главного актора, а любой кеш пришлось бы где-то
+/// хранить: внутри каталога модели он переезжает вместе с ней и снимает
+/// проверку с принесённых файлов, снаружи он переживает удаление каталога.
+/// Обе схемы уже стоили по дефекту, экономия того не стоит.
 enum ModelIntegrity {
     struct Manifest: Decodable {
         /// Имя каталога модели. Сверяется с проверяемым каталогом, иначе
@@ -43,54 +49,30 @@ enum ModelIntegrity {
     }
 
     private static let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "ModelIntegrity")
-    /// Отметка лежит внутри каталога модели, а не в UserDefaults: удаление
-    /// каталога (в том числе `rm -rf` из инструкции) снимает её вместе с
-    /// моделью, и подменённые файлы не могут проехать по чужой отметке.
-    private static let stampFileName = ".voca-verified"
 
-    private struct Stamp: Codable {
-        let manifestDigest: String
-        /// Размер и время изменения каждого файла модели. Полный пересчёт
-        /// SHA-256 стоит секунд на полугигабайте, а отпечаток снимается
-        /// мгновенно и ловит любую подмену файла на диске.
-        let fingerprint: [String: String]
+    /// Проверяет, что манифест вообще пригоден. Вызывается до загрузки модели,
+    /// чтобы испорченная сборка не выкачивала 461 МБ ради отказа в конце.
+    static func manifestAvailability() -> Outcome {
+        switch loadManifest() {
+        case .success:
+            return .verified
+        case .failure(let reason):
+            return .manifestUnavailable(reason)
+        }
     }
 
-    /// Полный пересчёт идёт, когда отметки нет, манифест сменился или
-    /// отпечаток каталога разошёлся. В остальных случаях проверка дешёвая.
-    static func verifyIfNeeded(modelDirectory: URL) -> Outcome {
-        guard let manifestData = loadManifestData() else {
-            return .manifestUnavailable("файл контрольных сумм отсутствует в сборке")
-        }
-        guard let manifest = decode(manifestData) else {
-            return .manifestUnavailable("файл контрольных сумм не читается")
-        }
-        guard manifest.algorithm == "sha256" else {
-            return .manifestUnavailable("неизвестный алгоритм \(manifest.algorithm)")
+    static func verify(modelDirectory: URL) -> Outcome {
+        let manifest: Manifest
+        switch loadManifest() {
+        case .success(let loaded):
+            manifest = loaded
+        case .failure(let reason):
+            return .manifestUnavailable(reason)
         }
         guard modelDirectory.lastPathComponent == manifest.model else {
             return .manifestUnavailable("манифест снят с другой модели: \(manifest.model)")
         }
 
-        let manifestDigest = SHA256.hash(data: manifestData)
-            .compactMap { String(format: "%02x", $0) }
-            .joined()
-        let fingerprint = directoryFingerprint(manifest: manifest, modelDirectory: modelDirectory)
-
-        if let stamp = readStamp(in: modelDirectory),
-           stamp.manifestDigest == manifestDigest,
-           stamp.fingerprint == fingerprint {
-            return .verified
-        }
-
-        let outcome = verify(manifest: manifest, modelDirectory: modelDirectory)
-        if case .verified = outcome {
-            writeStamp(Stamp(manifestDigest: manifestDigest, fingerprint: fingerprint), in: modelDirectory)
-        }
-        return outcome
-    }
-
-    private static func verify(manifest: Manifest, modelDirectory: URL) -> Outcome {
         var failed: [String] = []
         for (relativePath, expected) in manifest.files.sorted(by: { $0.key < $1.key }) {
             let url = modelDirectory.appendingPathComponent(relativePath)
@@ -109,40 +91,24 @@ enum ModelIntegrity {
         return .mismatch(failed)
     }
 
-    private static func directoryFingerprint(manifest: Manifest, modelDirectory: URL) -> [String: String] {
-        var fingerprint: [String: String] = [:]
-        for relativePath in manifest.files.keys {
-            let url = modelDirectory.appendingPathComponent(relativePath)
-            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-                  let size = values.fileSize,
-                  let modified = values.contentModificationDate else { continue }
-            fingerprint[relativePath] = "\(size):\(modified.timeIntervalSince1970)"
-        }
-        return fingerprint
+    private enum ManifestLoad {
+        case success(Manifest)
+        case failure(String)
     }
 
-    private static func readStamp(in modelDirectory: URL) -> Stamp? {
-        let url = modelDirectory.appendingPathComponent(stampFileName)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Stamp.self, from: data)
-    }
-
-    private static func writeStamp(_ stamp: Stamp, in modelDirectory: URL) {
-        let url = modelDirectory.appendingPathComponent(stampFileName)
-        guard let data = try? JSONEncoder().encode(stamp) else { return }
-        try? data.write(to: url, options: .atomic)
-    }
-
-    private static func decode(_ data: Data) -> Manifest? {
-        try? JSONDecoder().decode(Manifest.self, from: data)
-    }
-
-    private static func loadManifestData() -> Data? {
+    private static func loadManifest() -> ManifestLoad {
         guard let url = Bundle.main.url(forResource: "parakeet-manifest", withExtension: "json") else {
             logger.error("parakeet-manifest.json is missing from the bundle")
-            return nil
+            return .failure("файл контрольных сумм отсутствует в сборке")
         }
-        return try? Data(contentsOf: url)
+        guard let data = try? Data(contentsOf: url),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else {
+            return .failure("файл контрольных сумм не читается")
+        }
+        guard manifest.algorithm == "sha256" else {
+            return .failure("неизвестный алгоритм \(manifest.algorithm)")
+        }
+        return .success(manifest)
     }
 
     /// Файлы модели доходят до сотен мегабайт, поэтому хеш считается потоком,

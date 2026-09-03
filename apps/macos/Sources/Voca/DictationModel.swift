@@ -198,8 +198,18 @@ final class DictationModel {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard let self else { return }
                 let hotkey = GlobalHotkey.shared
-                if !hotkey.isRunning { hotkey.start() }
+                let hadIssue = self.hotkeyPermissionIssue != nil
                 self.refreshHotkeyPermissionIssue()
+
+                if hadIssue, self.hotkeyPermissionIssue == nil, hotkey.isRunning {
+                    // Перехватчик, созданный до выдачи Мониторинга ввода,
+                    // остаётся живым и молчащим: разрешение проверяется в
+                    // момент создания. Без переустановки человек снова
+                    // остался бы с мёртвой клавишей, но уже без объяснений.
+                    hotkey.stop()
+                }
+                if !hotkey.isRunning { hotkey.start() }
+
                 if hotkey.isRunning, self.hotkeyPermissionIssue == nil {
                     self.logger.info("GlobalHotkey started after permission grant")
                     return
