@@ -31,7 +31,8 @@ final class TranscriptionService {
         let text = try await SpeechRecognizer.shared.transcribe(
             audioData: recording.audioData,
             model: prefs.recognitionModel,
-            language: prefs.recognitionLanguage
+            language: prefs.recognitionLanguage,
+            terms: prefs.dictationTerms
         )
         return normalize(text)
         #else
@@ -39,7 +40,8 @@ final class TranscriptionService {
             let text = try await SpeechRecognizer.shared.transcribe(
                 audioData: recording.audioData,
                 model: prefs.recognitionModel,
-                language: prefs.recognitionLanguage
+                language: prefs.recognitionLanguage,
+                terms: prefs.dictationTerms
             )
             return normalize(text)
         }

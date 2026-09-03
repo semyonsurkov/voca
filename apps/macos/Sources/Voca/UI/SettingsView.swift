@@ -231,6 +231,19 @@ struct SettingsView: View {
                     }
                 }
 
+                settingsGroup(title: "Термины") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField("Qwen, Voca, OpenSpec", text: $prefs.dictationTerms, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(2...4)
+                        Text("Названия и термины, которые модель иначе подменяет похожим по звучанию словом. Разделяйте запятыми.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                }
+
                 settingsGroup(title: "Режим распознавания") {
                     #if !OFFLINE_ONLY
                     HStack(spacing: 8) {

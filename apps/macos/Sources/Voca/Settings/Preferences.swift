@@ -61,6 +61,10 @@ final class Preferences: ObservableObject {
         set { recognitionModelId = newValue.rawValue }
     }
 
+    /// Термины, которые модель иначе подменяет похожим по звучанию словом.
+    /// Уходят в подсказку распознавания, разделитель произвольный.
+    @AppStorage("dictation_terms") var dictationTerms: String = ""
+
     // MARK: - History
     /// Число дней хранения истории; 0 означает бессрочно. См. HistoryRetention.
     @AppStorage("history_retention_days") var historyRetentionDays: Int = HistoryRetention.default.rawValue

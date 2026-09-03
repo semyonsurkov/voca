@@ -120,7 +120,8 @@ final class SpeechRecognizer: ObservableObject {
     func transcribe(
         audioData: Data,
         model candidate: RecognitionModel,
-        language: RecognitionLanguage
+        language: RecognitionLanguage,
+        terms: String
     ) async throws -> String {
         let recognizer = try await pipeline(candidate)
         let samples = try await Task.detached(priority: .userInitiated) { [rate = recognizer.inputSampleRate] in
@@ -134,7 +135,8 @@ final class SpeechRecognizer: ObservableObject {
         let text: String
         // Общий протокол контекста не знает, а он решает пунктуацию и
         // сохранение латиницы, поэтому у Qwen вызывается его собственный вход.
-        if let qwen = recognizer as? Qwen3ASRModel, let context = candidate.contextPrompt {
+        if let qwen = recognizer as? Qwen3ASRModel,
+           let context = candidate.contextPrompt(terms: terms) {
             text = qwen.transcribe(
                 audio: samples,
                 sampleRate: recognizer.inputSampleRate,
