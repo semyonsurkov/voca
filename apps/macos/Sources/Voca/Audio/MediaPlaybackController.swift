@@ -13,10 +13,10 @@ final class MediaPlaybackController {
     private init() {}
 
     func pausePlayingMedia() async {
-        guard Preferences.shared.pauseMediaWhileDictating, pausedPlayers.isEmpty else { return }
-
         resumeTask?.cancel()
+        await resumeTask?.value
         resumeTask = nil
+        guard Preferences.shared.pauseMediaWhileDictating, pausedPlayers.isEmpty else { return }
 
         let runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let candidates = [
@@ -53,7 +53,10 @@ final class MediaPlaybackController {
         resumeTask?.cancel()
         resumeTask = Task { [weak self] in
             await AudioOutputRouteMonitor.waitForHighQualityBluetoothOutput()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                self?.pausedPlayers = players
+                return
+            }
             await Task.detached(priority: .userInitiated) {
                 Self.resumeMediaSync(players)
             }.value

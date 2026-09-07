@@ -17,6 +17,18 @@ final class DictationModel {
         case transcribing
         case done(text: String)
         case error(message: String)
+
+        /// Имя состояния без содержимого: расшифровка и текст ошибки в журнал
+        /// не попадают.
+        var logLabel: String {
+            switch self {
+            case .idle: return "idle"
+            case .recording: return "recording"
+            case .transcribing: return "transcribing"
+            case .done(let text): return "done (\(text.count) chars)"
+            case .error: return "error"
+            }
+        }
     }
 
     private(set) var state: State = .idle
@@ -55,8 +67,8 @@ final class DictationModel {
     /// What the live typer has already inserted into the focused field —
     /// diffed against each new partial so only the delta is typed.
     private var typedText = ""
-    /// Сколько секунд начала записи занял стартовый сигнал.
-    private var startChimeLeadIn: TimeInterval = 0
+    private var textTarget: FocusedTextTarget?
+    private var inputRevision: UInt64 = 0
     // nonisolated(unsafe): written once in init on MainActor, read only in deinit
     // when no concurrent access is possible. Safe by construction.
     @ObservationIgnored private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
@@ -104,7 +116,7 @@ final class DictationModel {
 
         // Track last non-Voca app for correct paste target
         let selfBundle = Bundle.main.bundleIdentifier
-        let appObs = NotificationCenter.default.addObserver(
+        let appObs = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: nil
@@ -131,7 +143,10 @@ final class DictationModel {
     }
 
     deinit {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers.forEach {
+            NotificationCenter.default.removeObserver($0)
+            NSWorkspace.shared.notificationCenter.removeObserver($0)
+        }
     }
 
     // MARK: - Hotkey retry
@@ -223,7 +238,17 @@ final class DictationModel {
     // MARK: - Public API
 
     func startRecording() async {
-        guard state == .idle else { return }
+        guard state == .idle, !startInFlight else {
+            logger.notice("Start ignored: state \(self.state.logLabel, privacy: .public), start in flight \(self.startInFlight, privacy: .public)")
+            return
+        }
+        startInFlight = true
+        startCancelled = false
+        GlobalHotkey.shared.escapeArmed = true
+        defer {
+            startInFlight = false
+            GlobalHotkey.shared.escapeArmed = (state == .recording)
+        }
         resetTask?.cancel()
         resetTask = nil
 
@@ -238,7 +263,12 @@ final class DictationModel {
         } else {
             capturedApp = ActiveApp.capture()
         }
-        logger.notice("Dictation start, target \(self.capturedApp?.displayName ?? "unknown", privacy: .public)")
+        // Тон играет до открытия микрофона, а не по первому буферу. Сессия
+        // захвата открывается около секунды, и сигнал, приходящий через секунду
+        // после нажатия, застаёт человека уже говорящим. В запись он при этом
+        // не попадает вовсе, поэтому вырезать нечего.
+        FeedbackSounds.shared.playStart()
+        logger.notice("Dictation start")
 
         // Оба шага обязаны завершиться до открытия микрофона, иначе музыка и
         // сигнал попадут в запись. Но выполняются они параллельно: пауза
@@ -247,10 +277,25 @@ final class DictationModel {
         // Сигнал играет уже после открытия микрофона, см. startBatchRecording:
         // запуск записи обрывает воспроизведение, а ожидание его окончания
         // стоило трети секунды и съедало начала слов.
+        textTarget = FocusedTextTarget.capture(in: capturedApp?.runningApp)
+        inputRevision = GlobalHotkey.shared.foreignInputRevision
+        typingDetached = false
         await MediaPlaybackController.shared.pausePlayingMedia()
+        if startCancelled {
+            await MediaPlaybackController.shared.resumePausedMedia()
+            return
+        }
 
         // Experimental live streaming path (offline only): feed the mic to the
         // streaming model and show a growing partial transcript.
+        logger.notice(
+            """
+            Path check: live typing \(self.prefs.liveStreaming, privacy: .public), \
+            local model \(self.prefs.usesLocalModel, privacy: .public), \
+            streaming ready \(StreamingTranscriber.shared.state == .ready, privacy: .public), \
+            secure input \(LiveTyper.isSecureInputActive, privacy: .public)
+            """
+        )
         if prefs.liveStreaming && prefs.usesLocalModel, StreamingTranscriber.shared.state == .ready {
             // Typing needs Accessibility, same grant as the ⌘V paste path.
             guard TextPaster.isAccessibilityGranted else {
@@ -270,9 +315,12 @@ final class DictationModel {
                 return await startBatchRecording()
             }
             typedText = ""
-            typingDetached = false
             StreamingTranscriber.shared.onPartial = { [weak self] partial in
-                guard let self, self.isStreamingSession, !self.typingDetached else { return }
+                guard let self, self.isStreamingSession, self.state == .recording else { return }
+                guard self.canEditLiveTarget else {
+                    self.typingDetached = true
+                    return
+                }
                 // Только дописывание. Модель пересматривает сказанное на
                 // ходу, и переписывание уже набранного в чужом поле ввода
                 // съедало текст. Если новый вариант не продолжает
@@ -280,26 +328,18 @@ final class DictationModel {
                 guard partial.hasPrefix(self.typedText) else { return }
                 let delta = String(partial.dropFirst(self.typedText.count))
                 guard !delta.isEmpty else { return }
-                LiveTyper.insert(delta)
-                self.typedText = partial
+                if LiveTyper.insert(delta) { self.typedText = partial } else { self.typingDetached = true }
             }
-            startInFlight = true
-            startCancelled = false
             do {
-                // Тон до запуска движка: движок живого ввода захватывает
-                // аудиоустройство и глушит воспроизведение. Отрезок под тоном
-                // всё равно вырезается из захвата перед распознаванием.
-                startChimeLeadIn = FeedbackSounds.shared.playStart()
+                // Тон играется по готовности микрофона, а не до неё: он должен
                 try await StreamingTranscriber.shared.startSession()
             } catch {
                 logger.error("Live session failed to start: \(error.localizedDescription)")
-                startInFlight = false
                 logger.error("startSession failed: \(error.localizedDescription)")
                 await MediaPlaybackController.shared.resumePausedMedia()
                 setState(.error(message: error.localizedDescription))
                 return
             }
-            startInFlight = false
             if startCancelled {
                 logger.notice("Start aborted: released while model was loading")
                 StreamingTranscriber.shared.cancelSession()
@@ -328,11 +368,13 @@ final class DictationModel {
     /// Also the fallback whenever live streaming can't run for one dictation.
     private func startBatchRecording() async {
         do {
-            try recorder.startRecording()
-            // Порядок важен. Тон до старта записи обрывается открытием
-            // микрофона, тон после неё слышен и попадает в начало записи,
-            // которое вырезается перед распознаванием.
-            startChimeLeadIn = FeedbackSounds.shared.playStart()
+            try await recorder.startRecording(avoidingBluetooth: prefs.avoidBluetoothMicrophone)
+            if startCancelled {
+                _ = try? await recorder.stopRecording()
+                await MediaPlaybackController.shared.resumePausedMedia()
+                setState(.idle)
+                return
+            }
         } catch {
             logger.error("startRecording failed: \(error.localizedDescription)")
             await MediaPlaybackController.shared.resumePausedMedia()
@@ -362,11 +404,7 @@ final class DictationModel {
         var didFinishRecording = false
 
         do {
-            var recording = try await Task.detached { [recorder = self.recorder] in
-                try recorder.stopRecording()
-            }.value
-            recording?.leadingTrimSeconds = startChimeLeadIn
-            startChimeLeadIn = 0
+            let recording = try await recorder.stopRecording()
 
             didFinishRecording = true
             FeedbackSounds.shared.playStop()
@@ -380,7 +418,7 @@ final class DictationModel {
             let text = try await TranscriptionService.shared.transcribe(recording: recording)
             lastTranscript = text
             setState(.done(text: text))
-            logger.info("transcription done: \(text.count) characters")
+            logger.notice("Transcription done: \(text.count) characters")
 
             saveEntry(text: text, duration: recording.duration)
 
@@ -402,7 +440,9 @@ final class DictationModel {
                 try await TextPaster.paste(
                     text: text,
                     autoSend: prefs.autoSend,
-                    into: capturedApp?.runningApp
+                    into: capturedApp?.runningApp,
+                    target: textTarget,
+                    expectedInputRevision: inputRevision
                 )
             } catch {
                 logger.error("paste failed: \(error.localizedDescription)")
@@ -410,7 +450,6 @@ final class DictationModel {
                 return
             }
 
-            scheduleIdleReset()
 
         } catch let error as TranscriptionError {
             if !didFinishRecording {
@@ -433,8 +472,9 @@ final class DictationModel {
     /// batch correction pass over the captured audio for accuracy, then paste
     /// and persist the corrected transcript.
     private func finishStreamingSession() async {
-        isStreamingSession = false
         stopTimer()
+        setState(.transcribing)
+        defer { isStreamingSession = false; textTarget = nil; typedText = "" }
 
         let (streamingText, samples) = await StreamingTranscriber.shared.finishSession()
         StreamingTranscriber.shared.onPartial = nil
@@ -447,14 +487,34 @@ final class DictationModel {
         // field churn twice for the same span.
         setState(.transcribing)
 
+        // Тон старта уже вырезан из захвата по своей позиции, поэтому здесь
+        // длительность полезная целиком и обрезать в распознавании нечего.
         let duration = Double(samples.count) / Double(StreamingTranscriber.sampleRate)
-        let chimeLeadIn = startChimeLeadIn
-        startChimeLeadIn = 0
         // Записи короче полусекунды полезной части модель разбирает как шум и
         // выдумывает текст: человек молчал, а в поле появлялись слова.
-        let usefulSeconds = duration - chimeLeadIn
-        guard usefulSeconds >= 0.5 else {
-            logger.notice("Recording too short (\(usefulSeconds, format: .fixed(precision: 2))s), discarded")
+        guard !samples.isEmpty else {
+            // Пустой захват это отказ оборудования, а не короткая запись, и
+            // молчать о нём нельзя: человек говорил, а в поле ничего не пришло.
+            logger.error("Live capture produced no audio")
+            setState(.error(message: String(
+                localized: "Микрофон не передал звук. Проверьте устройство ввода в настройках звука и попробуйте ещё раз.",
+                locale: LocalizationManager.currentLocale
+            )))
+            return
+        }
+        guard duration >= 0.5 else {
+            logger.notice("Recording too short (\(duration, format: .fixed(precision: 2))s), discarded")
+            setState(.idle)
+            return
+        }
+        // Тишину пакетная модель разбирает как речь и выдумывает целые фразы:
+        // человек нажимал клавишу и молчал, а в поле появлялось «Вот и все».
+        // Отбрасывается только запись, на которой молчат оба независимых
+        // признака: потоковая модель ничего не выдала и энергии речи нет.
+        let detector = SpeechDetector()
+        detector.feed(samples: samples, sampleRate: StreamingTranscriber.sampleRate)
+        if streamingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !detector.hasSpeech {
+            logger.notice("No speech in \(duration, format: .fixed(precision: 2))s of capture, discarded")
             setState(.idle)
             return
         }
@@ -465,12 +525,12 @@ final class DictationModel {
         let batchModelUsable: Bool
         if case .failed = SpeechRecognizer.shared.state { batchModelUsable = false } else { batchModelUsable = true }
         if !samples.isEmpty, batchModelUsable {
-            let wav = StreamingTranscriber.wavData(from: samples)
+            let wav = RecordingResult.wavData(from: samples)
             let recording = RecordingResult(
                 audioData: wav,
                 duration: duration,
                 hasSpeech: true,
-                leadingTrimSeconds: chimeLeadIn
+                leadingTrimSeconds: 0
             )
             do {
                 let batch = try await TranscriptionService.shared.transcribe(recording: recording)
@@ -485,7 +545,7 @@ final class DictationModel {
         }
 
         let text = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typingDetached {
+        if !canEditLiveTarget {
             // The user edited the field mid-dictation; touching it now would
             // delete their work, so the transcript only goes to history.
             logger.notice("Live typing detached, field left untouched")
@@ -494,7 +554,6 @@ final class DictationModel {
             lastTranscript = text
             setState(.done(text: text))
             saveEntry(text: text, duration: duration)
-            scheduleIdleReset()
             return
         }
 
@@ -508,48 +567,70 @@ final class DictationModel {
         let typedCount = typedText.count
         let editSize = LiveTyper.editDistanceBudget(previous: typedText, to: text)
         let editIsSmall = typedCount == 0 || Double(editSize) / Double(typedCount) <= 0.34
-        if editIsSmall {
+        if editIsSmall, typedText.isEmpty || textTarget?.ownsInsertedText(typedText) == true {
             typedText = LiveTyper.reconcile(previous: typedText, to: text)
         } else {
             logger.notice("Correction too large (\(editSize) of \(typedCount)), field left as typed")
         }
-        typedText = ""
-
         guard !text.isEmpty else { setState(.idle); return }
 
-        if prefs.autoSend { LiveTyper.sendReturn() }
+        if prefs.autoSend, typedText == text {
+            try? await Task.sleep(for: .milliseconds(80))
+            if canEditLiveTarget, textTarget?.ownsInsertedText(text) == true { LiveTyper.sendReturn() }
+        }
 
         lastTranscript = text
         setState(.done(text: text))
         saveEntry(text: text, duration: duration)
-
-        scheduleIdleReset()
     }
 
     func dismissError() {
+        guard case .error = state else { return }
         setState(.idle)
     }
 
     /// Stop editing the field once the user has taken it over: further
     /// partials are dropped and the final text only goes to history.
-    private func detachLiveTyping() {
-        guard isStreamingSession, !typingDetached else { return }
-        typingDetached = true
-        logger.info("foreign input during dictation — live typing detached")
+    private var canEditLiveTarget: Bool {
+        guard !typingDetached,
+              inputRevision == GlobalHotkey.shared.foreignInputRevision,
+              !LiveTyper.isSecureInputActive,
+              let textTarget else { return false }
+        return typedText.isEmpty ? textTarget.hasOriginalSelection : textTarget.ownsInsertedText(typedText)
     }
 
-    /// Drop back to idle shortly after a finished dictation, so the flow bar
-    /// shows the result before it resets.
+    private func detachLiveTyping() {
+        guard (isStreamingSession || startInFlight), !typingDetached else { return }
+        typingDetached = true
+        logger.notice("Live typing detached: the person took the field over")
+    }
+
+    /// Возвращает в исходное состояние через паузу, достаточную, чтобы человек
+    /// увидел результат или текст ошибки.
+    ///
+    /// Отказы вроде неудачной вставки штатны: расшифровка при них сохранена в
+    /// истории, и работа продолжается. Пока возврат planировался только из
+    /// `.done`, приложение застревало в `.error` навсегда, потому что запуск
+    /// диктовки требует `.idle`, и после первого же отказа горячая клавиша
+    /// молчала до перезапуска.
     private func scheduleIdleReset() {
         resetTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: Self.idleResetDelay)
             guard let self, !Task.isCancelled else { return }
-            if case .done = self.state { self.setState(.idle) }
+            switch self.state {
+            case .done, .error: self.setState(.idle)
+            default: break
+            }
         }
     }
 
+    /// Сколько результат и текст ошибки держатся на экране до возврата в
+    /// исходное состояние.
+    private static let idleResetDelay: UInt64 = 2_000_000_000
+
     /// Escape during recording — discard audio, no transcription, no paste.
     func cancelRecording() async {
+        if startInFlight { startCancelled = true; return }
         guard state == .recording else { return }
         logger.notice("Dictation cancelled")
         logger.notice("Recording discarded")
@@ -559,7 +640,9 @@ final class DictationModel {
             StreamingTranscriber.shared.cancelSession()
             StreamingTranscriber.shared.onPartial = nil
             // Escape discards the dictation — remove what was typed live.
-            LiveTyper.deleteBackward(typedText.count)
+            if canEditLiveTarget, textTarget?.ownsInsertedText(typedText) == true {
+                LiveTyper.deleteBackward(typedText.count)
+            }
             typedText = ""
         } else {
             recorder.forceStop()
@@ -584,7 +667,7 @@ final class DictationModel {
         do {
             try ctx.save()
             AppContainer.restrictStoreFiles()
-            logger.info("History entry saved: \(entry.wordCount) words")
+            logger.notice("History entry saved: \(entry.wordCount) words")
         } catch {
             logger.error("Failed to save history entry: \(error.localizedDescription)")
         }
@@ -593,7 +676,8 @@ final class DictationModel {
     // MARK: - Emergency stop (synchronous — called on app termination)
 
     func emergencyStop() {
-        guard state == .recording || state == .transcribing else { return }
+        guard startInFlight || state == .recording || state == .transcribing else { return }
+        startCancelled = true
         logger.warning("emergencyStop: forcing mic release")
         if isStreamingSession {
             isStreamingSession = false
@@ -610,10 +694,21 @@ final class DictationModel {
     // MARK: - State helpers
 
     private func setState(_ newState: State) {
-        logger.notice("State -> \(String(describing: newState), privacy: .public)")
+        // В журнал идёт только имя состояния. Полное описание печатало бы
+        // содержимое done(text:), то есть расшифровку речи, в системный
+        // журнал, откуда её не удалить. См. docs/security-data-map.md.
+        logger.notice("State -> \(newState.logLabel, privacy: .public)")
         GlobalHotkey.shared.escapeArmed = (newState == .recording)
         withAnimation(.easeOut(duration: VocaTheme.motionStandard)) {
             state = newState
+        }
+
+        // Возврат планируется здесь, а не в каждой ветке отдельно: путей,
+        // заканчивающихся ошибкой, семь, и достаточно забыть один, чтобы
+        // приложение снова застряло.
+        switch newState {
+        case .done, .error: scheduleIdleReset()
+        default: break
         }
     }
 
@@ -628,6 +723,7 @@ final class DictationModel {
             var seconds = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
                 seconds += 1
                 guard let self else { return }
                 self.timerDisplay = "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
@@ -650,7 +746,7 @@ final class DictationModel {
 
     var isRecording: Bool { state == .recording }
     var isTranscribing: Bool { state == .transcribing }
-    var isBusy: Bool { state == .recording || state == .transcribing }
+    var isBusy: Bool { startInFlight || state == .recording || state == .transcribing }
 
     var statusText: String {
         let locale = LocalizationManager.shared.locale

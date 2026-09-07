@@ -10,7 +10,9 @@
 | [security-threat-model.md](security-threat-model.md) | Чем можно злоупотребить в приложении и что этому противопоставлено |
 | [dependencies.md](dependencies.md) | Сторонние зависимости с версиями и лицензиями |
 | [desktop-windows.md](desktop-windows.md) | Продуктовое описание Windows-клиента на Tauri |
-| [adr/](adr/) | Архитектурные решения, по одному файлу на решение |
+| [agents/domain.md](agents/domain.md) | Устройство конвейера диктовки: два пути захвата, поведение Bluetooth-гарнитуры, границы перехвата ввода |
+| [research/open-source-dictation-apps.md](research/open-source-dictation-apps.md) | Разбор открытых аналогов: чем захватывают звук, как вставляют текст, что стоит взять |
+| [adr/](adr/) | Архитектурные решения, по одному файлу на решение, индекс в [adr/README.md](adr/README.md) |
 
 Новую тему клади плоским файлом по имени подсистемы. Деления на frontend и backend внутри `docs/` нет: живая тема почти всегда пересекает оба слоя.
 

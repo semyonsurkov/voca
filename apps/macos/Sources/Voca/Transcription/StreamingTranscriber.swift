@@ -35,8 +35,7 @@ final class StreamingTranscriber: ObservableObject {
 
     /// Rate every model in this pipeline expects; also the rate `captured`
     /// samples are in, so durations derive from it.
-    static let sampleRate = 16000
-    private static let tapBufferSize: AVAudioFrameCount = 4096
+    static let sampleRate = AudioFormat.sampleRate
 
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "Streaming")
     // "auto" (not "ru-RU"): a hard language lock garbles English words spoken
@@ -46,23 +45,31 @@ final class StreamingTranscriber: ObservableObject {
     private let chunkMs = 1120
 
     private var model: NemotronStreamingASRMLXModel?
-    private var session: (any StreamingRecognitionSession)?
+    private var session: StreamingRecognitionEngine?
     /// Закреплённые сегменты текущей сессии, ключ это индекс сегмента.
     private var segments: [Int: String] = [:]
     /// Сегменты, которые модель ещё пересматривает.
     private var pending: [Int: String] = [:]
+    /// Префикс provisional-текста, подтверждённый двумя обновлениями подряд.
+    private var stablePrefix = StableTranscriptPrefix()
     /// Расхождение сумм на время работы процесса. Без него каждая диктовка
     /// видела бы неготовую модель, молча запускала повторную загрузку 630 МБ,
     /// получала то же расхождение и снова удаляла каталог.
     private var integrityRejected = false
     private var loadingTask: Task<Void, Never>?
-    private var engine: AVAudioEngine?
+    private var capture: MicCapture?
     private var feedContinuation: AsyncStream<[Float]>.Continuation?
     private var consumerTask: Task<Void, Never>?
+    private var captureID: UUID?
 
     /// 16 kHz mono samples captured this session — reused for a batch
     /// correction pass so the final inserted text is high-accuracy.
     private var captured: [Float] = []
+    /// Окно захвата, занятое тоном старта: смещение в сэмплах и длина.
+    /// Тон звучит, когда микрофон уже пишет, поэтому он попадает в запись, и
+    /// вырезать его надо именно с этой позиции. Обрезка от начала снимала бы
+    /// первые слова и оставляла тон на месте.
+    private var chimeWindow: (offset: Int, length: Int)?
 
     private init() {
         state = modelsAreCached ? .preparing : .notDownloaded
@@ -168,7 +175,12 @@ final class StreamingTranscriber: ObservableObject {
 
     /// Start capturing the mic and feeding the streaming model. Partial
     /// transcripts land in `partial` as they arrive.
-    func startSession() async throws {
+    /// - Parameter onCaptureLive: вызывается, когда микрофон отдал первый звук,
+    ///   и возвращает длительность сыгранного тона. Тон играется отсюда, а не
+    ///   раньше: на Bluetooth-гарнитуре открытие микрофона переводит устройство
+    ///   в гарнитурный режим и обрывает воспроизведение, поэтому тон, сыгранный
+    ///   до этого, не слышно. Занятое им окно вырезается из захвата здесь же.
+    func startSession(onCaptureLive: (@MainActor @Sendable () -> TimeInterval)? = nil) async throws {
         let loaded: NemotronStreamingASRMLXModel
         if let model {
             loaded = model
@@ -178,12 +190,17 @@ final class StreamingTranscriber: ObservableObject {
             loaded = model
         }
 
-        let liveSession = try loaded.makeStreamingSession(language: language)
+        let captureID = UUID()
+        self.captureID = captureID
+        let liveSession = StreamingRecognitionEngine()
+        try await liveSession.start(model: loaded, language: language)
         session = liveSession
         partial = ""
         segments = [:]
         pending = [:]
+        stablePrefix = StableTranscriptPrefix()
         captured = []
+        chimeWindow = nil
 
         // Ordered feed: the audio-thread tap yields resampled 16 kHz samples
         // into a stream; a single consumer drains it so the actor never sees
@@ -193,7 +210,7 @@ final class StreamingTranscriber: ObservableObject {
         feedContinuation = continuation
         consumerTask = Task { [weak self] in
             for await samples in stream {
-                guard let self else { return }
+                guard let self, !Task.isCancelled, self.captureID == captureID else { return }
                 captured.append(contentsOf: samples)
                 if let level = Self.rms(of: samples) { rmsLevel = level }
 
@@ -202,48 +219,47 @@ final class StreamingTranscriber: ObservableObject {
                     sampleRate: Self.sampleRate,
                     hostTime: nil
                 )
-                guard let updates = try? liveSession.push(chunk) else { continue }
+                guard let updates = try? await liveSession.push(chunk) else { continue }
+                guard !Task.isCancelled else { return }
                 apply(updates)
             }
         }
 
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        // The tap runs on a realtime audio thread, so the block must be
-        // nonisolated: @Sendable strips the enclosing @MainActor isolation
-        // that would otherwise trip a runtime executor assertion and crash.
-        // continuation is a value type captured strongly; it is finished in
-        // finishSession()/cancelSession() when the tap is removed.
-        logger.notice("Mic input format: \(format.channelCount) ch @ \(format.sampleRate, format: .fixed(precision: 0)) Hz")
-        guard let resampler = MicResampler(from: format, targetSampleRate: Self.sampleRate) else {
-            logger.error("Mic resampler unavailable for input format, is microphone access granted?")
-            throw StreamingError.notReady
-        }
-        input.installTap(onBus: 0, bufferSize: Self.tapBufferSize, format: format) { @Sendable buffer, _ in
-            guard let samples = resampler.samples(from: buffer), !samples.isEmpty else { return }
+        // Захват живёт отдельным типом: он же переживает смену аудиоустройства,
+        // из-за которой сессия раньше молча получала ноль сэмплов.
+        // continuation это значение, захваченное сильно; оно закрывается в
+        // finishSession()/cancelSession() вместе с остановкой захвата.
+        let capture = MicCapture(
+            targetSampleRate: Self.sampleRate,
+            avoidBluetoothInput: Preferences.shared.avoidBluetoothMicrophone
+        ) { @Sendable samples in
             continuation.yield(samples)
         }
-        engine.prepare()
-        try engine.start()
-        self.engine = engine
-        logger.notice("Live engine started, running \(engine.isRunning)")
+        do {
+            try await capture.start()
+        } catch {
+            continuation.finish()
+            feedContinuation = nil
+            consumerTask?.cancel()
+            consumerTask = nil
+            session = nil
+            throw error
+        }
+        self.capture = capture
     }
 
     /// Stop the mic, flush remaining audio, and return the streaming transcript
     /// plus the captured 16 kHz samples (for a batch correction pass).
     func finishSession() async -> (streamingText: String, samples: [Float]) {
-        let wasRunning = engine?.isRunning ?? false
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        let diagnostics = await capture?.stopAndDrain()
+        capture = nil
 
         feedContinuation?.finish()
         feedContinuation = nil
         await consumerTask?.value
         consumerTask = nil
 
-        if let liveSession = session, let updates = try? liveSession.finish() {
+        if let liveSession = session, let updates = try? await liveSession.finish() {
             apply(updates)
         }
         // Хвост, который модель так и не закрепила, дописывается в поле: иначе
@@ -256,29 +272,47 @@ final class StreamingTranscriber: ObservableObject {
         }
         session = nil
         let final = partial
-        let samples = captured
+        let samples = withoutChime(captured)
         captured = []
+        chimeWindow = nil
         rmsLevel = 0
-        logger.notice("Live session done: \(final.count) chars, \(samples.count) samples, engine was running \(wasRunning)")
+        let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+        logger.notice("Capture level: peak \(peak, format: .fixed(precision: 4))")
+        if let diagnostics {
+            logger.notice(
+                """
+                Live session done: \(final.count) chars, \(samples.count) samples, \
+                \(diagnostics.buffers) buffers, \(diagnostics.restarts) device restarts, \
+                \(diagnostics.droppedBuffers) dropped buffers
+                """
+            )
+            if let failure = diagnostics.lastError {
+                logger.error("Capture reported: \(failure)")
+            }
+        }
         return (final, samples)
+    }
+
+    /// Убирает из захвата отрезок, занятый тоном старта.
+    private func withoutChime(_ samples: [Float]) -> [Float] {
+        guard let window = chimeWindow, window.length > 0, window.offset < samples.count else {
+            return samples
+        }
+        var trimmed = samples
+        let end = min(window.offset + window.length, trimmed.count)
+        trimmed.removeSubrange(window.offset..<end)
+        return trimmed
     }
 
     /// Разделяет закреплённый текст и неустойчивый хвост.
     ///
-    /// В поле ввода печатается только закреплённое, то есть сегменты, которые
-    /// модель пометила окончательными. Такой текст умеет только расти, и
-    /// печать сводится к дописыванию хвоста: переписывать уже набранное не
-    /// приходится, поэтому ничего не дёргается и не съедается.
-    ///
-    /// Неустойчивый хвост показывается в своей панели, где его правки никому
-    /// не мешают.
+    /// В поле ввода попадает только префикс, который не изменился между двумя
+    /// соседними обновлениями. Остальной хвост модель вправе пересмотреть.
     private func apply(_ updates: [StreamingRecognitionUpdate]) {
-        var committedChanged = false
         for update in updates where !update.text.isEmpty {
             if update.isFinal {
                 if segments[update.segmentIndex] != update.text {
                     segments[update.segmentIndex] = update.text
-                    committedChanged = true
                 }
                 pending.removeValue(forKey: update.segmentIndex)
             } else {
@@ -290,12 +324,7 @@ final class StreamingTranscriber: ObservableObject {
         let tail = joined(pending)
         partial = [committed, tail].filter { !$0.isEmpty }.joined(separator: " ")
 
-        // Наружу уходит весь текст, включая неустойчивый хвост: иначе при
-        // модели, которая закрепляет сегменты только в конце записи, живая
-        // печать не появлялась вовсе. Безопасность обеспечивает получатель,
-        // он только дописывает и никогда не переписывает.
-        _ = committedChanged
-        onPartial?(partial)
+        if let stable = stablePrefix.update(with: partial) { onPartial?(stable) }
     }
 
     private func joined(_ parts: [Int: String]) -> String {
@@ -311,38 +340,20 @@ final class StreamingTranscriber: ObservableObject {
 
     /// Build a 16 kHz mono 16-bit WAV from captured samples, for feeding the
     /// batch transcriber (which expects WAV `Data`).
-    static func wavData(from samples: [Float], sampleRate: Int = StreamingTranscriber.sampleRate) -> Data {
-        var pcm = [Int16]()
-        pcm.reserveCapacity(samples.count)
-        for s in samples { pcm.append(Int16(max(-1, min(1, s)) * 32767)) }
-        let dataSize = pcm.count * 2
-
-        var header = Data()
-        header.reserveCapacity(44)
-        func put32(_ v: UInt32) { var x = v.littleEndian; withUnsafeBytes(of: &x) { header.append(contentsOf: $0) } }
-        func put16(_ v: UInt16) { var x = v.littleEndian; withUnsafeBytes(of: &x) { header.append(contentsOf: $0) } }
-        header.append(Data("RIFF".utf8)); put32(UInt32(36 + dataSize))
-        header.append(Data("WAVE".utf8))
-        header.append(Data("fmt ".utf8)); put32(16); put16(1); put16(1)
-        put32(UInt32(sampleRate)); put32(UInt32(sampleRate * 2)); put16(2); put16(16)
-        header.append(Data("data".utf8)); put32(UInt32(dataSize))
-
-        var out = header
-        pcm.withUnsafeBytes { out.append(contentsOf: $0) }
-        return out
-    }
-
     /// Abort the session without producing a transcript.
     func cancelSession() {
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        captureID = nil
+        _ = capture?.stop()
+        capture = nil
         feedContinuation?.finish()
         feedContinuation = nil
         consumerTask?.cancel()
         consumerTask = nil
         rmsLevel = 0
+        captured = []
+        chimeWindow = nil
         partial = ""
+        stablePrefix = StableTranscriptPrefix()
         session = nil
     }
 
@@ -356,7 +367,9 @@ final class StreamingTranscriber: ObservableObject {
     private var modelFolderURL: URL { Self.modelDirectory }
 
     private var modelsAreCached: Bool {
-        FileManager.default.fileExists(atPath: modelFolderURL.appendingPathComponent("metadata.json").path)
+        ["config.json", "model.safetensors"].allSatisfy {
+            FileManager.default.fileExists(atPath: modelFolderURL.appendingPathComponent($0).path)
+        }
     }
 
     enum StreamingError: Error { case notReady }

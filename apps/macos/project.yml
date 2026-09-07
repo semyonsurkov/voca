@@ -102,7 +102,40 @@ targets:
       - package: SpeechSwift
         product: Qwen3ASR
 
+  VocaCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: Sources/Voca
+        excludes:
+          - VocaApp.swift
+          - "**/.DS_Store"
+    dependencies:
+      - package: SpeechSwift
+        product: ParakeetASR
+      - package: SpeechSwift
+        product: NemotronStreamingASR
+      - package: SpeechSwift
+        product: Qwen3ASR
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
+        PRODUCT_NAME: VocaCoreTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.semyonsurkov.voca.core-tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_STRICT_CONCURRENCY: complete
+        CODE_SIGN_IDENTITY: "-"
+
 schemes:
+  VocaCoreTests:
+    build:
+      targets:
+        VocaCoreTests: all
+    test:
+      config: Debug
+      targets:
+        - VocaCoreTests
   Voca:
     build:
       targets:

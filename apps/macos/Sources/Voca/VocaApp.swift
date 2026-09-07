@@ -197,9 +197,3 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 }
-
-extension Notification.Name {
-    static let vocaOnboardingCompleted = Notification.Name("VocaOnboardingCompleted")
-    static let vocaOpenMainWindow = Notification.Name("VocaOpenMainWindow")
-    static let vocaToggleHistory = Notification.Name("VocaToggleHistory")
-}

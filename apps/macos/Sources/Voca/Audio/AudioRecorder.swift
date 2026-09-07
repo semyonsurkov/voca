@@ -1,135 +1,96 @@
 import Foundation
-@preconcurrency import AVFoundation
 import os
 
-/// Captures audio from the default input device using AVAudioEngine.
-/// Produces a WAV file (PCM, mono, 16kHz) suitable for Groq Whisper.
-///
-/// Engine-per-recording: a fresh AVAudioEngine is created on each startRecording()
-/// and released after stopRecording() — guarantees the mic indicator clears.
-///
-/// NOT @MainActor: the AVAudioEngine tap runs on a realtime audio thread.
-/// Thread-safety is handled via NSLock for all shared mutable state.
-final class AudioRecorder: @unchecked Sendable {
-    var onRMSLevel: ((Float) -> Void)?
-
-    private let minDuration: TimeInterval = 0.5
-    private let targetSampleRate: Double = 16_000
-    private let lock = NSLock()
-    private let recorderQueue = DispatchQueue(label: "com.semyonsurkov.voca.audio-recorder")
-    private var _recorder: AVAudioRecorder?
-    private var _outputURL: URL?
-    private var _startTime: Date?
-    private var _isRecording = false
+@MainActor
+final class AudioRecorder {
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "AudioRecorder")
+    var onRMSLevel: ((Float) -> Void)?
+    private var capture: MicCapture?
+    private var buffer: AudioRecordingBuffer?
+    private var startedAt: Date?
+    private let sampleRate = AudioFormat.sampleRate
+    private let minDuration: TimeInterval = 0.5
 
-    var isRecording: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return _isRecording
+    func startRecording(avoidingBluetooth: Bool) async throws {
+        guard capture == nil else { return }
+        let buffer = AudioRecordingBuffer()
+        self.buffer = buffer
+        let capture = MicCapture(targetSampleRate: sampleRate, avoidBluetoothInput: avoidingBluetooth) { [weak self] samples in
+            buffer.append(samples)
+            let rms = Self.rms(of: samples)
+            Task { @MainActor in self?.onRMSLevel?(rms) }
+        }
+        self.capture = capture
+        self.startedAt = Date()
+        do { try await capture.start() } catch {
+            self.capture = nil
+            self.buffer = nil
+            throw error
+        }
     }
 
-    func startRecording() throws {
-        lock.lock()
-        guard !_isRecording else { lock.unlock(); return }
-        lock.unlock()
-
-        let tmpURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension("wav")
-
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: targetSampleRate,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false,
-            AVLinearPCMIsBigEndianKey: false
-        ]
-        let recorder = try AVAudioRecorder(url: tmpURL, settings: settings)
-        recorder.isMeteringEnabled = true
-        guard recorder.prepareToRecord(), recorder.record() else {
-            try? FileManager.default.removeItem(at: tmpURL)
+    func stopRecording() async throws -> RecordingResult? {
+        guard let capture, let buffer else { return nil }
+        _ = await capture.stopAndDrain()
+        let heldFor = startedAt.map { Date().timeIntervalSince($0) } ?? 0
+        self.capture = nil
+        self.buffer = nil
+        self.startedAt = nil
+        let samples = buffer.finish()
+        let duration = Double(samples.count) / Double(sampleRate)
+        // Пустой захват при коротком нажатии это случайное касание клавиш, а не
+        // отказ микрофона: устройство просто не успело отдать первый буфер.
+        // Отказом это считается только тогда, когда клавиши держали достаточно
+        // долго и звука всё равно нет.
+        guard !samples.isEmpty else {
+            if heldFor < minDuration {
+                logger.notice("Hotkey held \(heldFor, format: .fixed(precision: 2))s, nothing captured, discarded")
+                return nil
+            }
             throw AudioRecorderError.recorderUnavailable
         }
-
-        lock.lock()
-        _recorder = recorder
-        _outputURL = tmpURL
-        _startTime = Date()
-        _isRecording = true
-        lock.unlock()
-
-        logger.info("AudioRecorder: recording started")
-    }
-
-    func stopRecording() throws -> RecordingResult? {
-        lock.lock()
-        guard _isRecording else { lock.unlock(); return nil }
-        let elapsed = Date().timeIntervalSince(_startTime ?? Date())
-        _isRecording = false
-        let url = _outputURL
-        let recorder = _recorder
-        _recorder = nil
-        lock.unlock()
-
-        recorderQueue.sync { recorder?.stop() }
-
-        defer { cleanupTmp(url: url) }
-
-        guard elapsed >= minDuration, let url else { return nil }
-        let data = try Data(contentsOf: url)
-        logger.info("AudioRecorder: stopped, duration=\(elapsed, format: .fixed(precision: 2))s bytes=\(data.count)")
-        return RecordingResult(audioData: data, duration: elapsed, hasSpeech: true)
+        guard duration >= minDuration else { return nil }
+        let analysed = await Task.detached { [sampleRate] in
+            let detector = SpeechDetector()
+            detector.feed(samples: samples, sampleRate: sampleRate)
+            let result = RecordingResult(
+                audioData: RecordingResult.wavData(from: samples, sampleRate: sampleRate),
+                duration: duration,
+                hasSpeech: detector.hasSpeech
+            )
+            return (result, detector.summary)
+        }.value
+        // Отброшенная запись должна объясняться числами: раньше в журнал уходило
+        // только «Речь не обнаружена», и отличить тихий микрофон от неверного
+        // порога было нечем.
+        logger.notice("Speech check: \(analysed.0.hasSpeech ? "speech" : "silence", privacy: .public), \(analysed.1, privacy: .public)")
+        return analysed.0
     }
 
     func forceStop() {
-        lock.lock()
-        guard _isRecording else { lock.unlock(); return }
-        _isRecording = false
-        let recorder = _recorder
-        let url = _outputURL
-        _recorder = nil
-        _outputURL = nil
-        lock.unlock()
-
-        recorderQueue.sync { recorder?.stop() }
-        if let url { try? FileManager.default.removeItem(at: url) }
-        logger.info("AudioRecorder: force-stopped (app terminating)")
+        _ = capture?.stop()
+        capture = nil
+        buffer = nil
     }
 
-    private func cleanupTmp(url: URL?) {
-        guard let url else { return }
-        lock.lock(); _outputURL = nil; lock.unlock()
-        try? FileManager.default.removeItem(at: url)
+    nonisolated private static func rms(of samples: [Float]) -> Float {
+        guard !samples.isEmpty else { return 0 }
+        var sum: Float = 0
+        for sample in samples { sum += sample * sample }
+        return (sum / Float(samples.count)).squareRoot()
     }
-
-}
-
-// MARK: - Supporting types
-
-struct RecordingResult {
-    let audioData: Data
-    let duration: TimeInterval
-    let hasSpeech: Bool
-    /// Начало записи, на которое пришёлся стартовый сигнал. Вырезается перед
-    /// распознаванием, иначе сигнал попадёт в звук для модели.
-    var leadingTrimSeconds: TimeInterval = 0
 }
 
 enum AudioRecorderError: LocalizedError {
-    case formatUnavailable
-    case converterUnavailable
     case recorderUnavailable
 
     var errorDescription: String? {
-        let locale = LocalizationManager.currentLocale
         switch self {
-        case .formatUnavailable:
-            return String(localized: "Не удалось создать аудиоформат для записи", locale: locale)
-        case .converterUnavailable:
-            return String(localized: "Не удалось инициализировать аудио-конвертер", locale: locale)
         case .recorderUnavailable:
-            return String(localized: "Не удалось запустить запись с микрофона", locale: locale)
+            return String(
+                localized: "Микрофон не передал звук. Проверьте устройство ввода в настройках звука.",
+                locale: LocalizationManager.currentLocale
+            )
         }
     }
 }

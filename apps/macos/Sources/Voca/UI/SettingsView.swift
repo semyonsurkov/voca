@@ -136,6 +136,13 @@ struct SettingsView: View {
                     settingRow("Пауза музыки", "Возобновлять воспроизведение после записи") {
                         Toggle("", isOn: $prefs.pauseMediaWhileDictating).labelsHidden().toggleStyle(.switch)
                     }
+                    rowDivider
+                    settingRow(
+                        "Не занимать микрофон гарнитуры",
+                        "Писать со встроенного микрофона, когда выбраны Bluetooth-наушники: они остаются в стереорежиме, а запись начинается сразу"
+                    ) {
+                        Toggle("", isOn: $prefs.avoidBluetoothMicrophone).labelsHidden().toggleStyle(.switch)
+                    }
                 }
 
                 settingsGroup(title: "История") {

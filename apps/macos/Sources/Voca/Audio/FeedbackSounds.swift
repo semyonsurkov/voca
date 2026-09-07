@@ -8,8 +8,10 @@ import os
 final class FeedbackSounds {
     static let shared = FeedbackSounds()
 
-    private var startPlayer: AVAudioPlayer?
-    private var stopPlayer: AVAudioPlayer?
+    /// Проигрываемый сигнал удерживается ссылкой: NSSound играет асинхронно,
+    /// и объект, оставшийся только локальной переменной, освобождался сразу
+    /// после play(), обрывая звук. Отсюда и было «слышно через раз».
+    private var currentTone: NSSound?
 
     // Pre-synthesised data — built once, reused every play
     private let startData: Data?
@@ -46,11 +48,6 @@ final class FeedbackSounds {
     /// со сдвигом 0.055 с.
     private static let startToneDuration: TimeInterval = 0.165
 
-    private func stopStartPlayer() {
-        startPlayer?.stop()
-        startPlayer = nil
-    }
-
     func playStop() {
         guard Preferences.shared.dictationSoundEffects else { return }
         playTone(stopData)
@@ -67,25 +64,13 @@ final class FeedbackSounds {
     private func playTone(_ data: Data?) {
         guard let data, let sound = NSSound(data: data) else { return }
         sound.volume = 0.35
+        // Явный адресат вывода: по умолчанию NSSound идёт на устройство
+        // системных звуковых эффектов, которое задаётся отдельно от вывода по
+        // умолчанию и на этой машине указывает на монитор, а не на наушники.
+        sound.playbackDeviceIdentifier = AudioOutputRouteMonitor.defaultOutputDeviceUID()
+        currentTone?.stop()
+        currentTone = sound
         if !sound.play() { logger.error("Feedback tone did not start playing") }
-    }
-
-    private func play(data: Data?, player: inout AVAudioPlayer?) {
-        guard let data else { return }
-        // Stop any still-playing previous tone first — two overlapping
-        // instances (e.g. a rapid double-tap of the hotkey) sum to a much
-        // louder, harsher sound than either alone.
-        player?.stop()
-        do {
-            let p = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
-            p.volume = 0.18
-            p.prepareToPlay()
-            let started = p.play()
-            player = p
-            if !started { logger.error("Feedback tone did not start playing") }
-        } catch {
-            logger.warning("FeedbackSounds: playback failed: \(error.localizedDescription)")
-        }
     }
 
     // MARK: - Tone synthesis (called once at startup, not on hot path)
@@ -121,17 +106,28 @@ final class FeedbackSounds {
         return buildWAV(samples: samples, sampleRate: sampleRate)
     }
 
+    /// Собирает двухканальный WAV из одного синтезированного голоса.
+    ///
+    /// Каналов именно два, потому что одноканальный сигнал уходит в первый
+    /// выход устройства, то есть звучит в одном наушнике. В оба он попадал
+    /// только когда гарнитура оказывалась в моно-режиме.
     private static func buildWAV(samples: [Int16], sampleRate: Int) -> Data? {
+        let channels = 2
+        let bytesPerSample = 2
+        let blockAlign = channels * bytesPerSample
         var data = Data()
-        let dataSize = samples.count * 2
+        let dataSize = samples.count * blockAlign
         func le<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
 
         data.append(contentsOf: "RIFF".utf8); le(UInt32(36 + dataSize))
         data.append(contentsOf: "WAVE".utf8)
-        data.append(contentsOf: "fmt ".utf8); le(UInt32(16)); le(UInt16(1)); le(UInt16(1))
-        le(UInt32(sampleRate)); le(UInt32(sampleRate * 2)); le(UInt16(2)); le(UInt16(16))
+        data.append(contentsOf: "fmt ".utf8); le(UInt32(16)); le(UInt16(1)); le(UInt16(channels))
+        le(UInt32(sampleRate)); le(UInt32(sampleRate * blockAlign)); le(UInt16(blockAlign)); le(UInt16(16))
         data.append(contentsOf: "data".utf8); le(UInt32(dataSize))
-        for s in samples { le(s) }
+        for s in samples {
+            le(s)
+            le(s)
+        }
         return data
     }
 }

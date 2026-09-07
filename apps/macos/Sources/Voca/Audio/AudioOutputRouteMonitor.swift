@@ -29,7 +29,36 @@ enum AudioOutputRouteMonitor {
         }
     }
 
-    private static func outputState() -> (isBluetooth: Bool, sampleRate: Float64)? {
+    /// Идентификатор устройства вывода по умолчанию для `NSSound`.
+    ///
+    /// Без него сигнал уходит на устройство системных звуковых эффектов, а оно
+    /// задаётся отдельно от вывода по умолчанию. Когда человек слушает в
+    /// наушниках, а эффекты остались на мониторе, сигнал звучит в мониторе, и
+    /// начало записи выглядит беззвучным.
+    static func defaultOutputDeviceUID() -> String? {
+        guard let deviceID = defaultOutputDeviceID() else { return nil }
+
+        var uid: Unmanaged<CFString>?
+        var uidSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var uidAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        guard AudioObjectGetPropertyData(
+            deviceID,
+            &uidAddress,
+            0,
+            nil,
+            &uidSize,
+            &uid
+        ) == noErr, let uid else { return nil }
+
+        return uid.takeRetainedValue() as String
+    }
+
+    private static func defaultOutputDeviceID() -> AudioObjectID? {
         var deviceID = AudioObjectID(kAudioObjectUnknown)
         var deviceIDSize = UInt32(MemoryLayout<AudioObjectID>.size)
         var defaultOutputAddress = AudioObjectPropertyAddress(
@@ -46,6 +75,12 @@ enum AudioOutputRouteMonitor {
             &deviceIDSize,
             &deviceID
         ) == noErr, deviceID != kAudioObjectUnknown else { return nil }
+
+        return deviceID
+    }
+
+    private static func outputState() -> (isBluetooth: Bool, sampleRate: Float64)? {
+        guard let deviceID = defaultOutputDeviceID() else { return nil }
 
         var transportType: UInt32 = 0
         var transportTypeSize = UInt32(MemoryLayout<UInt32>.size)
@@ -81,6 +116,6 @@ enum AudioOutputRouteMonitor {
             &sampleRate
         ) == noErr else { return nil }
 
-        return (transportType == kAudioDeviceTransportTypeBluetooth, sampleRate)
+        return (AudioInputDevices.isBluetoothTransport(transportType), sampleRate)
     }
 }

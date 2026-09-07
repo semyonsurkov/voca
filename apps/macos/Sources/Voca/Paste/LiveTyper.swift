@@ -82,12 +82,13 @@ enum LiveTyper {
 
     /// Insert a Unicode string as if typed — works for any script (Cyrillic
     /// included) without per-key virtual keycodes.
-    static func insert(_ string: String) {
+    @discardableResult
+    static func insert(_ string: String) -> Bool {
         guard !string.isEmpty,
               let source,
               let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
-        else { return }
+        else { return false }
         logger.notice("Typing \(string.count) chars")
         let utf16 = Array(string.utf16)
         utf16.withUnsafeBufferPointer { buf in
@@ -95,6 +96,7 @@ enum LiveTyper {
             up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
         }
         post(down, up)
+        return true
     }
 
     /// Send `count` backspaces.
@@ -129,6 +131,8 @@ enum LiveTyper {
         // Перехватчик горячей клавиши должен знать, что дальше идёт наш ввод:
         // система снимет удерживаемые модификаторы своим событием, и без этого
         // предупреждения оно выглядит как отпускание клавиш человеком.
+        down.flags = []
+        up.flags = []
         GlobalHotkey.shared.beginSyntheticInput()
         down.setIntegerValueField(.eventSourceUserData, value: eventSignature)
         up.setIntegerValueField(.eventSourceUserData, value: eventSignature)

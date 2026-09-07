@@ -21,11 +21,20 @@ enum TextPaster {
     private static let autoSendDelay: UInt64 = 80_000_000  // 80 мс
 
     enum PasteFailure: LocalizedError {
+        case secureInputActive
         case clipboardWriteFailed
+        case targetUnavailable
 
         var errorDescription: String? {
             let locale = LocalizationManager.currentLocale
             switch self {
+            case .secureInputActive:
+                return String(
+                    localized: "Защищённый ввод активен, вставить сама Voca не может. Текст скопирован в буфер обмена, нажмите ⌘V.",
+                    locale: locale
+                )
+            case .targetUnavailable:
+                return String(localized: "Поле ввода изменилось или недоступно. Текст сохранён в истории.", locale: locale)
             case .clipboardWriteFailed:
                 return String(localized: "Не удалось записать текст в буфер обмена. Текст сохранён в истории.", locale: locale)
             }
@@ -41,8 +50,50 @@ enum TextPaster {
     static func paste(
         text: String,
         autoSend: Bool = false,
-        into targetApp: NSRunningApplication? = nil
+        into targetApp: NSRunningApplication? = nil,
+        target: FocusedTextTarget?,
+        expectedInputRevision: UInt64
     ) async throws {
+        // Нельзя ни активировать чужое окно, ни менять буфер, пока нет
+        // подтверждённого поля, в которое должна попасть расшифровка.
+        guard expectedInputRevision == GlobalHotkey.shared.foreignInputRevision else {
+            logger.notice("Paste refused: another app took the input during dictation")
+            throw PasteFailure.targetUnavailable
+        }
+        guard let target else {
+            logger.notice("Paste refused: no known text field")
+            throw PasteFailure.targetUnavailable
+        }
+        guard target.hasOriginalSelection else {
+            logger.notice("Paste refused: the field is no longer the one captured")
+            throw PasteFailure.targetUnavailable
+        }
+
+        try await activateTargetApp(targetApp)
+
+        // Активация содержит await: пока она идёт, пользователь мог перейти
+        // в другое поле. Перед первой побочной операцией подтверждаем цель
+        // ещё раз.
+        guard expectedInputRevision == GlobalHotkey.shared.foreignInputRevision,
+              target.hasOriginalSelection else {
+            logger.notice("Paste refused: the field changed while activating the target app")
+            throw PasteFailure.targetUnavailable
+        }
+
+        // Причины отказа разделены: у каждой своё лечение, а общий текст про
+        // недоступное поле не подсказывал человеку ничего.
+        guard !LiveTyper.isSecureInputActive else {
+            // Синтетические нажатия при защищённом вводе система не доставляет,
+            // а буфер обмена работает. Поэтому текст остаётся в буфере и
+            // прежнее содержимое не восстанавливается: человек вставит его
+            // своей настоящей клавишей.
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            let written = pasteboard.setString(text, forType: .string)
+            logger.notice("Paste refused: secure input is active, text left in the clipboard \(written, privacy: .public)")
+            throw written ? PasteFailure.secureInputActive : PasteFailure.clipboardWriteFailed
+        }
+        let revision = GlobalHotkey.shared.foreignInputRevision
         let pb = NSPasteboard.general
         let savedItems = pb.pasteboardItems?.compactMap { item -> NSPasteboardItem? in
             let copy = NSPasteboardItem()
@@ -60,38 +111,59 @@ enum TextPaster {
             throw PasteFailure.clipboardWriteFailed
         }
 
-        await activateTargetApp(targetApp)
+        let writtenChangeCount = pb.changeCount
+        defer {
+            if pb.changeCount == writtenChangeCount { restoreClipboard(savedItems) }
+        }
 
         logger.notice("Pasting \(text.count) chars into \(targetApp?.localizedName ?? "frontmost", privacy: .public)")
         sendCmdV()
 
         if autoSend {
-            try? await Task.sleep(nanoseconds: autoSendDelay)
+            try await Task.sleep(nanoseconds: autoSendDelay)
+            // Enter отправляет содержимое поля, поэтому он идёт только после
+            // подтверждения, что вставка действительно состоялась. Иначе
+            // неудачное ⌘V отправило бы то, что человек написал до диктовки.
+            guard target.ownsInsertedText(text) else {
+                logger.notice("Auto-send cancelled: the pasted text is not in the field")
+                throw PasteFailure.targetUnavailable
+            }
+            guard revision == GlobalHotkey.shared.foreignInputRevision,
+                  target.isCurrent,
+                  targetApp == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
+                  !LiveTyper.isSecureInputActive else { throw PasteFailure.targetUnavailable }
             sendReturn()
         }
 
-        try? await Task.sleep(nanoseconds: pasteSettleDelay)
-        restoreClipboard(savedItems)
+        try await Task.sleep(nanoseconds: pasteSettleDelay)
     }
 
     /// Ждёт, пока целевое приложение станет активным, но не дольше потолка.
     ///
     /// Ожидание факта вместо фиксированной паузы ускоряет обычный случай: на
     /// загруженной машине 150 мс не хватало, и ⌘V уходил в предыдущее окно.
-    /// Но истёкший потолок не повод отказываться от вставки: раньше это
-    /// приводило к ошибке вместо текста, хотя вставка прошла бы нормально.
-    private static func activateTargetApp(_ targetApp: NSRunningApplication?) async {
+    ///
+    /// Истёкший потолок сам по себе вставку не отменяет. Приложение фонового
+    /// типа передним планом не становится вовсе, и на нём отказ по таймауту
+    /// давал человеку ошибку вместо текста при полностью исправной вставке.
+    /// Адресность обеспечивают проверки владения полем, которые сравнивают
+    /// переднее приложение с захваченным перед самой отправкой ⌘V, поэтому
+    /// вставка в чужое окно исключена и без жёсткого отказа здесь.
+    private static func activateTargetApp(_ targetApp: NSRunningApplication?) async throws {
         guard let app = targetApp else { return }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
 
-        app.activate(options: [])
+        guard !app.isTerminated else { throw PasteFailure.targetUnavailable }
+        if !app.activate(options: []) {
+            logger.notice("Target app declined activation, relying on ownership checks")
+        }
         var waited: UInt64 = 0
         while waited < activationTimeout {
-            try? await Task.sleep(nanoseconds: activationPollInterval)
+            try await Task.sleep(nanoseconds: activationPollInterval)
             waited += activationPollInterval
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
         }
-        logger.notice("Target app did not come forward in time, pasting anyway")
+        logger.notice("Target app did not come forward in time, relying on ownership checks")
     }
 
     /// Возврат прежнего содержимого, а при его отсутствии очистка: оставить
@@ -110,6 +182,8 @@ enum TextPaster {
         let src = CGEventSource(stateID: .hidSystemState)
         let keyDown = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
         let keyUp = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+        keyDown?.setIntegerValueField(.eventSourceUserData, value: LiveTyper.eventSignature)
+        keyUp?.setIntegerValueField(.eventSourceUserData, value: LiveTyper.eventSignature)
         keyDown?.flags = .maskCommand
         keyUp?.flags = .maskCommand
         keyDown?.post(tap: .cgAnnotatedSessionEventTap)
@@ -124,6 +198,8 @@ enum TextPaster {
         // modifier state CGEventSource currently reports (e.g. a lingering
         // Shift/Control bit), turning a plain Enter into Shift+Enter
         // (newline instead of submit) in chat-style composers.
+        down?.setIntegerValueField(.eventSourceUserData, value: LiveTyper.eventSignature)
+        up?.setIntegerValueField(.eventSourceUserData, value: LiveTyper.eventSignature)
         down?.flags = []
         up?.flags = []
         down?.post(tap: .cgAnnotatedSessionEventTap)

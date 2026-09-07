@@ -31,6 +31,12 @@ final class Preferences: ObservableObject {
     @AppStorage("dictation_sound_effects") var dictationSoundEffects: Bool = true
     @AppStorage("mute_music_while_dictating") var pauseMediaWhileDictating: Bool = true
 
+    // MARK: - Microphone
+    // Запись со встроенного микрофона, когда устройством ввода по умолчанию
+    // стоит Bluetooth-гарнитура. Иначе macOS переводит наушники в гарнитурный
+    // режим: звук становится моно и рвётся, а первая секунда записи теряется.
+    @AppStorage("avoid_bluetooth_microphone") var avoidBluetoothMicrophone: Bool = true
+
     // MARK: - DictationMode
     @AppStorage("offline_mode") var offlineMode: Bool = false
     // Experimental: live streaming transcription (offline only) — shows a growing

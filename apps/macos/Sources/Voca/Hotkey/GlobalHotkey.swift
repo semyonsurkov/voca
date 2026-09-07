@@ -16,7 +16,11 @@ import os
 /// both the retry loop and the health check call start()/stop() from there.
 final class GlobalHotkey: @unchecked Sendable {
     static let shared = GlobalHotkey()
-    private init() {}
+    private let keyState: @Sendable (CGKeyCode) -> Bool
+
+    init(keyState: @escaping @Sendable (CGKeyCode) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }) {
+        self.keyState = keyState
+    }
 
     var onKeyDown: (() -> Void)?
     var onKeyUp: (() -> Void)?
@@ -74,6 +78,9 @@ final class GlobalHotkey: @unchecked Sendable {
     /// ⌃⌥ отдельным событием. Это событие не наше и подписи не несёт, поэтому
     /// выглядит как настоящее отпускание и обрывало запись на полуслове.
     private var _syntheticInputUntil: CFAbsoluteTime = 0
+    private var _foreignInputRevision: UInt64 = 0
+    var foreignInputRevision: UInt64 { lock.withLock { _foreignInputRevision } }
+    private var releaseMonitor: Task<Void, Never>?
     private var _isHeld = false
     private var isHeld: Bool {
         get { lock.withLock { _isHeld } }
@@ -125,6 +132,8 @@ final class GlobalHotkey: @unchecked Sendable {
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
 
         let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -135,7 +144,7 @@ final class GlobalHotkey: @unchecked Sendable {
             // CGEvent is non-Sendable so we can't use MainActor.assumeIsolated here;
             // isHeld is guarded by NSLock instead.
             callback: { _, type, event, refcon -> Unmanaged<CGEvent>? in
-                guard let refcon else { return Unmanaged.passRetained(event) }
+                guard let refcon else { return Unmanaged.passUnretained(event) }
                 let hotkey = Unmanaged<GlobalHotkey>.fromOpaque(refcon).takeUnretainedValue()
                 return hotkey.handleEvent(type: type, event: event)
             },
@@ -162,6 +171,8 @@ final class GlobalHotkey: @unchecked Sendable {
     }
 
     func stop() {
+        releaseMonitor?.cancel()
+        releaseMonitor = nil
         healthCheckTask?.cancel()
         healthCheckTask = nil
         if let tap = eventTap {
@@ -205,6 +216,75 @@ final class GlobalHotkey: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Сколько подряд отрицательных чтений физического состояния нужно,
+    /// прежде чем считать клавиши отпущенными. Виртуальная HID-клавиатура
+    /// (например, у Karabiner-Elements) время от времени отдаёт одно ложное
+    /// «отпущено» на непрерывно зажатых модификаторах: без этого запасного
+    /// счётчика такое случайное чтение обрывало запись через один тик опроса.
+    private static let physicalReleaseConfirmations = 2
+
+    /// Перепроверяет физическое состояние клавиш, пока действует окно
+    /// нечувствительности к синтетическому вводу. Опрос запускается не с
+    /// начала удержания, а только когда `flagsChanged` от системной реакции
+    /// на печать реально подавлен: вне печати обычная обработка `flagsChanged`
+    /// и так видит отпускание без опроса, а постоянный фоновый опрос на
+    /// стороннем виртуальном HID-устройстве (Karabiner) ложно решал, что
+    /// клавиши отпущены, через десятки миллисекунд после настоящего нажатия.
+    private func monitorPhysicalRelease() {
+        guard releaseMonitor == nil else { return }
+        releaseMonitor = Task { @MainActor [weak self] in
+            var misses = 0
+            while !Task.isCancelled {
+                guard !Task.isCancelled, let self else { return }
+                guard self.isHeld else { self.releaseMonitor = nil; return }
+                guard self.isWithinSyntheticInput else {
+                    // Окно печати закрылось без подтверждённого отпускания —
+                    // дальше снова доверяем обычным событиям flagsChanged.
+                    self.releaseMonitor = nil
+                    return
+                }
+                if self.physicalBindingIsHeld() {
+                    misses = 0
+                    continue
+                }
+                misses += 1
+                if misses >= Self.physicalReleaseConfirmations {
+                    self.isHeld = false
+                    self.releaseMonitor = nil
+                    self.onKeyUp?()
+                    return
+                }
+                // Первый опрос должен попасть в окно синтетической печати.
+                // Если ждать здесь 50 мс, второй необходимый для защиты от
+                // сбоя виртуальной HID-пары опрос оказывается на границе
+                // 120-миллисекундного окна и иногда не выполняется вовсе.
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+    }
+
+    private func physicalBindingIsHeld() -> Bool {
+        let pairs: [(CGEventFlags, CGKeyCode, CGKeyCode)] = [
+            (.maskControl, CGKeyCode(kVK_Control), CGKeyCode(kVK_RightControl)),
+            (.maskAlternate, CGKeyCode(kVK_Option), CGKeyCode(kVK_RightOption)),
+            (.maskShift, CGKeyCode(kVK_Shift), CGKeyCode(kVK_RightShift)),
+            (.maskCommand, CGKeyCode(kVK_Command), CGKeyCode(kVK_RightCommand))
+        ]
+        for (flag, left, right) in pairs where modifierFlags.contains(flag) {
+            let leftHeld = keyState(left)
+            let rightHeld = keyState(right)
+            switch requiredSide {
+            case .left: if !leftHeld { return false }
+            case .right: if !rightHeld { return false }
+            case .any: if !leftHeld && !rightHeld { return false }
+            }
+        }
+        if let triggerKeyCode {
+            return keyState(triggerKeyCode)
+        }
+        return true
     }
 
     // MARK: - Side detection
@@ -264,7 +344,14 @@ final class GlobalHotkey: @unchecked Sendable {
     /// which stamps its own events so they can be told apart here.
     private func reportForeignInput(_ event: CGEvent) {
         guard event.getIntegerValueField(.eventSourceUserData) != LiveTyper.eventSignature else { return }
+        lock.withLock { _foreignInputRevision &+= 1 }
         Task { @MainActor in self.onForeignInput?() }
+    }
+
+    /// Клики по плавающей панели Voca останавливают запись, но не означают,
+    /// что человек забрал поле ввода у диктовки.
+    private func targetsVoca(_ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.eventTargetUnixProcessID) == Int64(ProcessInfo.processInfo.processIdentifier)
     }
 
     // MARK: - Event handling
@@ -284,7 +371,7 @@ final class GlobalHotkey: @unchecked Sendable {
     //    отпускание настроенной клавиши диктовки. Во всех остальных случаях
     //    событие возвращается системе без изменений.
 
-    private func handleEvent(
+    func handleEvent(
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
@@ -296,7 +383,7 @@ final class GlobalHotkey: @unchecked Sendable {
         // обрывалась через полсекунды после начала, ровно когда в поле
         // появлялись первые напечатанные слова.
         if event.getIntegerValueField(.eventSourceUserData) == LiveTyper.eventSignature {
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
         }
 
         // Only examine modifier bits we care about
@@ -306,14 +393,20 @@ final class GlobalHotkey: @unchecked Sendable {
         let allModsPressed = currentFlags.isSuperset(of: requiredFlags)
 
         switch type {
-        case .leftMouseDown:
-            reportForeignInput(event)
-            return Unmanaged.passRetained(event)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            if !targetsVoca(event) { reportForeignInput(event) }
+            return Unmanaged.passUnretained(event)
 
         case .flagsChanged:
             // Пока идёт своя печать, снятие модификаторов делает система, а не
-            // человек, и останавливать запись по нему нельзя.
-            if isWithinSyntheticInput { return Unmanaged.passRetained(event) }
+            // человек, и останавливать запись по нему нельзя. Но это же
+            // событие может оказаться настоящим отпусканием, которое пришлось
+            // на неудачный момент — поэтому именно здесь, а не с начала
+            // удержания, включается перепроверка физического состояния.
+            if isWithinSyntheticInput {
+                if isHeld { monitorPhysicalRelease() }
+                return Unmanaged.passUnretained(event)
+            }
             if triggerKeyCode == nil {
                 // Modifier-only mode: press = start, release any required mod = stop
                 let modOnly = modifierOnlyMatches(event)
@@ -321,6 +414,7 @@ final class GlobalHotkey: @unchecked Sendable {
                     isHeld = true
                     Task { @MainActor in self.onKeyDown?() }
                     logger.notice("Hotkey START (modifier-only)")
+                    logger.debug("Modifier state at start: \(currentFlags.rawValue)")
                 } else if !modOnly && isHeld {
                     isHeld = false
                     Task { @MainActor in self.onKeyUp?() }
@@ -334,7 +428,7 @@ final class GlobalHotkey: @unchecked Sendable {
                     logger.notice("Hotkey STOP (modifier released)")
                 }
             }
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
 
         case .keyDown:
             let pressedKeyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
@@ -358,12 +452,13 @@ final class GlobalHotkey: @unchecked Sendable {
             }
             guard let keyCode = triggerKeyCode else {
                 reportForeignInput(event)
-                return Unmanaged.passRetained(event)
+                return Unmanaged.passUnretained(event)
             }
             let eventKeyCode = pressedKeyCode
+            if eventKeyCode == keyCode, isHeld { return nil }
             guard eventKeyCode == keyCode, allModsPressed, !isHeld else {
                 reportForeignInput(event)
-                return Unmanaged.passRetained(event)
+                return Unmanaged.passUnretained(event)
             }
             isHeld = true
             Task { @MainActor in self.onKeyDown?() }
@@ -372,12 +467,12 @@ final class GlobalHotkey: @unchecked Sendable {
 
         case .keyUp:
             guard let keyCode = triggerKeyCode else {
-                return Unmanaged.passRetained(event)
+                return Unmanaged.passUnretained(event)
             }
             let eventKeyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
             // Stop on key-up regardless of current modifier state
             guard eventKeyCode == keyCode, isHeld else {
-                return Unmanaged.passRetained(event)
+                return Unmanaged.passUnretained(event)
             }
             isHeld = false
             Task { @MainActor in self.onKeyUp?() }
@@ -392,12 +487,21 @@ final class GlobalHotkey: @unchecked Sendable {
                 CGEvent.tapEnable(tap: tap, enable: true)
                 logger.notice("Hotkey tap disabled by system (\(String(describing: type), privacy: .public)), re-enabled")
             }
-            return Unmanaged.passRetained(event)
+            // Отключение перехватчика съедает отпускание клавиш, если оно
+            // случилось в это время. Без сброса приложение остаётся уверенным,
+            // что клавиши держат, и следующее нажатие не даёт старта: со
+            // стороны выглядит как переставшая работать горячая клавиша.
+            if isHeld {
+                isHeld = false
+                logger.notice("Held state reset after tap interruption")
+                Task { @MainActor in self.onKeyUp?() }
+            }
+            return Unmanaged.passUnretained(event)
 
         default:
             break
         }
-        return Unmanaged.passRetained(event)
+        return Unmanaged.passUnretained(event)
     }
 
     // MARK: - Hotkey configuration

@@ -29,7 +29,8 @@
       "Bash(npm run check)",
       "Bash(npm run)",
       "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp\")",
-      "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main\")"
+      "Bash(curl -s \"https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main\")",
+      "Bash(sleep 12 && wc -l /tmp/voca_live.log)"
     ]
   },
   "enabledMcpjsonServers": [
