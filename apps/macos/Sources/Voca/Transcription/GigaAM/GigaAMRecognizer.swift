@@ -5,7 +5,6 @@
 // Copyright (c) 2026 moznoazachem).
 
 import Foundation
-import os
 
 /// Настройки, вычитанные из yaml рядом с моделью.
 struct GigaAMModelConfig: Sendable, Equatable {
@@ -21,7 +20,15 @@ struct GigaAMModelConfig: Sendable, Equatable {
     /// которого расчёт не умеет.
     static func load(_ path: String) throws -> GigaAMModelConfig {
         var config = GigaAMModelConfig()
-        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return config }
+        // Читается без try?: на нечитаемом yaml молчаливый откат к умолчаниям
+        // унёс бы с собой обе проверки ниже, и модель поехала бы с чужими
+        // параметрами признаков.
+        let text: String
+        do {
+            text = try String(contentsOfFile: path, encoding: .utf8)
+        } catch {
+            throw OnnxRuntimeError.failed("не прочитался \(path): \(error.localizedDescription)")
+        }
 
         func value(_ key: String) -> String? {
             for line in text.split(separator: "\n") {
@@ -56,9 +63,18 @@ struct GigaAMModelConfig: Sendable, Equatable {
 final class GigaAMRecognizer {
     /// Предел одного прохода модели. Запись длиннее режется по паузам.
     static let maximumChunkSeconds = 24.0
+    /// Насколько можно превысить предел, чтобы не резать запись ради огрызка.
+    ///
+    /// Без допуска запись в 24.2 с делилась бы на 24 с и 0.2 с, а обрывок в
+    /// пятую долю секунды не несёт ни слова и только добавляет прогон.
+    /// Проверено: модель принимает такую запись целиком.
+    static let chunkToleranceSeconds = 1.0
     /// Столько букв максимум снимается с одного кадра энкодера.
     private static let maximumSymbolsPerFrame = 3
     private static let modelName = "v3_e2e_rnnt"
+    /// Выше этого числа потоков прогон не ускоряется, а на ноутбуке отбирает
+    /// ядра у интерфейса во время диктовки.
+    private static let maximumThreads = 8
 
     private let encoder: OnnxSession
     private let decoder: OnnxSession
@@ -66,9 +82,8 @@ final class GigaAMRecognizer {
     private let tokenizer: GigaAMTokenizer
     private let features: GigaAMFeatures
     private let config: GigaAMModelConfig
-    private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "GigaAM")
 
-    init(modelDirectory: String, threads: Int = 0) throws {
+    init(modelDirectory: String) throws {
         let handle = try OnnxRuntime.handle()
 
         var created: OpaquePointer?
@@ -78,7 +93,7 @@ final class GigaAMRecognizer {
         }
         defer { handle.api.pointee.ReleaseSessionOptions(options) }
 
-        let threadCount = threads > 0 ? threads : min(8, ProcessInfo.processInfo.activeProcessorCount)
+        let threadCount = min(Self.maximumThreads, ProcessInfo.processInfo.activeProcessorCount)
         try OnnxRuntime.check(handle.api, handle.api.pointee.SetIntraOpNumThreads(options, Int32(threadCount)))
         try OnnxRuntime.check(handle.api, handle.api.pointee.SetSessionGraphOptimizationLevel(options, ORT_ENABLE_ALL))
 
@@ -102,7 +117,7 @@ final class GigaAMRecognizer {
         }
 
         let totalSeconds = Double(samples.count) / Double(sampleRate)
-        if totalSeconds <= Self.maximumChunkSeconds + 1 {
+        if totalSeconds <= Self.maximumChunkSeconds + Self.chunkToleranceSeconds {
             return try transcribe(chunk: samples)
         }
 

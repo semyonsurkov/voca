@@ -35,8 +35,11 @@ struct GigaAMTokenizer: Sendable {
             if field == 1 && wire == 2 {
                 guard let (length, afterLength) = Self.varint(data, offset) else { break }
                 offset = afterLength
+                // Длина сверяется с остатком файла до превращения в Int:
+                // на битом файле UInt64 больше Int.max ловит ловушку Swift,
+                // то есть роняет процесс вместо объявленной ошибки.
+                guard length <= UInt64(data.count - offset) else { break }
                 let end = offset + Int(length)
-                guard end <= data.count else { break }
                 collected.append(Self.piece(data, from: offset, to: end))
                 offset = end
             } else {
@@ -71,6 +74,7 @@ struct GigaAMTokenizer: Sendable {
             if field == 1 && wire == 2 {
                 guard let (length, afterLength) = varint(data, offset) else { break }
                 offset = afterLength
+                guard length <= UInt64(data.count - offset) else { break }
                 let end = min(offset + Int(length), to)
                 return String(data: data.subdata(in: offset..<end), encoding: .utf8) ?? ""
             }
@@ -101,8 +105,8 @@ struct GigaAMTokenizer: Sendable {
         case 1: return from + 8 <= data.count ? from + 8 : nil
         case 2:
             guard let (length, after) = varint(data, from) else { return nil }
-            let end = after + Int(length)
-            return end <= data.count ? end : nil
+            guard length <= UInt64(data.count - after) else { return nil }
+            return after + Int(length)
         case 5: return from + 4 <= data.count ? from + 4 : nil
         default: return nil
         }
