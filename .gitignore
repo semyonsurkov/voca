@@ -59,3 +59,6 @@ apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/*
 !apps/macos/Voca.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 apps/macos/*.xcworkspace
 apps/macos/build/
+# Библиотека onnxruntime качается scripts/build-macos.sh, версия и сумма
+# закреплены в самом скрипте.
+apps/macos/vendor/

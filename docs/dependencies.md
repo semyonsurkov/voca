@@ -23,14 +23,28 @@
 | Parakeet TDT 0.6B v3 | ~610 МБ | не объявлена конвертером, исходная модель под CC-BY-4.0 | [aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s](https://huggingface.co/aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s), исходная [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
 | Qwen3-ASR 0.6B | ~750 МБ | Apache-2.0 | [mlx-community/Qwen3-ASR-0.6B-5bit](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-5bit), исходная [Qwen/Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) |
 | Nemotron 3.5 ASR Streaming 0.6B | ~540 МБ | OpenMDW-1.1 | [aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit](https://huggingface.co/aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit), исходная `nvidia/nemotron-3.5-asr-streaming-0.6b` |
+| GigaAM v3 (`v3_e2e_rnnt`) | ~204 МБ | MIT у исходной модели, у конкретной сборки не объявлена (см. «Открытый вопрос по GigaAM» ниже) | конвертация в ONNX int8 [moznoazachem/giga-pisar-cli, релиз v1.0](https://github.com/moznoazachem/giga-pisar-cli/releases/download/v1.0/gigaam-v3-onnx-int8.tar.gz), исходная [salute-developers/GigaAM](https://github.com/salute-developers/GigaAM) (SberDevices, MIT) |
 
-Первые две выбираются для диктовки, третья работает только при включённом живом вводе.
+Первые две выбираются для диктовки, третья работает только при включённом живом вводе. GigaAM для живого ввода не участвует: модель батчевая, потокового API не даёт.
 
 Все три допускают коммерческое использование. Модели NVIDIA требуют сохранять указание авторства, а OpenMDW-1.1 дополнительно требует сохранять текст своего уведомления при распространении весов. Voca распространяется исходниками и веса не перепаковывает: они загружаются на машину пользователя напрямую из HuggingFace, поэтому обязанность по их распространению на проект не ложится. Указание авторства приводится здесь и в `README.md`.
 
 **Открытый вопрос по Parakeet.** Репозиторий с конвертацией не содержит карточки модели и не объявляет лицензию. Исходная модель NVIDIA распространяется под CC-BY-4.0, которая производные разрешает при указании авторства, поэтому использование выглядит правомерным, но формально лицензия конвертации не заявлена. До прояснения это открытый вопрос: либо конвертер объявит лицензию, либо стоит перейти на конвертацию с заявленной лицензией.
 
+**Открытый вопрос по GigaAM.** Тот же случай: `salute-developers/GigaAM` — MIT, но конкретная ONNX int8 сборка, которую бандлит Voca, лежит в отдельном репозитории `moznoazachem/giga-pisar-cli`, а GitHub отдаёт его лицензию как `NOASSERTION` — файла `LICENSE` в репозитории нет. Использование той же модели, что и в `salute-developers/GigaAM` (MIT), только квантованной в int8, выглядит правомерным по духу лицензии исходника, но формально не подтверждено самим конвертером. Решение то же, что и по Parakeet: не блокирует использование, но остаётся открытым до прояснения у автора конвертации или перехода на собственный ONNX-экспорт из исходных весов MIT.
+
 Контрольные суммы файлов каждой модели лежат в `apps/macos/Resources/*-manifest.json` и проверяются при каждой загрузке модели в память. Пересобираются скриптом `scripts/model-manifest.sh`.
+
+## Рантайм GigaAM (вне speech-swift)
+
+`speech-swift` не экспортирует GigaAM, поэтому инференс для неё написан свой, поверх C API onnxruntime напрямую — decoder, признаки и токенизатор перенесены из открытого проекта «Писарь» (см. `openspec/changes/add-gigaam-recognition/design.md`).
+
+| Компонент | Версия | Лицензия | Источник |
+|---|---|---|---|
+| onnxruntime (`libonnxruntime.dylib`, arm64) | 1.30.0 | MIT | [microsoft/onnxruntime, релиз v1.30.0](https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-osx-arm64-1.30.0.tgz) |
+| Код декодера GigaAM (`Ort.swift`, `Recognizer.swift`, `Features.swift`, `Tokenizer.swift`, `Audio.swift`) | — | MIT | [moznoazachem/giga-pisar](https://github.com/moznoazachem/giga-pisar), уведомление об авторстве сохранено в перенесённых файлах |
+
+Библиотека не коммитится в репозиторий: `scripts/build-macos.sh` качает её в `apps/macos/vendor/` с проверкой контрольной суммы, версия и сумма закреплены в самом скрипте.
 
 ## Инструменты сборки
 

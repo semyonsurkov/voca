@@ -51,6 +51,61 @@ xcrun --find metal >/dev/null 2>&1 || fail "не найден компилято
 
 command -v xcodegen >/dev/null 2>&1 || fail "не найден xcodegen. Установите: brew install xcodegen"
 
+# --- Рантайм GigaAM ------------------------------------------------------------
+
+# onnxruntime не коммитится в репозиторий: 42 МБ бинарной библиотеки в git —
+# балласт на каждый клон и дифф. Версия и сумма закреплены здесь, а не в
+# project.yml, потому что это шаг подготовки дерева, а не настройка сборки.
+ONNXRUNTIME_VERSION="1.30.0"
+ONNXRUNTIME_SHA256="6ebb5062a934537c352937821f9fe9718e7de1a2db1122a93dd363ffd53a7012"
+ONNXRUNTIME_URL="https://github.com/microsoft/onnxruntime/releases/download/v${ONNXRUNTIME_VERSION}/onnxruntime-osx-arm64-${ONNXRUNTIME_VERSION}.tgz"
+VENDOR_DIR="$APP_DIR/vendor/onnxruntime"
+VENDOR_LIB="$VENDOR_DIR/lib/libonnxruntime.${ONNXRUNTIME_VERSION}.dylib"
+
+ensure_onnxruntime() {
+  [ -f "$VENDOR_LIB" ] && return 0
+
+  local cache="$DERIVED_DATA/onnxruntime-${ONNXRUNTIME_VERSION}.tgz"
+  mkdir -p "$DERIVED_DATA" "$VENDOR_DIR"
+
+  if [ ! -f "$cache" ]; then
+    info "скачиваю onnxruntime $ONNXRUNTIME_VERSION (арм64, ~42 МБ)"
+    curl -fSL --retry 3 -o "$cache" "$ONNXRUNTIME_URL" \
+      || fail "не удалось скачать onnxruntime. Без сети положите архив вручную в $cache (версия $ONNXRUNTIME_VERSION, sha256 $ONNXRUNTIME_SHA256) и повторите сборку"
+  fi
+
+  local actual
+  actual="$(shasum -a 256 "$cache" | awk '{print $1}')"
+  if [ "$actual" != "$ONNXRUNTIME_SHA256" ]; then
+    rm -f "$cache"
+    fail "контрольная сумма onnxruntime не совпала (ожидалась $ONNXRUNTIME_SHA256, получена $actual). Архив удалён, скачайте заново"
+  fi
+
+  # Без --strip-components: релизный архив onnxruntime заворачивает всё в
+  # "./onnxruntime-osx-.../", и число ведущих компонентов пути между версиями
+  # не гарантировано (уже расходилось на "." из-за "./"-префикса) — надёжнее
+  # распаковать как есть во временный каталог и найти lib/include по имени.
+  local stage="$DERIVED_DATA/onnxruntime-stage"
+  rm -rf "$stage"; mkdir -p "$stage"
+  tar -xzf "$cache" -C "$stage"
+
+  local found_lib found_include found_license
+  found_lib="$(find "$stage" -type d -name lib -print -quit)"
+  found_include="$(find "$stage" -type d -name include -print -quit)"
+  found_license="$(find "$stage" -type f -name LICENSE -print -quit)"
+  [ -n "$found_lib" ] && [ -n "$found_include" ] \
+    || fail "распаковал onnxruntime, но не нашёл lib/ и include/ в архиве версии $ONNXRUNTIME_VERSION — структура релиза изменилась, проверьте вручную"
+
+  cp -R "$found_lib" "$VENDOR_DIR/lib"
+  cp -R "$found_include" "$VENDOR_DIR/include"
+  [ -n "$found_license" ] && cp "$found_license" "$VENDOR_DIR/LICENSE"
+  rm -rf "$stage"
+
+  [ -f "$VENDOR_LIB" ] || fail "распаковал onnxruntime, но не нашёл $VENDOR_LIB внутри lib/ — проверьте, что версия $ONNXRUNTIME_VERSION действительно называет библиотеку так"
+}
+
+ensure_onnxruntime
+
 # --- Подпись -----------------------------------------------------------------
 
 SECRETS="$APP_DIR/Secrets.xcconfig"
