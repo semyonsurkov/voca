@@ -82,6 +82,15 @@ targets:
         INFOPLIST_FILE: Sources/Voca/Info.plist
         CODE_SIGN_ENTITLEMENTS: Voca.entitlements
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        # GigaAM гоняется через C API onnxruntime: speech-swift эту модель не
+        # экспортирует. Библиотеку кладёт scripts/build-macos.sh в vendor/,
+        # в репозиторий она не коммитится, поэтому сборка в обход скрипта
+        # споткнётся здесь на отсутствующем заголовке.
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Voca/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
+        # XcodeGen подключает dylib как фреймворк и даёт линкеру только
+        # путь поиска фреймворков, а -lonnxruntime.1 ищется среди библиотек.
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       configs:
@@ -101,6 +110,12 @@ targets:
         product: NemotronStreamingASR
       - package: SpeechSwift
         product: Qwen3ASR
+      # Берётся симлинк, а не версионированный файл: install name библиотеки
+      # это @rpath/libonnxruntime.1.dylib, и копия в Frameworks должна лечь
+      # ровно под этим именем, иначе загрузчик не найдёт её на запуске.
+      - framework: vendor/onnxruntime/lib/libonnxruntime.1.dylib
+        embed: true
+        codeSign: true
 
   VocaCoreTests:
     type: bundle.unit-test
@@ -118,6 +133,9 @@ targets:
         product: NemotronStreamingASR
       - package: SpeechSwift
         product: Qwen3ASR
+      - framework: vendor/onnxruntime/lib/libonnxruntime.1.dylib
+        embed: true
+        codeSign: true
     settings:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
@@ -126,6 +144,13 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_IDENTITY: "-"
+        # Тесты собирают те же исходники, поэтому им нужен тот же мост
+        # к C API onnxruntime, что и приложению.
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Voca/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
+        # XcodeGen подключает dylib как фреймворк и даёт линкеру только
+        # путь поиска фреймворков, а -lonnxruntime.1 ищется среди библиотек.
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
 
 schemes:
   VocaCoreTests:
