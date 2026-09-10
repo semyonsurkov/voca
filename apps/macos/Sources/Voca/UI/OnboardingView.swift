@@ -98,7 +98,8 @@ struct OnboardingView: View {
                 title: "Универсальный доступ",
                 description: "Вставка текста в активное окно. Без него текст останется только в истории",
                 status: ax,
-                deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                onTap: requestAccessibility
             )
             PermissionCard(
                 icon: "keyboard.fill",
@@ -106,7 +107,8 @@ struct OnboardingView: View {
                 title: "Мониторинг ввода",
                 description: "Горячая клавиша поверх других приложений. Без него запись включается только из меню",
                 status: im,
-                deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+                deepLink: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+                onTap: requestInputMonitoring
             )
 
             Text("После выдачи разрешений хоткей ⌃⌥ включится сам — перезапуск не нужен")
@@ -191,6 +193,21 @@ struct OnboardingView: View {
             Task { @MainActor in self.mic = micStatus() }
         }
     }
+
+    /// Системный запрос вносит Voca в список настроек. Без него панель
+    /// открывается пустой: приложения, которое ни разу не просило доступ,
+    /// в списке нет, и включать человеку нечего.
+    private func requestAccessibility() {
+        // Ключ берётся строкой: kAXTrustedCheckOptionPrompt объявлен
+        // изменяемой глобальной переменной, и строгая конкурентность Swift 6
+        // обращаться к ней не даёт.
+        let options = ["AXTrustedCheckOptionPrompt": true]
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    private func requestInputMonitoring() {
+        GlobalHotkey.shared.requestInputMonitoring()
+    }
 }
 
 // MARK: - Permission card
@@ -248,9 +265,12 @@ private struct PermissionCard: View {
 
     private var actionButton: some View {
         Button {
-            if let onTap {
-                onTap()
-            } else if let link = deepLink, let url = URL(string: link) {
+            // Сначала системный запрос: он вносит приложение в список
+            // настроек. Затем открывается сама панель, чтобы человек не искал
+            // её руками. Раньше одно исключало другое, и панель открывалась
+            // без Voca в списке.
+            onTap?()
+            if let link = deepLink, let url = URL(string: link) {
                 NSWorkspace.shared.open(url)
             }
         } label: {
