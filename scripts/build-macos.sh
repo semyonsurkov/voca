@@ -58,12 +58,30 @@ command -v xcodegen >/dev/null 2>&1 || fail "не найден xcodegen. Уст�
 # на шаге подготовки дерева перед сборкой.
 ONNXRUNTIME_VERSION="1.30.0"
 ONNXRUNTIME_SHA256="6ebb5062a934537c352937821f9fe9718e7de1a2db1122a93dd363ffd53a7012"
+# Сумма самой библиотеки, а не архива: распакованный файл живёт в дереве
+# сборки долго, и подменить его после первой загрузки проще, чем архив.
+ONNXRUNTIME_LIB_SHA256="bcc9110f9d638a119de2db7afb3ba9a1da8085f0cb3401e1c48ae1caf450b6fa"
 ONNXRUNTIME_URL="https://github.com/microsoft/onnxruntime/releases/download/v${ONNXRUNTIME_VERSION}/onnxruntime-osx-arm64-${ONNXRUNTIME_VERSION}.tgz"
 VENDOR_DIR="$APP_DIR/vendor/onnxruntime"
 VENDOR_LIB="$VENDOR_DIR/lib/libonnxruntime.${ONNXRUNTIME_VERSION}.dylib"
 
+# Сверяет библиотеку в дереве сборки с закреплённой суммой.
+verify_onnxruntime_lib() {
+  local actual
+  actual="$(shasum -a 256 "$VENDOR_LIB" | awk '{print $1}')"
+  [ "$actual" = "$ONNXRUNTIME_LIB_SHA256" ] && return 0
+  rm -rf "$VENDOR_DIR"
+  fail "библиотека onnxruntime в vendor/ не совпала с закреплённой суммой (ожидалась $ONNXRUNTIME_LIB_SHA256, получена $actual). Каталог удалён, повторите сборку"
+}
+
 ensure_onnxruntime() {
-  [ -f "$VENDOR_LIB" ] && return 0
+  # Сверка идёт на каждой сборке, а не только при первой загрузке: файл лежит
+  # в дереве между сборками, и выход по одному его наличию означал бы, что
+  # подменённую библиотеку никто больше не проверит.
+  if [ -f "$VENDOR_LIB" ]; then
+    verify_onnxruntime_lib
+    return 0
+  fi
 
   local cache="$DERIVED_DATA/onnxruntime-${ONNXRUNTIME_VERSION}.tgz"
   mkdir -p "$DERIVED_DATA"
@@ -122,6 +140,7 @@ ensure_onnxruntime() {
   mkdir -p "$(dirname "$VENDOR_DIR")"
   rm -rf "$VENDOR_DIR"
   mv "$built" "$VENDOR_DIR"
+  verify_onnxruntime_lib
 }
 
 ensure_onnxruntime
