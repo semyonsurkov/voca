@@ -39,6 +39,10 @@ enum GigaAMChunking {
         return midpoints
     }
 
+    /// Ближе этого к началу куска резать нельзя: частые паузы в начале фразы
+    /// иначе нарезали бы огрызки по несколько секунд.
+    static let minimumChunkSeconds = 3.0
+
     /// Границы кусков: каждый не длиннее предела, разрез идёт по последней
     /// паузе перед пределом. Пауз может не быть вовсе, тогда режется по
     /// пределу, потому что отдать модели кусок длиннее её предела нельзя.
@@ -50,9 +54,9 @@ enum GigaAMChunking {
         var result: [(start: Double, end: Double)] = []
         var position = 0.0
         while totalSeconds - position > maximumChunkSeconds {
-            // Отступ в три секунды от начала куска не даёт нарезать огрызки
-            // на частых паузах в начале фразы.
-            let candidates = silenceMidpoints.filter { $0 > position + 3 && $0 <= position + maximumChunkSeconds }
+            let candidates = silenceMidpoints.filter {
+                $0 > position + minimumChunkSeconds && $0 <= position + maximumChunkSeconds
+            }
             let cut = candidates.last ?? (position + maximumChunkSeconds)
             result.append((position, cut))
             position = cut

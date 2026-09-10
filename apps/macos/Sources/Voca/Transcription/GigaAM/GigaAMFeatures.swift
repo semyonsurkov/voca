@@ -19,10 +19,14 @@ import Foundation
 struct GigaAMFeatureConfig: Sendable, Equatable {
     var sampleRate = AudioFormat.sampleRate
     var melCount = 64
+    /// Длина окна и размер преобразования это одно число.
+    ///
+    /// В yaml модели они лежат раздельно (`n_fft` и `win_length`), но код
+    /// накладывает окно на кадр поэлементно и при разных значениях читал бы
+    /// окно за границей. У GigaAM v3 оба равны 320; чтение yaml обязано
+    /// отказать вслух, если они когда-нибудь разойдутся.
     var fftSize = 320
-    var windowLength = 320
     var hopLength = 160
-    var center = false
 }
 
 struct GigaAMFeatures: Sendable {
@@ -39,8 +43,8 @@ struct GigaAMFeatures: Sendable {
         frequencyCount = config.fftSize / 2 + 1
 
         // Периодическое окно Ханна, как torch.hann_window.
-        window = (0..<config.windowLength).map {
-            0.5 - 0.5 * cosf(2.0 * Float.pi * Float($0) / Float(config.windowLength))
+        window = (0..<config.fftSize).map {
+            0.5 - 0.5 * cosf(2.0 * Float.pi * Float($0) / Float(config.fftSize))
         }
 
         var cosines = [Float](repeating: 0, count: config.fftSize * frequencyCount)
@@ -63,26 +67,25 @@ struct GigaAMFeatures: Sendable {
             sampleRate: config.sampleRate)
     }
 
-    /// Сколько кадров даст запись такой длины. Формула та же, что в оригинале.
+    /// Сколько кадров даст запись такой длины.
+    ///
+    /// Единственный источник числа кадров: `compute` считает по нему же, а не
+    /// по своей формуле. Раньше эти два счёта расходились полями конфигурации,
+    /// и размер тензора для onnxruntime мог не совпасть с реально посчитанным.
+    ///
+    /// Явная защита по длине обязательна: у Swift целочисленное деление
+    /// округляет к нулю, а у питоновского оригинала вниз, поэтому запись
+    /// короче окна давала здесь один кадр вместо нуля, и разбор кадра читал
+    /// за границей массива.
     func frameCount(forSamples samples: Int) -> Int {
-        config.center
-            ? samples / config.hopLength + 1
-            : (samples - config.windowLength) / config.hopLength + 1
+        guard samples >= config.fftSize else { return 0 }
+        return (samples - config.fftSize) / config.hopLength + 1
     }
 
     /// Волна в признаки `[melCount × кадры]`, разложенные подряд по строкам.
     func compute(_ wave: [Float]) -> (values: [Float], frames: Int) {
-        var samples = wave
-        if config.center {
-            let pad = config.fftSize / 2
-            var padded = [Float](repeating: 0, count: samples.count + 2 * pad)
-            for i in 0..<pad { padded[i] = samples[min(pad - i, samples.count - 1)] }
-            for i in 0..<samples.count { padded[pad + i] = samples[i] }
-            for i in 0..<pad { padded[pad + samples.count + i] = samples[max(0, samples.count - 2 - i)] }
-            samples = padded
-        }
-
-        let frames = max(0, (samples.count - config.fftSize) / config.hopLength + 1)
+        let samples = wave
+        let frames = frameCount(forSamples: samples.count)
         if frames == 0 { return ([], 0) }
 
         var windowed = [Float](repeating: 0, count: frames * config.fftSize)
