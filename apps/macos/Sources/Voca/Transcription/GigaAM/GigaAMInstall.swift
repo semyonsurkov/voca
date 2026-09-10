@@ -32,15 +32,15 @@ enum GigaAMInstall {
 
     /// Модель считается установленной, когда на месте все файлы из манифеста.
     /// Сами суммы сверяет `ModelIntegrity` перед загрузкой в память.
+    ///
+    /// Список берётся из манифеста, а не повторяется здесь строками: иначе
+    /// добавленный в манифест файл не потребовал бы правки тут, и неполный
+    /// каталог считался бы установленным до самой сверки сумм.
     static var isInstalled: Bool {
-        let required = [
-            "v3_e2e_rnnt.yaml",
-            "v3_e2e_rnnt_encoder.onnx",
-            "v3_e2e_rnnt_decoder.onnx",
-            "v3_e2e_rnnt_joint.onnx",
-            "v3_e2e_rnnt_tokenizer.model",
-        ]
-        return required.allSatisfy {
+        guard let expected = ModelIntegrity.manifestFileNames(RecognitionModel.gigaamV3), !expected.isEmpty else {
+            return false
+        }
+        return expected.allSatisfy {
             FileManager.default.fileExists(atPath: modelDirectory.appendingPathComponent($0).path)
         }
     }
@@ -64,7 +64,12 @@ enum GigaAMInstall {
             throw TranscriptionError.localModelUnavailable("не посчиталась сумма скачанного архива GigaAM")
         }
         guard actual == archiveSHA256 else {
-            throw TranscriptionError.modelIntegrityFailed("архив GigaAM (ожидалась \(archiveSHA256.prefix(16))…, получена \(actual.prefix(16))…)")
+            // Не modelIntegrityFailed: его текст обещает, что модель удалена и
+            // её надо загрузить заново, а здесь ничего не устанавливалось и
+            // повторная загрузка даст тот же результат. Сумма закреплена в
+            // коде, поэтому расхождение означает пересобранный релиз на той
+            // стороне, и чинится оно обновлением archiveSHA256.
+            throw TranscriptionError.localModelUnavailable("скачанный архив GigaAM не совпал с ожидаемой суммой, установка не выполнена")
         }
 
         let unpacked = temporary.appendingPathComponent("unpacked", isDirectory: true)
@@ -88,12 +93,6 @@ enum GigaAMInstall {
         logger.notice("GigaAM установлена")
     }
 
-    static func remove() throws {
-        guard FileManager.default.fileExists(atPath: modelDirectory.path) else { return }
-        try FileManager.default.removeItem(at: modelDirectory)
-        logger.notice("GigaAM удалена")
-    }
-
     // MARK: - Мелочи
 
     /// Архив весит больше двухсот мегабайт, поэтому качается сразу в файл.
@@ -104,7 +103,13 @@ enum GigaAMInstall {
         let session = URLSession(configuration: .default, delegate: reporter, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
-        let (temporary, _) = try await session.download(from: url)
+        let (temporary, response) = try await session.download(from: url)
+        // Без проверки кода ответа страница ошибки или ответ прокси легли бы
+        // на диск как «архив» и провалились бы на сверке суммы, показав
+        // человеку разговор про целостность вместо разговора про сеть.
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            throw TranscriptionError.localModelUnavailable("не удалось скачать архив GigaAM: ответ \(http.statusCode) от \(url.host ?? "источника")")
+        }
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }

@@ -98,6 +98,16 @@ enum ModelIntegrity {
         }
     }
 
+    /// Имена файлов, перечисленных в манифесте модели.
+    ///
+    /// Нужны тем, кто решает, установлена ли модель, до того как считать
+    /// суммы: иначе список файлов пришлось бы держать вторым экземпляром
+    /// в коде и синхронизировать вручную.
+    static func manifestFileNames(_ model: some Manifested) -> [String]? {
+        guard case .success(let manifest) = loadManifest(model) else { return nil }
+        return Array(manifest.files.keys)
+    }
+
     static func verify(_ model: some Manifested, modelDirectory: URL) -> Outcome {
         let manifest: Manifest
         switch loadManifest(model) {

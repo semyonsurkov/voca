@@ -239,7 +239,10 @@ struct SettingsView: View {
                 }
 
                 settingsGroup(title: "Термины") {
-                    let termsWork = !usesLocalModel || prefs.recognitionModel.supportsTerms
+                    // Облачный путь термины тоже никуда не передаёт: в Groq и
+                    // OpenAI уходит фиксированная подсказка про пунктуацию, а
+                    // dictationTerms читает только локальное распознавание.
+                    let termsWork = usesLocalModel && prefs.recognitionModel.supportsTerms
                     VStack(alignment: .leading, spacing: 8) {
                         TextField("Qwen, Voca, OpenSpec", text: $prefs.dictationTerms, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
@@ -247,7 +250,9 @@ struct SettingsView: View {
                             .disabled(!termsWork)
                         Text(termsWork
                              ? "Названия и термины, которые модель иначе подменяет похожим по звучанию словом. Разделяйте запятыми."
-                             : "\(prefs.recognitionModel.displayName) не принимает подсказку терминов: у модели нет такого входа. Словарь заработает на модели, которая его поддерживает.")
+                             : (usesLocalModel
+                                ? "\(prefs.recognitionModel.displayName) не принимает подсказку терминов: у модели нет такого входа. Словарь заработает на модели, которая его поддерживает."
+                                : "Облачное распознавание подсказку терминов не принимает. Словарь работает только с локальными моделями, которые её поддерживают."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

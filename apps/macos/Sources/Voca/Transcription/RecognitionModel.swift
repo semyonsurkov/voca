@@ -140,7 +140,12 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
     /// У Parakeet и GigaAM входа для контекстной подсказки нет вовсе, и
     /// настройки обязаны говорить об этом прямо: иначе человек заполняет
     /// словарь и ждёт от него действия, которого не будет.
-    var supportsTerms: Bool { contextPrompt(terms: "проверка") != nil }
+    var supportsTerms: Bool {
+        switch self {
+        case .parakeetV3, .gigaamV3: return false
+        case .qwen06b: return true
+        }
+    }
 
     var manifestName: String {
         switch self {

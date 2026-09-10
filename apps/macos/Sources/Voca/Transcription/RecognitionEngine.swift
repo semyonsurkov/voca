@@ -24,7 +24,12 @@ actor RecognitionEngine {
                 try await GigaAMInstall.download(progress: progress)
             }
             progress(1)
+            // Подъём трёх сессий ONNX занимает заметное время, а строка RTF
+            // ниже меряет только прогон, поэтому оно логируется отдельно.
+            let started = CFAbsoluteTimeGetCurrent()
             ownRuntime = try GigaAMRecognizer(modelDirectory: GigaAMInstall.modelDirectory.path)
+            let elapsed = CFAbsoluteTimeGetCurrent() - started
+            logger.notice("gigaamV3 поднята за \(elapsed, format: .fixed(precision: 2))s")
         }
     }
 
