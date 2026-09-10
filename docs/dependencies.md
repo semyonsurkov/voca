@@ -31,18 +31,18 @@
 
 **Открытый вопрос по Parakeet.** Репозиторий с конвертацией не содержит карточки модели и не объявляет лицензию. Исходная модель NVIDIA распространяется под CC-BY-4.0, которая производные разрешает при указании авторства, поэтому использование выглядит правомерным, но формально лицензия конвертации не заявлена. До прояснения это открытый вопрос: либо конвертер объявит лицензию, либо стоит перейти на конвертацию с заявленной лицензией.
 
-**Открытый вопрос по GigaAM.** Тот же случай: `salute-developers/GigaAM` — MIT, но конкретная ONNX int8 сборка, которую бандлит Voca, лежит в отдельном репозитории `moznoazachem/giga-pisar-cli`, а GitHub отдаёт его лицензию как `NOASSERTION` — файла `LICENSE` в репозитории нет. Использование той же модели, что и в `salute-developers/GigaAM` (MIT), только квантованной в int8, выглядит правомерным по духу лицензии исходника, но формально не подтверждено самим конвертером. Решение то же, что и по Parakeet: не блокирует использование, но остаётся открытым до прояснения у автора конвертации или перехода на собственный ONNX-экспорт из исходных весов MIT.
+**Открытый вопрос по GigaAM.** Тот же случай. Исходный `salute-developers/GigaAM` лицензирован MIT, но конкретная ONNX int8 сборка, которую бандлит Voca, лежит в отдельном репозитории `moznoazachem/giga-pisar-cli`, где файла `LICENSE` нет, и GitHub отдаёт его лицензию как `NOASSERTION`. Использование той же модели, что и в `salute-developers/GigaAM` (MIT), только квантованной в int8, выглядит правомерным по духу лицензии исходника, но формально не подтверждено самим конвертером. Решение то же, что и по Parakeet: использование не блокируется, вопрос остаётся открытым до прояснения у автора конвертации или до перехода на собственный ONNX-экспорт из исходных весов MIT.
 
 Контрольные суммы файлов каждой модели лежат в `apps/macos/Resources/*-manifest.json` и проверяются при каждой загрузке модели в память. Пересобираются скриптом `scripts/model-manifest.sh`.
 
 ## Рантайм GigaAM (вне speech-swift)
 
-`speech-swift` не экспортирует GigaAM, поэтому инференс для неё написан свой, поверх C API onnxruntime напрямую — decoder, признаки и токенизатор перенесены из открытого проекта «Писарь» (см. `openspec/changes/add-gigaam-recognition/design.md`).
+`speech-swift` не экспортирует GigaAM, поэтому инференс для неё написан свой, поверх C API onnxruntime напрямую. Декодер, признаки и токенизатор перенесены из открытого проекта «Писарь» (см. `openspec/changes/add-gigaam-recognition/design.md`).
 
 | Компонент | Версия | Лицензия | Источник |
 |---|---|---|---|
 | onnxruntime (`libonnxruntime.dylib`, arm64) | 1.30.0 | MIT | [microsoft/onnxruntime, релиз v1.30.0](https://github.com/microsoft/onnxruntime/releases/download/v1.30.0/onnxruntime-osx-arm64-1.30.0.tgz) |
-| Код декодера GigaAM (`Ort.swift`, `Recognizer.swift`, `Features.swift`, `Tokenizer.swift`, `Audio.swift`) | — | MIT | [moznoazachem/giga-pisar](https://github.com/moznoazachem/giga-pisar), уведомление об авторстве сохранено в перенесённых файлах |
+| Код декодера GigaAM (`Ort.swift`, `Recognizer.swift`, `Features.swift`, `Tokenizer.swift`, `Audio.swift`) | не версионируется | MIT | [moznoazachem/giga-pisar](https://github.com/moznoazachem/giga-pisar), уведомление об авторстве сохранено в перенесённых файлах |
 
 Библиотека не коммитится в репозиторий: `scripts/build-macos.sh` качает её в `apps/macos/vendor/` с проверкой контрольной суммы, версия и сумма закреплены в самом скрипте.
 

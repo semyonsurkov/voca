@@ -53,9 +53,9 @@ command -v xcodegen >/dev/null 2>&1 || fail "не найден xcodegen. Уст�
 
 # --- Рантайм GigaAM ------------------------------------------------------------
 
-# onnxruntime не коммитится в репозиторий: 42 МБ бинарной библиотеки в git —
-# балласт на каждый клон и дифф. Версия и сумма закреплены здесь, а не в
-# project.yml, потому что это шаг подготовки дерева, а не настройка сборки.
+# onnxruntime не коммитится в репозиторий, чтобы 42 МБ бинарной библиотеки не
+# раздували каждый клон и дифф. Версия и сумма закреплены в этом скрипте,
+# на шаге подготовки дерева перед сборкой.
 ONNXRUNTIME_VERSION="1.30.0"
 ONNXRUNTIME_SHA256="6ebb5062a934537c352937821f9fe9718e7de1a2db1122a93dd363ffd53a7012"
 ONNXRUNTIME_URL="https://github.com/microsoft/onnxruntime/releases/download/v${ONNXRUNTIME_VERSION}/onnxruntime-osx-arm64-${ONNXRUNTIME_VERSION}.tgz"
@@ -66,10 +66,10 @@ ensure_onnxruntime() {
   [ -f "$VENDOR_LIB" ] && return 0
 
   local cache="$DERIVED_DATA/onnxruntime-${ONNXRUNTIME_VERSION}.tgz"
-  mkdir -p "$DERIVED_DATA" "$VENDOR_DIR"
+  mkdir -p "$DERIVED_DATA"
 
   if [ ! -f "$cache" ]; then
-    info "скачиваю onnxruntime $ONNXRUNTIME_VERSION (арм64, ~42 МБ)"
+    info "скачиваю onnxruntime $ONNXRUNTIME_VERSION (arm64, ~42 МБ)"
     curl -fSL --retry 3 -o "$cache" "$ONNXRUNTIME_URL" \
       || fail "не удалось скачать onnxruntime. Без сети положите архив вручную в $cache (версия $ONNXRUNTIME_VERSION, sha256 $ONNXRUNTIME_SHA256) и повторите сборку"
   fi
@@ -81,10 +81,10 @@ ensure_onnxruntime() {
     fail "контрольная сумма onnxruntime не совпала (ожидалась $ONNXRUNTIME_SHA256, получена $actual). Архив удалён, скачайте заново"
   fi
 
-  # Без --strip-components: релизный архив onnxruntime заворачивает всё в
-  # "./onnxruntime-osx-.../", и число ведущих компонентов пути между версиями
-  # не гарантировано (уже расходилось на "." из-за "./"-префикса) — надёжнее
-  # распаковать как есть во временный каталог и найти lib/include по имени.
+  # Число ведущих компонентов пути в архиве не гарантировано между версиями:
+  # у 1.30.0 внутри "./onnxruntime-osx-.../", и один "." уже сбивал
+  # --strip-components. Раскладка распаковывает архив как есть во временный
+  # каталог и ищет lib/include по имени, это устойчивее к вложенности архива.
   local stage="$DERIVED_DATA/onnxruntime-stage"
   rm -rf "$stage"; mkdir -p "$stage"
   tar -xzf "$cache" -C "$stage"
@@ -94,14 +94,34 @@ ensure_onnxruntime() {
   found_include="$(find "$stage" -type d -name include -print -quit)"
   found_license="$(find "$stage" -type f -name LICENSE -print -quit)"
   [ -n "$found_lib" ] && [ -n "$found_include" ] \
-    || fail "распаковал onnxruntime, но не нашёл lib/ и include/ в архиве версии $ONNXRUNTIME_VERSION — структура релиза изменилась, проверьте вручную"
+    || fail "распаковал onnxruntime, но не нашёл lib/ и include/ в архиве версии $ONNXRUNTIME_VERSION. Структура релиза изменилась, проверьте вручную"
 
-  cp -R "$found_lib" "$VENDOR_DIR/lib"
-  cp -R "$found_include" "$VENDOR_DIR/include"
-  [ -n "$found_license" ] && cp "$found_license" "$VENDOR_DIR/LICENSE"
+  # Готовый каталог собирается отдельно и переносится в VENDOR_DIR одним mv:
+  # обрыв сборки посреди копирования не должен оставить на месте усечённую
+  # библиотеку, которую следующий запуск примет за готовую по одному только
+  # наличию файла.
+  local built="$DERIVED_DATA/onnxruntime-built"
+  rm -rf "$built"; mkdir -p "$built/lib"
+  # В lib/ архива вместе с библиотекой лежат dSYM с отладочными символами,
+  # cmake/ и pkgconfig/, которые для линковки не нужны. Сам архив вдобавок
+  # везёт libonnxruntime.dylib отдельной полной копией на 44 МБ, поэтому
+  # берётся только версионированный файл, а оба алиаса (libonnxruntime.dylib
+  # для линковки и libonnxruntime.1.dylib из install name) кладутся симлинками.
+  cp "$found_lib/libonnxruntime.${ONNXRUNTIME_VERSION}.dylib" "$built/lib/" \
+    || fail "в lib/ архива нет libonnxruntime.${ONNXRUNTIME_VERSION}.dylib. Проверьте, что версия $ONNXRUNTIME_VERSION действительно называет библиотеку так"
+  ( cd "$built/lib" \
+      && ln -s "libonnxruntime.${ONNXRUNTIME_VERSION}.dylib" "libonnxruntime.1.dylib" \
+      && ln -s "libonnxruntime.${ONNXRUNTIME_VERSION}.dylib" "libonnxruntime.dylib" )
+  cp -R "$found_include" "$built/include"
+  [ -n "$found_license" ] && cp "$found_license" "$built/LICENSE"
   rm -rf "$stage"
 
-  [ -f "$VENDOR_LIB" ] || fail "распаковал onnxruntime, но не нашёл $VENDOR_LIB внутри lib/ — проверьте, что версия $ONNXRUNTIME_VERSION действительно называет библиотеку так"
+  [ -f "$built/lib/libonnxruntime.${ONNXRUNTIME_VERSION}.dylib" ] \
+    || fail "распаковал onnxruntime, но не нашёл libonnxruntime.${ONNXRUNTIME_VERSION}.dylib в lib/. Проверьте, что версия $ONNXRUNTIME_VERSION действительно называет библиотеку так"
+
+  mkdir -p "$(dirname "$VENDOR_DIR")"
+  rm -rf "$VENDOR_DIR"
+  mv "$built" "$VENDOR_DIR"
 }
 
 ensure_onnxruntime
