@@ -96,55 +96,87 @@ final class OnnxSession {
     private let outputNames: [UnsafePointer<CChar>?]
 
     init(path: String, options: OpaquePointer, handle: OnnxRuntime.Handle) throws {
-        api = handle.api
+        let api = handle.api
 
-        var created: OpaquePointer?
-        try OnnxRuntime.check(api, api.pointee.CreateSession(handle.environment, path, options, &created))
-        guard let created else {
-            throw OnnxRuntimeError.failed("onnxruntime не создал сессию для \(path)")
+        // Всё нативное собирается в локальных переменных и присваивается полям
+        // только когда отработали все шаги, способные бросить. У падающего
+        // инициализатора Swift не зовёт deinit, поэтому иначе уже созданная
+        // сессия, описание памяти и скопированные имена утекали бы на каждой
+        // неудачной попытке загрузить модель.
+        var createdSession: OpaquePointer?
+        var createdMemoryInfo: OpaquePointer?
+        var copiedInputNames: [UnsafePointer<CChar>?] = []
+        var copiedOutputNames: [UnsafePointer<CChar>?] = []
+
+        func releaseCaptured() {
+            for name in copiedInputNames { name.map { free(UnsafeMutableRawPointer(mutating: $0)) } }
+            for name in copiedOutputNames { name.map { free(UnsafeMutableRawPointer(mutating: $0)) } }
+            if let createdMemoryInfo { api.pointee.ReleaseMemoryInfo(createdMemoryInfo) }
+            if let createdSession { api.pointee.ReleaseSession(createdSession) }
         }
-        session = created
 
-        var info: OpaquePointer?
-        try OnnxRuntime.check(api, api.pointee.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &info))
-        guard let info else {
-            throw OnnxRuntimeError.failed("onnxruntime не отдал описание памяти")
-        }
-        memoryInfo = info
-
-        var allocator: UnsafeMutablePointer<OrtAllocator>?
-        try OnnxRuntime.check(api, api.pointee.GetAllocatorWithDefaultOptions(&allocator))
-
-        var inputCount = 0
-        var outputCount = 0
-        try OnnxRuntime.check(api, api.pointee.SessionGetInputCount(session, &inputCount))
-        try OnnxRuntime.check(api, api.pointee.SessionGetOutputCount(session, &outputCount))
-
-        // Имена нужны C-строками на каждом прогоне, поэтому берутся один раз
-        // при открытии сессии. Память под них выдаёт onnxruntime и ждёт её
-        // обратно, отсюда копия через strdup и AllocatorFree сразу следом.
-        func copyNames(_ count: Int, _ read: (Int, UnsafeMutablePointer<OrtAllocator>?, inout UnsafeMutablePointer<CChar>?) -> OpaquePointer?) throws -> [UnsafePointer<CChar>?] {
-            var names: [UnsafePointer<CChar>?] = []
-            for index in 0..<count {
-                var raw: UnsafeMutablePointer<CChar>?
-                try OnnxRuntime.check(api, read(index, allocator, &raw))
-                guard let raw else {
-                    throw OnnxRuntimeError.failed("onnxruntime не отдал имя входа или выхода модели")
-                }
-                names.append(UnsafePointer(strdup(raw)))
-                _ = api.pointee.AllocatorFree(allocator, raw)
+        do {
+            try OnnxRuntime.check(api, api.pointee.CreateSession(handle.environment, path, options, &createdSession))
+            guard let session = createdSession else {
+                throw OnnxRuntimeError.failed("onnxruntime не создал сессию для \(path)")
             }
-            return names
+
+            try OnnxRuntime.check(api, api.pointee.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &createdMemoryInfo))
+            guard createdMemoryInfo != nil else {
+                throw OnnxRuntimeError.failed("onnxruntime не отдал описание памяти")
+            }
+
+            var allocator: UnsafeMutablePointer<OrtAllocator>?
+            try OnnxRuntime.check(api, api.pointee.GetAllocatorWithDefaultOptions(&allocator))
+
+            var inputCount = 0
+            var outputCount = 0
+            try OnnxRuntime.check(api, api.pointee.SessionGetInputCount(session, &inputCount))
+            try OnnxRuntime.check(api, api.pointee.SessionGetOutputCount(session, &outputCount))
+
+            // Имена нужны C-строками на каждом прогоне, поэтому берутся один раз
+            // при открытии сессии. Память под них выдаёт onnxruntime и ждёт её
+            // обратно, отсюда копия через strdup и AllocatorFree сразу следом.
+            func copyNames(
+                _ count: Int,
+                into names: inout [UnsafePointer<CChar>?],
+                _ read: (Int, UnsafeMutablePointer<OrtAllocator>?, inout UnsafeMutablePointer<CChar>?) -> OpaquePointer?
+            ) throws {
+                for index in 0..<count {
+                    var raw: UnsafeMutablePointer<CChar>?
+                    try OnnxRuntime.check(api, read(index, allocator, &raw))
+                    guard let raw else {
+                        throw OnnxRuntimeError.failed("onnxruntime не отдал имя входа или выхода модели")
+                    }
+                    // Имя копируется до AllocatorFree и сразу попадает в
+                    // накопитель, чтобы откат на следующей итерации увидел его
+                    // и освободил.
+                    names.append(UnsafePointer(strdup(raw)))
+                    _ = api.pointee.AllocatorFree(allocator, raw)
+                }
+            }
+
+            try copyNames(inputCount, into: &copiedInputNames) { index, allocator, raw in
+                api.pointee.SessionGetInputName(session, index, allocator, &raw)
+            }
+            try copyNames(outputCount, into: &copiedOutputNames) { index, allocator, raw in
+                api.pointee.SessionGetOutputName(session, index, allocator, &raw)
+            }
+        } catch {
+            releaseCaptured()
+            throw error
         }
 
-        let api = api
-        let session = session
-        inputNames = try copyNames(inputCount) { index, allocator, raw in
-            api.pointee.SessionGetInputName(session, index, allocator, &raw)
+        guard let session = createdSession, let memoryInfo = createdMemoryInfo else {
+            releaseCaptured()
+            throw OnnxRuntimeError.failed("onnxruntime не отдал сессию для \(path)")
         }
-        outputNames = try copyNames(outputCount) { index, allocator, raw in
-            api.pointee.SessionGetOutputName(session, index, allocator, &raw)
-        }
+
+        self.api = api
+        self.session = session
+        self.memoryInfo = memoryInfo
+        self.inputNames = copiedInputNames
+        self.outputNames = copiedOutputNames
     }
 
     deinit {
