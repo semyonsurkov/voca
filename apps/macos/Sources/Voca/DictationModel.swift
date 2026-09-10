@@ -238,6 +238,18 @@ final class DictationModel {
     // MARK: - Public API
 
     func startRecording() async {
+        // Плашка с результатом или ошибкой держится две секунды и ничего не
+        // удерживает, кроме показа. Раньше старт из этих состояний
+        // игнорировался: человек отпускал клавиши, сразу жал снова и получал
+        // молчание, пока плашка не исчезнет сама.
+        switch state {
+        case .done, .error:
+            resetTask?.cancel()
+            setState(.idle)
+        default:
+            break
+        }
+
         guard state == .idle, !startInFlight else {
             logger.notice("Start ignored: state \(self.state.logLabel, privacy: .public), start in flight \(self.startInFlight, privacy: .public)")
             return
@@ -293,10 +305,16 @@ final class DictationModel {
             Path check: live typing \(self.prefs.liveStreaming, privacy: .public), \
             local model \(self.prefs.usesLocalModel, privacy: .public), \
             streaming ready \(StreamingTranscriber.shared.state == .ready, privacy: .public), \
-            secure input \(LiveTyper.isSecureInputActive, privacy: .public)
+            secure input \(LiveTyper.isSecureInputActive, privacy: .public), \
+            model punctuates \(self.prefs.recognitionModel.punctuatesTranscript, privacy: .public)
             """
         )
-        if prefs.liveStreaming && prefs.usesLocalModel, StreamingTranscriber.shared.state == .ready {
+        // Модель, которая сама ставит пунктуацию, с живым вводом несовместима:
+        // поток печатается без знаков, уточняющий проход возвращает текст со
+        // знаками, и правка выходит больше самого текста. Такой текст
+        // вставляется разом после отпускания клавиш.
+        let liveTypingFits = prefs.liveStreaming && !prefs.recognitionModel.punctuatesTranscript
+        if liveTypingFits && prefs.usesLocalModel, StreamingTranscriber.shared.state == .ready {
             // Typing needs Accessibility, same grant as the ⌘V paste path.
             guard TextPaster.isAccessibilityGranted else {
                 logger.error("Dictation aborted: Accessibility not granted")
@@ -354,7 +372,7 @@ final class DictationModel {
             return
         }
 
-        if prefs.liveStreaming && prefs.usesLocalModel {
+        if liveTypingFits && prefs.usesLocalModel {
             // Streaming model still loading — record the normal way this once
             // so the key press is instant; live typing resumes once it's ready.
             logger.info("live streaming not ready — batch fallback for this dictation")
@@ -570,6 +588,12 @@ final class DictationModel {
         if editIsSmall, typedText.isEmpty || textTarget?.ownsInsertedText(typedText) == true {
             typedText = LiveTyper.reconcile(previous: typedText, to: text)
         } else {
+            // Стирание напечатанного целиком здесь пробовали: на живой
+            // диктовке в Claude оно съело текст левее вставки. Владение полем
+            // проверено, но число напечатанных символов и число нажатий
+            // Backspace в чужом поле совпадают не всегда: Chromium свои
+            // правки (перенос строки, автозамену) в наш счётчик не приносит.
+            // Поле остаётся как напечаталось, точный текст уходит в историю.
             logger.notice("Correction too large (\(editSize) of \(typedCount)), field left as typed")
         }
         guard !text.isEmpty else { setState(.idle); return }
