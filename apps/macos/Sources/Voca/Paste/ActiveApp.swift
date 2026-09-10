@@ -21,4 +21,22 @@ enum ActiveApp {
         )
     }
 
+    /// Следит за сменой активного приложения и заранее просит его включить
+    /// дерево доступности. Без этого приложения на Chromium отдают
+    /// сфокусированное поле только со второй диктовки.
+    @MainActor
+    static func watchForAccessibilityPreparation() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                FocusedTextTarget.prepareAccessibility(for: app)
+            }
+        }
+        FocusedTextTarget.prepareAccessibility(for: NSWorkspace.shared.frontmostApplication)
+    }
 }

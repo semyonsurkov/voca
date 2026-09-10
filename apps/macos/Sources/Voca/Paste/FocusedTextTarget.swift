@@ -85,9 +85,40 @@ struct FocusedTextTarget {
     private static func focusedElement(in processIdentifier: pid_t) -> AXUIElement? {
         let application = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(application, messagingTimeout)
+        enableManualAccessibility(application)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
     }
+
+    /// Просит приложение включить дерево доступности заранее, до диктовки.
+    ///
+    /// Chromium строит дерево не мгновенно, поэтому запрос в момент захвата
+    /// цели опаздывает: первая диктовка в таком приложении заканчивалась
+    /// отказом вставки, а работала только вторая.
+    static func prepareAccessibility(for app: NSRunningApplication?) {
+        guard let app, !app.isTerminated else { return }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, messagingTimeout)
+        enableManualAccessibility(element)
+    }
+
+    /// Приложения на Chromium (Electron) держат дерево доступности выключенным,
+    /// пока вспомогательный клиент не попросит его включить этим атрибутом.
+    /// Без запроса такое приложение не отдаёт сфокусированный элемент вовсе,
+    /// и диктовка в Claude, VS Code или Slack заканчивалась отказом вставки:
+    /// текст оставался только в истории.
+    ///
+    /// Атрибут ставится один раз на процесс: повторные запросы стоят обмена
+    /// сообщениями с чужим приложением на каждой диктовке.
+    private static func enableManualAccessibility(_ application: AXUIElement) {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(application, &pid) == .success else { return }
+        guard !manualAccessibilityRequested.contains(pid) else { return }
+        manualAccessibilityRequested.insert(pid)
+        AXUIElementSetAttributeValue(application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    private static var manualAccessibilityRequested: Set<pid_t> = []
 }

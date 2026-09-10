@@ -77,6 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(Preferences.shared.showAppInTaskbar ? .regular : .accessory)
 
+        // Приложения на Chromium отдают сфокусированное поле только после
+        // запроса, и строят дерево не мгновенно. Запрос идёт при переключении
+        // на приложение, чтобы к моменту диктовки поле уже было видно.
+        ActiveApp.watchForAccessibilityPreparation()
+
         // До того, как окно истории покажет записи: просроченного человек
         // видеть не должен.
         let context = AppContainer.shared.mainContext
