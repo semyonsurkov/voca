@@ -239,11 +239,15 @@ struct SettingsView: View {
                 }
 
                 settingsGroup(title: "Термины") {
+                    let termsWork = !usesLocalModel || prefs.recognitionModel.supportsTerms
                     VStack(alignment: .leading, spacing: 8) {
                         TextField("Qwen, Voca, OpenSpec", text: $prefs.dictationTerms, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
                             .lineLimit(2...4)
-                        Text("Названия и термины, которые модель иначе подменяет похожим по звучанию словом. Разделяйте запятыми.")
+                            .disabled(!termsWork)
+                        Text(termsWork
+                             ? "Названия и термины, которые модель иначе подменяет похожим по звучанию словом. Разделяйте запятыми."
+                             : "\(prefs.recognitionModel.displayName) не принимает подсказку терминов: у модели нет такого входа. Словарь заработает на модели, которая его поддерживает.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

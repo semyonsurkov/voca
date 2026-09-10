@@ -189,7 +189,7 @@ enum ModelIntegrity {
 
     /// Файлы модели доходят до сотен мегабайт, поэтому хеш считается потоком,
     /// а не через чтение файла целиком в память.
-    private static func sha256(of url: URL) -> String? {
+    static func sha256(of url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()

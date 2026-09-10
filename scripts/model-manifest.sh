@@ -7,6 +7,7 @@
 #   ./scripts/model-manifest.sh parakeet     только модель диктовки
 #   ./scripts/model-manifest.sh qwen         только Qwen
 #   ./scripts/model-manifest.sh nemotron     только модель живого ввода
+#   ./scripts/model-manifest.sh gigaam       только GigaAM
 #
 # Первую копию новой модели скачать нечем: приложение не берёт модель без
 # манифеста. Порядок такой: собрать отладочную конфигурацию, запустить её с
@@ -17,6 +18,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RESOURCES="$REPO_ROOT/apps/macos/Resources"
 SPEECH_CACHE="$HOME/Library/Caches/qwen3-speech/models"
+# GigaAM лежит не в кеше speech-swift: пакет её не экспортирует, веса приходят
+# отдельным архивом, и каталогом распоряжается само приложение.
+VOCA_MODELS="$HOME/Library/Application Support/Voca/models"
 
 WHICH="${1:-all}"
 
@@ -67,10 +71,12 @@ case "$WHICH" in
   parakeet) generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s" ;;
   qwen)     generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit" ;;
   nemotron) generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit" ;;
+  gigaam)   generate gigaam "$VOCA_MODELS" "gigaam-v3" ;;
   all)
     generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s"
     generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit"
     generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit"
+    generate gigaam "$VOCA_MODELS" "gigaam-v3"
     ;;
-  *) echo "Неизвестная модель '$WHICH'. Допустимые: parakeet, qwen, nemotron, all" >&2; exit 1 ;;
+  *) echo "Неизвестная модель '$WHICH'. Допустимые: parakeet, qwen, nemotron, gigaam, all" >&2; exit 1 ;;
 esac

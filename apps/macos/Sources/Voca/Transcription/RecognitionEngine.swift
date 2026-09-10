@@ -6,6 +6,9 @@ import os
 
 actor RecognitionEngine {
     private var model: (any SpeechRecognitionModel)?
+    /// Модель со своим инференсом живёт отдельным полем: общего протокола
+    /// с моделями speech-swift у неё нет, а вычисления обе ведут здесь.
+    private var ownRuntime: GigaAMRecognizer?
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "Recognizer")
 
     func load(_ candidate: RecognitionModel, progress: @escaping @Sendable (Double) -> Void) async throws {
@@ -14,12 +17,21 @@ actor RecognitionEngine {
             model = try await ParakeetASRModel.fromPretrained(modelId: candidate.modelId, progressHandler: { fraction, _ in progress(fraction) })
         case .qwen06b:
             model = try await Qwen3ASRModel.fromPretrained(modelId: candidate.modelId, progressHandler: { fraction, _ in progress(fraction) })
+        case .gigaamV3:
+            // Модели speech-swift качает fromPretrained, у своей это делаем мы,
+            // чтобы вызывающая сторона не различала пути.
+            if !GigaAMInstall.isInstalled {
+                try await GigaAMInstall.download(progress: progress)
+            }
+            progress(1)
+            ownRuntime = try GigaAMRecognizer(modelDirectory: GigaAMInstall.modelDirectory.path)
         }
     }
 
     func unload() {
         if let manageable = model as? ModelMemoryManageable, manageable.isLoaded { manageable.unload() }
         model = nil
+        ownRuntime = nil
     }
 
     func transcribe(
@@ -29,6 +41,13 @@ actor RecognitionEngine {
         terms: String,
         leadingTrimSeconds: TimeInterval = 0
     ) async throws -> String {
+        if let ownRuntime {
+            return try transcribeWithOwnRuntime(
+                ownRuntime,
+                audioData: audioData,
+                candidate: candidate,
+                leadingTrimSeconds: leadingTrimSeconds)
+        }
         guard let recognizer = model else { throw TranscriptionError.localModelUnavailable("Модель выгружена") }
         var samples = try Self.decodeSamples(from: audioData, targetSampleRate: recognizer.inputSampleRate)
 
@@ -88,6 +107,36 @@ actor RecognitionEngine {
             throw TranscriptionError.silentRecording
         }
         return text
+    }
+
+    /// Путь модели со своим инференсом. Отличается от общего тем, что звук
+    /// приводится к частоте самой модели и подсказок она не принимает.
+    private func transcribeWithOwnRuntime(
+        _ recognizer: GigaAMRecognizer,
+        audioData: Data,
+        candidate: RecognitionModel,
+        leadingTrimSeconds: TimeInterval
+    ) throws -> String {
+        var samples = try Self.decodeSamples(from: audioData, targetSampleRate: AudioFormat.sampleRate)
+        let trim = Int(leadingTrimSeconds * Double(AudioFormat.sampleRate))
+        if trim > 0, trim < samples.count { samples.removeFirst(trim) }
+        guard !samples.isEmpty else { throw TranscriptionError.silentRecording }
+
+        let started = CFAbsoluteTimeGetCurrent()
+        let text: String
+        do {
+            text = try recognizer.transcribe(samples: samples, sampleRate: AudioFormat.sampleRate)
+        } catch {
+            throw TranscriptionError.localModelUnavailable(error.localizedDescription)
+        }
+        let elapsed = CFAbsoluteTimeGetCurrent() - started
+        let duration = Double(samples.count) / Double(AudioFormat.sampleRate)
+        let rtf = duration > 0 ? elapsed / duration : 0
+        logger.notice("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))")
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw TranscriptionError.silentRecording }
+        return trimmed
     }
 
     private static func looksLikeEcho(of context: String, in text: String) -> Bool {

@@ -62,7 +62,12 @@ final class SpeechRecognizer: ObservableObject {
     }
 
     nonisolated func cacheDirectory(for candidate: RecognitionModel) throws -> URL {
-        try HuggingFaceDownloader.getCacheDirectory(for: candidate.modelId)
+        // Модель со своим инференсом лежит не в кеше HuggingFace: её веса
+        // приходят архивом, и каталогом распоряжается приложение. Остальное
+        // (проверка установки, размер, удаление, сверка сумм) отсюда работает
+        // одинаково для всех моделей.
+        if candidate.usesOwnRuntime { return GigaAMInstall.modelDirectory }
+        return try HuggingFaceDownloader.getCacheDirectory(for: candidate.modelId)
     }
 
     // MARK: - Загрузка

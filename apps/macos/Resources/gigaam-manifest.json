@@ -1,0 +1,12 @@
+{
+  "algorithm": "sha256",
+  "directory": "gigaam-v3",
+  "files": {
+    "v3_e2e_rnnt.yaml": "347037fe1858939df203f7195a36ad6d20995a3d8d3ae736cf501b082a246967",
+    "v3_e2e_rnnt_decoder.onnx": "a0f27fd86246d57cbe2c7138f3355591fd039e3e1015fd4ff2fd2d3d2d4d319d",
+    "v3_e2e_rnnt_encoder.onnx": "dbea5c6158413e34b3707b99b65ec394c63cbd32da4164311f86dd65f86563d6",
+    "v3_e2e_rnnt_joint.onnx": "8bf573aca80d99ca4226aa0f9d43398998280ec505705955b5c6d92238b3e6d5",
+    "v3_e2e_rnnt_tokenizer.model": "828c12c991019eef952a960661f25a92d6ad279591e2ea466b4aeddf1d20a18a"
+  },
+  "model": "gigaam"
+}

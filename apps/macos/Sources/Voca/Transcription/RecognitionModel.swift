@@ -11,6 +11,9 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
     case parakeetV3
     /// Точнее на смешанной речи, считает на GPU через MLX.
     case qwen06b
+    /// Самая быстрая на русском, ставит пунктуацию и заглавные сама.
+    /// Работает не через speech-swift, а своим инференсом на onnxruntime.
+    case gigaamV3
 
     static let `default` = RecognitionModel.parakeetV3
 
@@ -24,6 +27,9 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         switch self {
         case .parakeetV3: return "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s"
         case .qwen06b: return "mlx-community/Qwen3-ASR-0.6B-5bit"
+        // Не репозиторий HuggingFace: веса приходят архивом с релиза,
+        // каталогом распоряжается GigaAMInstall.
+        case .gigaamV3: return GigaAMInstall.directoryName
         }
     }
 
@@ -31,6 +37,7 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         switch self {
         case .parakeetV3: return "Parakeet TDT 0.6B v3"
         case .qwen06b: return "Qwen3-ASR 0.6B"
+        case .gigaamV3: return "GigaAM v3"
         }
     }
 
@@ -39,6 +46,7 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         switch self {
         case .parakeetV3: return 460 * 1024 * 1024
         case .qwen06b: return 700 * 1024 * 1024
+        case .gigaamV3: return 325 * 1024 * 1024
         }
     }
 
@@ -48,6 +56,8 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         switch self {
         case .parakeetV3: return 117
         case .qwen06b: return 70
+        // Замер на контрольной записи: 0.07 с на 5.44 с речи.
+        case .gigaamV3: return 80
         }
     }
 
@@ -55,6 +65,7 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         switch self {
         case .parakeetV3: return "25 европейских языков, включая русский"
         case .qwen06b: return "52 языка, включая русский"
+        case .gigaamV3: return "русский; английские вкрапления, но не сплошная английская речь"
         }
     }
 
@@ -63,6 +74,7 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         switch self {
         case .parakeetV3: return "Самая быстрая, считает на Neural Engine"
         case .qwen06b: return "Точнее на речи, где русский смешан с английским"
+        case .gigaamV3: return "Самая быстрая на русском, сама ставит пунктуацию и заглавные"
         }
     }
 
@@ -85,6 +97,9 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
             // Подсказка уходит в промпт текстом «language <код>» и ничего не
             // запрещает, поэтому список не нужен и не поддерживается.
             return code
+        case .gigaamV3:
+            // Модель обучена на русском и входа для языка не имеет.
+            return nil
         }
     }
 
@@ -98,7 +113,7 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
     /// Пунктуацию модель ставит сама, просить её не нужно.
     func contextPrompt(terms: String) -> String? {
         switch self {
-        case .parakeetV3:
+        case .parakeetV3, .gigaamV3:
             return nil
         case .qwen06b:
             let cleaned = terms.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,15 +121,35 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         }
     }
 
+    /// Принимает ли модель подсказку терминов.
+    ///
+    /// У Parakeet и GigaAM входа для контекстной подсказки нет вовсе, и
+    /// настройки обязаны говорить об этом прямо: иначе человек заполняет
+    /// словарь и ждёт от него действия, которого не будет.
+    var supportsTerms: Bool { contextPrompt(terms: "проверка") != nil }
+
     var manifestName: String {
         switch self {
         case .parakeetV3: return "parakeet-manifest"
         case .qwen06b: return "qwen-manifest"
+        case .gigaamV3: return "gigaam-manifest"
         }
     }
 
     /// Каталог кеша, куда библиотека кладёт веса этой модели.
     var cacheDirectoryName: String {
         modelId.replacingOccurrences(of: "/", with: "--")
+    }
+
+    /// Работает ли модель своим инференсом вместо speech-swift.
+    ///
+    /// Отличает не саму модель, а путь: загрузка весов, каталог и подъём
+    /// в память у своего инференса устроены иначе, и вызывающий код обязан
+    /// выбрать нужный.
+    var usesOwnRuntime: Bool {
+        switch self {
+        case .parakeetV3, .qwen06b: return false
+        case .gigaamV3: return true
+        }
     }
 }
