@@ -25,8 +25,8 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
     /// выигрыш в пределах шума, а пять бит дают 1,74%.
     var modelId: String {
         switch self {
-        case .parakeetV3: return "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s"
-        case .qwen06b: return "mlx-community/Qwen3-ASR-0.6B-5bit"
+        case .parakeetV3: return RecognitionDefaults.parakeetModelId
+        case .qwen06b: return RecognitionDefaults.qwenModelId
         // Не репозиторий HuggingFace: веса приходят архивом с релиза,
         // каталогом распоряжается GigaAMInstall.
         case .gigaamV3: return GigaAMInstall.directoryName

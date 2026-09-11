@@ -9,4 +9,4 @@
 | [0001](0001-apple-silicon-only-and-fluidaudio-0-15.md) | принято | Сборка только под arm64 и переход на FluidAudio 0.15.6; почему `ARCHS` приходится передавать аргументом `xcodebuild`, а не только через `project.yml` |
 | [0002](0002-speech-swift-and-macos-15.md) | принято | Замена FluidAudio на `soniqo/speech-swift`, порог macOS 15 и цена этой зависимости; почему выбор модели без неё оказывался пустым |
 | [0003](0003-serialized-recognition-and-shared-capture.md) | принято | Последовательное распознавание вне UI, общий захват и проверка владения полем |
-| [0004](0004-gigaam-and-default-model.md) | принято | GigaAM v3 своим инференсом на onnxruntime; почему модель по умолчанию пока не меняется и чего не хватает замеру |
+| [0004](0004-gigaam-own-inference-default-unchanged.md) | принято | GigaAM v3 своим инференсом на onnxruntime; почему модель по умолчанию пока не меняется и чего не хватает замеру |

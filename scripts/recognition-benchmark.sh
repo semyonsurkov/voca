@@ -20,7 +20,12 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$REPO_ROOT/apps/macos"
 DERIVED_DATA="$APP_DIR/build"
-TOOL="$DERIVED_DATA/Build/Products/Debug/voca-benchmark"
+# Release, а не Debug: в Debug наш собственный декодер GigaAM компилируется
+# без оптимизаций, тогда как у Parakeet вычисления уходят в CoreML, а у Qwen
+# в ядра Metal, которым это почти безразлично. На Debug сравнение скорости
+# получалось нечестным, а числа не описывали то, что собирается людям.
+CONFIGURATION="${VOCA_BENCHMARK_CONFIG:-Release}"
+TOOL="$DERIVED_DATA/Build/Products/$CONFIGURATION/voca-benchmark"
 SET_DIR="${VOCA_BENCHMARK_SET:-$REPO_ROOT/benchmark/recordings}"
 
 fail() { printf '\033[31mОшибка:\033[0m %s\n' "$1" >&2; exit 1; }
@@ -28,20 +33,29 @@ info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
 
 [ -d "$SET_DIR" ] || fail "каталог набора не найден: $SET_DIR"
 
+# Цель замера линкует ту же библиотеку, что и приложение, поэтому и готовится
+# она тем же кодом: вторая сборочная тропа мимо сверки суммы означала бы, что
+# подменённую библиотеку соберут и загрузят молча.
+# shellcheck source=lib/onnxruntime.sh
+. "$REPO_ROOT/scripts/lib/onnxruntime.sh"
+ensure_onnxruntime
+
 MODELS=("$@")
 [ ${#MODELS[@]} -eq 0 ] && MODELS=(gigaam parakeet qwen)
 
-info "собираю инструмент замера"
+BUILD_LOG="$DERIVED_DATA/benchmark-build.log"
+info "собираю инструмент замера ($CONFIGURATION)"
+mkdir -p "$DERIVED_DATA"
 ( cd "$APP_DIR" && xcodegen generate >/dev/null )
 ( cd "$APP_DIR" && xcodebuild \
     -project Voca.xcodeproj \
     -scheme VocaBenchmark \
-    -configuration Debug \
+    -configuration "$CONFIGURATION" \
     -derivedDataPath "$DERIVED_DATA" \
     ARCHS=arm64 \
     ONLY_ACTIVE_ARCH=YES \
     -skipPackagePluginValidation \
-    build >/dev/null ) || fail "инструмент замера не собрался"
+    build >"$BUILD_LOG" 2>&1 ) || fail "инструмент замера не собрался, журнал: $BUILD_LOG"
 
 [ -x "$TOOL" ] || fail "сборка прошла, но инструмент не найден: $TOOL"
 

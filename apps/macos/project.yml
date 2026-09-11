@@ -132,6 +132,9 @@ targets:
           # распознаватель по готовому каталогу.
           - GigaAMInstall.swift
       - path: Sources/Voca/Audio/AudioFormat.swift
+      # Идентификаторы весов и параметры декодирования общие с приложением:
+      # замер обязан мерить ту конфигурацию, которая стоит у людей.
+      - path: Sources/Voca/Transcription/RecognitionDefaults.swift
     dependencies:
       - package: SpeechSwift
         product: ParakeetASR

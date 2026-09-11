@@ -16,19 +16,13 @@ enum GigaAMInstall {
     /// Сумма архива целиком. Файлы внутри дополнительно сверяются с манифестом
     /// после распаковки.
     static let archiveSHA256 = "e5a75ab56ab6d3f3a70ab17dd1ce858fe8180597963839dc806014447483224c"
-    static let directoryName = "gigaam-v3"
-
     private static let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "GigaAM")
 
-    /// Каталог моделей, которыми распоряжается приложение.
-    static var modelsDirectory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("Voca/models", isDirectory: true)
-    }
-
-    static var modelDirectory: URL {
-        modelsDirectory.appendingPathComponent(directoryName, isDirectory: true)
-    }
+    // Путь живёт в GigaAMLocation: его же читает инструмент замера, которому
+    // весь остальной установщик не нужен.
+    static var directoryName: String { GigaAMLocation.directoryName }
+    static var modelsDirectory: URL { GigaAMLocation.modelsDirectory }
+    static var modelDirectory: URL { GigaAMLocation.modelDirectory }
 
     /// Модель считается установленной, когда на месте все файлы из манифеста.
     /// Сами суммы сверяет `ModelIntegrity` перед загрузкой в память.
@@ -64,6 +58,10 @@ enum GigaAMInstall {
             throw TranscriptionError.localModelUnavailable("не посчиталась сумма скачанного архива GigaAM")
         }
         guard actual == archiveSHA256 else {
+            // Человеку сумма не нужна, а чинится расхождение обновлением
+            // archiveSHA256, поэтому фактическое значение идёт в журнал:
+            // иначе его пришлось бы считать отдельной командой руками.
+            logger.error("сумма архива GigaAM не совпала: ожидалась \(archiveSHA256, privacy: .public), получена \(actual, privacy: .public)")
             // Не modelIntegrityFailed: его текст обещает, что модель удалена и
             // её надо загрузить заново, а здесь ничего не устанавливалось и
             // повторная загрузка даст тот же результат. Сумма закреплена в
@@ -108,6 +106,9 @@ enum GigaAMInstall {
         // на диск как «архив» и провалились бы на сверке суммы, показав
         // человеку разговор про целостность вместо разговора про сеть.
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            // Файл уже лежит во временном каталоге и передан нам во владение:
+            // на успешном пути он уезжает moveItem, здесь его убираем сами.
+            try? FileManager.default.removeItem(at: temporary)
             throw TranscriptionError.localModelUnavailable("не удалось скачать архив GigaAM: ответ \(http.statusCode) от \(url.host ?? "источника")")
         }
         if FileManager.default.fileExists(atPath: destination.path) {

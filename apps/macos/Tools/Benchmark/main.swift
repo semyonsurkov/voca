@@ -16,7 +16,10 @@ import Foundation
 @preconcurrency import ParakeetASR
 @preconcurrency import Qwen3ASR
 
-let sampleRate = 16_000
+/// Частота берётся из AudioFormat, а не заводится здесь: тип для того и
+/// существует, что она уже задавалась несколькими независимыми литералами,
+/// и расхождение с признаками GigaAM не поймала бы ни сборка, ни тест.
+let sampleRate = AudioFormat.sampleRate
 
 struct Recording {
     let name: String
@@ -28,6 +31,10 @@ struct Recording {
 /// слов эталона. Стандартная метрика для распознавания речи.
 func wordErrorRate(reference: [String], hypothesis: [String]) -> Double {
     guard !reference.isEmpty else { return hypothesis.isEmpty ? 0 : 1 }
+    // Пустая расшифровка это удаление всех слов эталона, то есть ошибка
+    // целиком. Без этого выхода цикл ниже разворачивался в диапазон 1...0 и
+    // ронял весь прогон ровно на том случае, ради которого замер и нужен.
+    guard !hypothesis.isEmpty else { return 1 }
     var previous = Array(0...hypothesis.count)
     var current = [Int](repeating: 0, count: hypothesis.count + 1)
     for i in 1...reference.count {
@@ -85,10 +92,9 @@ struct QwenModel: BenchmarkModel {
     let name = "qwen"
     let model: Qwen3ASRModel
     func transcribe(_ samples: [Float]) throws -> String {
-        var options = Qwen3DecodingOptions()
-        options.language = "ru"
-        options.repetitionPenalty = 1.15
-        options.noRepeatNgramSize = 3
+        // Те же параметры, что в приложении: иначе замер мерил бы чужую
+        // настройку и не описывал бы то, что получает человек.
+        let options = RecognitionDefaults.qwenOptions(language: "ru", context: nil)
         return model.transcribe(audio: samples, sampleRate: sampleRate, options: options)
     }
 }
@@ -105,15 +111,12 @@ func makeModel(_ requested: String) async throws -> BenchmarkModel {
     switch requested {
     case "parakeet":
         return ParakeetModel(model: try await ParakeetASRModel.fromPretrained(
-            modelId: "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s", progressHandler: { _, _ in }))
+            modelId: RecognitionDefaults.parakeetModelId, progressHandler: { _, _ in }))
     case "qwen":
         return QwenModel(model: try await Qwen3ASRModel.fromPretrained(
-            modelId: "mlx-community/Qwen3-ASR-0.6B-5bit", progressHandler: { _, _ in }))
+            modelId: RecognitionDefaults.qwenModelId, progressHandler: { _, _ in }))
     case "gigaam":
-        let directory = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Voca/models/gigaam-v3", isDirectory: true)
-        return GigaAMModel(recognizer: try GigaAMRecognizer(modelDirectory: directory.path))
+        return GigaAMModel(recognizer: try GigaAMRecognizer(modelDirectory: GigaAMLocation.modelDirectory.path))
     default:
         throw BenchmarkError.unknownModel(requested)
     }
@@ -150,57 +153,72 @@ guard arguments.count >= 2 else {
 
 let setDirectory = URL(fileURLWithPath: arguments[0])
 let requestedModels = Array(arguments.dropFirst())
+let knownModels = ["parakeet", "qwen", "gigaam"]
 
-let recordings = try loadRecordings(from: setDirectory)
-guard !recordings.isEmpty else { throw BenchmarkError.noRecordings(setDirectory.path) }
-
-print("набор: \(recordings.count) записей из \(setDirectory.path)\n")
-
-var summary: [(model: String, wer: Double, seconds: Double, audio: Double)] = []
-
-for requested in requestedModels {
-    let model = try await makeModel(requested)
-    print("── \(model.name) ─────────────────────────────")
-
-    var totalReferenceWords = 0
-    var totalErrors = 0.0
-    var totalTime = 0.0
-    var totalAudio = 0.0
-
-    for recording in recordings {
-        let samples = try AudioFileLoader.load(url: recording.audio, targetSampleRate: sampleRate)
-        let started = Date()
-        let text = try model.transcribe(samples)
-        let elapsed = -started.timeIntervalSinceNow
-
-        let reference = normalize(recording.reference)
-        let hypothesis = normalize(text)
-        let rate = wordErrorRate(reference: reference, hypothesis: hypothesis)
-        let audioSeconds = Double(samples.count) / Double(sampleRate)
-
-        totalReferenceWords += reference.count
-        totalErrors += rate * Double(reference.count)
-        totalTime += elapsed
-        totalAudio += audioSeconds
-
-        // Имя выравнивается средствами Swift: %s в printf считает байты,
-        // и кириллица в имени файла ломала бы и ширину, и сам вывод.
-        let label = recording.name.padding(toLength: max(recording.name.count, 24), withPad: " ", startingAt: 0)
-        print("  \(label)  " + String(format: "WER %5.1f%%  %.2fs на %.2fs речи", rate * 100, elapsed, audioSeconds))
-        if rate > 0 {
-            print("      эталон:  \(recording.reference)")
-            print("      получено: \(text)")
-        }
+do {
+    if let unknown = requestedModels.first(where: { !knownModels.contains($0) }) {
+        throw BenchmarkError.unknownModel(unknown)
     }
 
-    let averageWER = totalReferenceWords > 0 ? totalErrors / Double(totalReferenceWords) : 0
-    summary.append((model.name, averageWER, totalTime, totalAudio))
-    print(String(format: "  итого: WER %.1f%%, RTF %.3f\n", averageWER * 100, totalAudio > 0 ? totalTime / totalAudio : 0))
-}
+    let recordings = try loadRecordings(from: setDirectory)
+    guard !recordings.isEmpty else { throw BenchmarkError.noRecordings(setDirectory.path) }
 
-print("── сводка ───────────────────────────────")
-for row in summary.sorted(by: { $0.wer < $1.wer }) {
-    let label = row.model.padding(toLength: 10, withPad: " ", startingAt: 0)
-    print("  \(label) " + String(format: "WER %5.1f%%   RTF %.3f", row.wer * 100,
-                                  row.audio > 0 ? row.seconds / row.audio : 0))
+    print("набор: \(recordings.count) записей из \(setDirectory.path)\n")
+
+    var summary: [(model: String, wer: Double, seconds: Double, audio: Double)] = []
+
+    for requested in requestedModels {
+        let model = try await makeModel(requested)
+        print("── \(model.name) ─────────────────────────────")
+
+        var totalReferenceWords = 0
+        var totalErrors = 0.0
+        var totalTime = 0.0
+        var totalAudio = 0.0
+
+        for recording in recordings {
+            let samples = try AudioFileLoader.load(url: recording.audio, targetSampleRate: sampleRate)
+            let started = Date()
+            let text = try model.transcribe(samples)
+            let elapsed = -started.timeIntervalSinceNow
+
+            let reference = normalize(recording.reference)
+            let hypothesis = normalize(text)
+            let rate = wordErrorRate(reference: reference, hypothesis: hypothesis)
+            let audioSeconds = Double(samples.count) / Double(sampleRate)
+
+            totalReferenceWords += reference.count
+            totalErrors += rate * Double(reference.count)
+            totalTime += elapsed
+            totalAudio += audioSeconds
+
+            // Имя выравнивается средствами Swift: %s в printf считает байты,
+            // и кириллица в имени файла ломала бы и ширину, и сам вывод.
+            // Дополняется вручную: padding(toLength:) меряет в кодовых единицах
+            // UTF-16, а count в символах, и на составных символах они расходятся.
+            let label = recording.name + String(repeating: " ", count: max(0, 24 - recording.name.count))
+            print("  \(label)  " + String(format: "WER %5.1f%%  %.2fs на %.2fs речи", rate * 100, elapsed, audioSeconds))
+            if rate > 0 {
+                print("      эталон:  \(recording.reference)")
+                print("      получено: \(text)")
+            }
+        }
+
+        let averageWER = totalReferenceWords > 0 ? totalErrors / Double(totalReferenceWords) : 0
+        summary.append((model.name, averageWER, totalTime, totalAudio))
+        print(String(format: "  итого: WER %.1f%%, RTF %.3f\n", averageWER * 100, totalAudio > 0 ? totalTime / totalAudio : 0))
+    }
+
+    print("── сводка ───────────────────────────────")
+    for row in summary.sorted(by: { $0.wer < $1.wer }) {
+        let label = row.model + String(repeating: " ", count: max(0, 10 - row.model.count))
+        print("  \(label) " + String(format: "WER %5.1f%%   RTF %.3f", row.wer * 100,
+                                      row.audio > 0 ? row.seconds / row.audio : 0))
+    }
+} catch {
+    // Без этого обрамления ошибка на верхнем уровне падает трапом рантайма,
+    // а написанные тексты про неизвестную модель и пустой набор человек не
+    // увидит никогда.
+    FileHandle.standardError.write(Data("ошибка: \(error.localizedDescription)\n".utf8))
+    exit(1)
 }
