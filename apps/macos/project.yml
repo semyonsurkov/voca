@@ -117,6 +117,38 @@ targets:
         embed: true
         codeSign: true
 
+  # Замер качества распознавания. Отдельная цель, а не часть приложения:
+  # инструменту нужны те же модели, но не нужен интерфейс, история и звук.
+  VocaBenchmark:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Tools/Benchmark
+      - path: Sources/Voca/Transcription/GigaAM
+        excludes:
+          - OnnxRuntime-Bridging.h
+          # Установщик модели живёт в приложении: ему нужны манифесты,
+          # ошибки и перечисление моделей, а замеру нужен только сам
+          # распознаватель по готовому каталогу.
+          - GigaAMInstall.swift
+      - path: Sources/Voca/Audio/AudioFormat.swift
+    dependencies:
+      - package: SpeechSwift
+        product: ParakeetASR
+      - package: SpeechSwift
+        product: Qwen3ASR
+      - framework: vendor/onnxruntime/lib/libonnxruntime.1.dylib
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: voca-benchmark
+        SWIFT_STRICT_CONCURRENCY: complete
+        CODE_SIGN_IDENTITY: "-"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Voca/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
+        LD_RUNPATH_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
+
   VocaCoreTests:
     type: bundle.unit-test
     platform: macOS
@@ -153,6 +185,10 @@ targets:
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
 
 schemes:
+  VocaBenchmark:
+    build:
+      targets:
+        VocaBenchmark: all
   VocaCoreTests:
     build:
       targets:
