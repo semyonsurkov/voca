@@ -73,9 +73,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var onboardingObserver: NSObjectProtocol?
     private var toggleHistoryObserver: NSObjectProtocol?
+    private var windowKeyObserver: NSObjectProtocol?
+    private var windowCloseObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(Preferences.shared.showAppInTaskbar ? .regular : .accessory)
+        // Иконку в Док возвращает первое открытое окно, см. observeDockPresence.
+        NSApp.setActivationPolicy(.accessory)
+        observeDockPresence()
 
         // Приложения на Chromium отдают сфокусированное поле только после
         // запроса, и строят дерево не мгновенно. Запрос идёт при переключении
@@ -177,6 +181,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+    }
+
+    /// Иконка в Доке живёт, пока открыто хоть одно окно, как у Muesli: с
+    /// закрытием последнего окна Voca остаётся работать в строке меню, а
+    /// горящая иконка без окон выглядела бы так, будто закрытие не сработало.
+    private func observeDockPresence() {
+        windowKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            // Notification не Sendable и в изоляцию главного актора не
+            // передаётся, поэтому окно ищется по идентификатору.
+            let windowID = (notification.object as AnyObject?).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                guard let window = NSApp.windows.first(where: { ObjectIdentifier($0) == windowID }),
+                      Self.isAppWindow(window),
+                      Preferences.shared.showAppInTaskbar,
+                      NSApp.activationPolicy() != .regular else { return }
+                NSApp.setActivationPolicy(.regular)
+            }
+        }
+        windowCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            let closingID = (notification.object as AnyObject?).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                guard let closing = NSApp.windows.first(where: { ObjectIdentifier($0) == closingID }),
+                      Self.isAppWindow(closing) else { return }
+                // На willClose закрываемое окно ещё видимо, поэтому оно
+                // исключается из проверки явно.
+                let othersOpen = NSApp.windows.contains {
+                    $0 !== closing && $0.isVisible && Self.isAppWindow($0)
+                }
+                if !othersOpen {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+        }
+    }
+
+    /// Окна с заголовком: главное, настройки, онбординг. Флоу-бар и окно
+    /// строки меню это панели, они Док не держат.
+    private static func isAppWindow(_ window: NSWindow) -> Bool {
+        window.styleMask.contains(.titled) && !(window is NSPanel)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
