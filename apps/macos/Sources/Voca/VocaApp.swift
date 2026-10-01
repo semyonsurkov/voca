@@ -78,8 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         observeDockPresence()
-        // По факту, а не вслепую: SwiftUI мог показать окно ещё до того, как
-        // подписка на didBecomeKey начала слушать.
+        // Политика выставляется по уже открытым окнам: SwiftUI мог показать
+        // окно до того, как подписка на didBecomeKey начала слушать.
         Self.syncDockPresence(excluding: nil)
 
         // Приложения на Chromium отдают сфокусированное поле только после
@@ -202,9 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       Preferences.shared.showAppInTaskbar,
                       NSApp.activationPolicy() != .regular else { return }
                 NSApp.setActivationPolicy(.regular)
-                // Приложение уже активно, а строка меню при смене политики у
-                // активного приложения не перерисовывается и остаётся чужой,
-                // пока не переключиться туда и обратно.
+                // Страховка, ещё не подтверждённая запуском: у активного
+                // приложения строка меню при смене политики может остаться
+                // чужой. Если проверка покажет, что без вызова всё работает,
+                // строку стоит убрать.
                 NSApp.activate()
             }
         }
