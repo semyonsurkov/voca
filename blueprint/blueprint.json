@@ -23,13 +23,17 @@
       "src": "design/mockups/index.html"
     },
     {
-      "id": "plan",
-      "title": "План",
+      "id": "mvp",
+      "title": "MVP",
       "type": "markdown",
       "docs": [
         {
-          "path": "TODO.md",
+          "path": "docs/roadmap.md",
           "collapsed": false
+        },
+        {
+          "path": "IDEAS.md",
+          "collapsed": true
         }
       ]
     }

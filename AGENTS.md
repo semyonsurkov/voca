@@ -12,7 +12,8 @@
 - Хранилище: SwiftData, база истории лежит в контейнере приложения с правами 700 на каталог и 600 на
   файлы
 - Распознавание: пакет `soniqo/speech-swift`, модели Parakeet TDT v3, Qwen3-ASR 0.6B и потоковая
-  Nemotron, каждая с манифестом контрольных сумм в бандле
+  Nemotron, плюс GigaAM v3 на своём рантайме поверх onnxruntime, каждая с манифестом контрольных
+  сумм в бандле
 - Целевая платформа: только Apple Silicon, минимум macOS 15
 - В репозитории также лежат `apps/desktop` (клиент под Windows на Tauri) и `supabase`; работа
   сейчас идёт по `apps/macos`
@@ -30,7 +31,8 @@
 ## Процесс
 
 - Ведётся через: OpenSpec
-- Трекер задач: `openspec/changes/`, отдельного внешнего трекера нет
+- План: этапы MVP по порядку в `docs/roadmap.md`, идеи без порядка в `IDEAS.md`, текущий этап
+  ведётся change в `openspec/changes/`, отдельного внешнего трекера нет
 - Артефакты изменения лежат в `openspec/changes/<id>/`, порядок работы задают скиллы
   `openspec-propose`, `openspec-apply-change` и `openspec-archive-change`
 - Закрытый пункт `tasks.md` коммитится отдельно и уходит на ревью через `/check`
