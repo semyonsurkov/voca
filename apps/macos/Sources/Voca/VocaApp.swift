@@ -63,7 +63,7 @@ private struct MenuBarIcon: View {
             .accessibilityLabel("Voca")
             .onReceive(NotificationCenter.default.publisher(for: .vocaOpenMainWindow)) { _ in
                 openWindow(id: "main")
-                NSApp.activate()
+                NSApp.activateShowingWindow()
             }
     }
 }
@@ -73,13 +73,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var onboardingObserver: NSObjectProtocol?
     private var toggleHistoryObserver: NSObjectProtocol?
-    private var windowKeyObserver: NSObjectProtocol?
+    private var windowVisibilityObserver: NSObjectProtocol?
     private var windowCloseObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         observeDockPresence()
         // Политика выставляется по уже открытым окнам: SwiftUI мог показать
-        // окно до того, как подписка на didBecomeKey начала слушать.
+        // окно до того, как подписка на видимость окон начала слушать.
         Self.syncDockPresence(excluding: nil)
 
         // Приложения на Chromium отдают сфокусированное поле только после
@@ -134,14 +134,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         guard let main, main.isVisible else {
             showHistory()
-            NSApp.activate()
+            NSApp.activateShowingWindow()
             return
         }
         if NSApp.isActive, main.isKeyWindow {
             main.close()
         } else {
             showHistory()
-            NSApp.activate()
+            NSApp.activateShowingWindow()
             main.makeKeyAndOrderFront(nil)
         }
     }
@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.setContentSize(NSSize(width: 520, height: 590))
         window.center()
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        NSApp.activateShowingWindow()
         onboardingWindow = window
 
         onboardingObserver = NotificationCenter.default.addObserver(
@@ -188,8 +188,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// закрытием последнего окна Voca остаётся работать в строке меню, а
     /// горящая иконка без окон выглядела бы так, будто закрытие не сработало.
     private func observeDockPresence() {
-        windowKeyObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification,
+        windowVisibilityObserver = NotificationCenter.default.addObserver(
+            // Видимость, а не фокус: окно, открытое из флоу-бара или строки
+            // меню, появляется на экране, но ключевым становится не всегда, и
+            // по didBecomeKey иконка в такой момент не возвращалась.
+            forName: NSWindow.didChangeOcclusionStateNotification,
             object: nil,
             queue: .main
         ) { notification in
@@ -199,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 guard let window = NSApp.windows.first(where: { ObjectIdentifier($0) == windowID }),
                       Self.isAppWindow(window),
+                      window.occlusionState.contains(.visible),
                       Preferences.shared.showAppInTaskbar,
                       NSApp.activationPolicy() != .regular else { return }
                 NSApp.setActivationPolicy(.regular)
@@ -261,5 +265,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         NotificationCenter.default.post(name: .vocaOpenMainWindow, object: nil)
         return false
+    }
+}
+
+extension NSApplication {
+    /// Активация под показ окна. Политика меняется до активации: приложение
+    /// без иконки в Доке активируется по просьбе из флоу-бара или строки меню
+    /// не всегда, и окно оставалось за чужими окнами без иконки в Доке.
+    @MainActor
+    func activateShowingWindow() {
+        if Preferences.shared.showAppInTaskbar {
+            setActivationPolicy(.regular)
+        }
+        activate()
     }
 }

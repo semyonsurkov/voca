@@ -209,7 +209,7 @@ struct FlowBarView: View {
                 // showSettingsWindow: selector is dead on macOS 14+ —
                 // the openSettings environment action is the supported way
                 openWindow(id: "main")
-                NSApp.activate()
+                NSApp.activateShowingWindow()
                 openSettings()
             } label: {
                 Image(systemName: "gearshape")
