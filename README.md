@@ -66,4 +66,4 @@ log stream --predicate 'subsystem == "com.semyonsurkov.voca"' --style compact
 
 Код под MIT, см. [LICENSE](LICENSE). О найденных уязвимостях пишите по адресу из [SECURITY.md](SECURITY.md).
 
-Модели распознавания лицензируются отдельно и загружаются на машину пользователя из HuggingFace. `Qwen3-ASR-0.6B` под Apache-2.0 от Alibaba Cloud. `parakeet-tdt-0.6b-v3` и `nemotron-3.5-asr-streaming-0.6b` созданы NVIDIA, первая под CC-BY-4.0, вторая под OpenMDW-1.1, обе требуют указания авторства. Все три допускают коммерческое использование. Подробности и открытый вопрос по лицензии конвертации Parakeet в [docs/dependencies.md](docs/dependencies.md).
+Модели распознавания лицензируются отдельно и загружаются на машину пользователя из HuggingFace. `Qwen3-ASR-0.6B` под Apache-2.0 от Alibaba Cloud. `parakeet-tdt-0.6b-v3` и `nemotron-3.5-asr-streaming-0.6b` созданы NVIDIA, первая под CC-BY-4.0, вторая под OpenMDW-1.1, обе требуют указания авторства. `GigaAM v3` от SberDevices под MIT. Все четыре допускают коммерческое использование. Подробности, включая лицензии конвертированных весов, в [docs/dependencies.md](docs/dependencies.md).
