@@ -77,9 +77,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowCloseObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Иконку в Док возвращает первое открытое окно, см. observeDockPresence.
-        NSApp.setActivationPolicy(.accessory)
         observeDockPresence()
+        // По факту, а не вслепую: SwiftUI мог показать окно ещё до того, как
+        // подписка на didBecomeKey начала слушать.
+        Self.syncDockPresence(excluding: nil)
 
         // Приложения на Chromium отдают сфокусированное поле только после
         // запроса, и строят дерево не мгновенно. Запрос идёт при переключении
@@ -201,6 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       Preferences.shared.showAppInTaskbar,
                       NSApp.activationPolicy() != .regular else { return }
                 NSApp.setActivationPolicy(.regular)
+                // Приложение уже активно, а строка меню при смене политики у
+                // активного приложения не перерисовывается и остаётся чужой,
+                // пока не переключиться туда и обратно.
+                NSApp.activate()
             }
         }
         windowCloseObserver = NotificationCenter.default.addObserver(
@@ -214,14 +219,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       Self.isAppWindow(closing) else { return }
                 // На willClose закрываемое окно ещё видимо, поэтому оно
                 // исключается из проверки явно.
-                let othersOpen = NSApp.windows.contains {
-                    $0 !== closing && $0.isVisible && Self.isAppWindow($0)
-                }
-                if !othersOpen {
-                    NSApp.setActivationPolicy(.accessory)
-                }
+                Self.syncDockPresence(excluding: closing)
             }
         }
+    }
+
+    private static func syncDockPresence(excluding closing: NSWindow?) {
+        // Свёрнутое окно невидимо, но открыто: без иконки в Доке пропала бы
+        // и его плитка, и вернуть окно можно было бы только из строки меню.
+        let hasWindow = NSApp.windows.contains {
+            $0 !== closing && ($0.isVisible || $0.isMiniaturized) && isAppWindow($0)
+        }
+        NSApp.setActivationPolicy(hasWindow && Preferences.shared.showAppInTaskbar ? .regular : .accessory)
     }
 
     /// Окна с заголовком: главное, настройки, онбординг. Флоу-бар и окно
