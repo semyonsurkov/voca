@@ -1,0 +1,37 @@
+{
+  "title": "Voca",
+  "port": 5191,
+  "tabs": [
+    {
+      "id": "architecture",
+      "title": "Архитектура",
+      "type": "excalidraw",
+      "file": "docs/architecture.excalidraw",
+      "docs": [
+        "docs/agents/domain.md",
+        "docs/dependencies.md",
+        "docs/adr/README.md",
+        "docs/security-data-map.md",
+        "docs/security-permissions.md",
+        "docs/security-threat-model.md"
+      ]
+    },
+    {
+      "id": "mockups",
+      "title": "Макеты",
+      "type": "frame",
+      "src": "design/mockups/index.html"
+    },
+    {
+      "id": "plan",
+      "title": "План",
+      "type": "markdown",
+      "docs": [
+        {
+          "path": "TODO.md",
+          "collapsed": false
+        }
+      ]
+    }
+  ]
+}

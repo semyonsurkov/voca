@@ -1,0 +1,173 @@
+:root {
+  color-scheme: light;
+  --ink: #1a1a1a;
+  --mute: #6b6b6b;
+  --line: #e2e2e2;
+  --bg: #ffffff;
+  --bg_soft: #f6f6f4;
+  --header_h: 52px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ececec;
+  --mute: #9a9a9a;
+  --line: #333333;
+  --bg: #161616;
+  --bg_soft: #232323;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.top {
+  height: var(--header_h);
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.top strong { font-size: 17px; }
+
+#tabs { display: flex; gap: 4px; }
+
+#tabs a {
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--mute);
+  text-decoration: none;
+}
+
+#tabs a[aria-current="page"] { background: var(--bg_soft); color: var(--ink); font-weight: 600; }
+
+#actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+#status { font-size: 13px; color: var(--mute); }
+
+#view { height: calc(100% - var(--header_h)); overflow: auto; }
+
+#view { position: relative; }
+
+.canvas { height: 100%; }
+
+#docs_toggle {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+#docs_toggle[aria-pressed="true"] { background: var(--bg_soft); font-weight: 600; }
+
+.drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(760px, 92%);
+  overflow: auto;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08);
+  z-index: 10;
+}
+
+.drawer[hidden] { display: none; }
+
+.frame { width: 100%; height: 100%; border: 0; display: block; }
+
+.doc { max-width: 980px; margin: 0 auto; padding: 32px 24px 64px; }
+
+.doc .source { font-size: 12px; color: var(--mute); margin-bottom: 8px; }
+
+.doc h1 { font-size: 26px; margin: 0 0 16px; }
+.doc h2 { font-size: 20px; margin: 32px 0 12px; }
+
+.doc table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.doc th, .doc td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+.doc th { background: var(--bg_soft); }
+
+.doc code { background: var(--bg_soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+
+details.doc { padding-top: 0; padding-bottom: 16px; }
+
+details.doc > summary.source {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  border-top: 1px solid var(--line);
+}
+
+details.doc[open] > summary.source { margin-bottom: 16px; }
+
+#theme_toggle {
+  display: flex;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+#theme_toggle { width: 36px; height: 36px; padding: 0; align-items: center; justify-content: center; }
+
+.icon_sun, .icon_moon { display: none; }
+:root[data-theme="dark"] .icon_sun { display: block; }
+:root[data-theme="light"] .icon_moon { display: block; }
+
+.sk {
+  display: block;
+  opacity: 0;
+  animation: sk_show 0s 150ms forwards, sk_shimmer 1.4s linear infinite;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--bg_soft) 25%, var(--line) 50%, var(--bg_soft) 75%);
+  background-size: 200% 100%;
+}
+
+@keyframes sk_show { to { opacity: 1; } }
+
+@keyframes sk_shimmer { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) { .sk { animation: sk_show 0s 150ms forwards; } }
+
+.sk_title { width: 64px; height: 20px; }
+.sk_tab { width: 84px; height: 32px; }
+.sk_button { width: 64px; height: 36px; border-radius: 8px; }
+
+.sk_page {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 32px 24px;
+}
+
+.sk_text { max-width: 980px; margin: 0 auto; right: 0; left: 0; }
+.sk_text .sk { height: 14px; }
+.sk_text .sk_heading { width: 40%; height: 28px; margin-bottom: 8px; }
+.sk_text .sk_short { width: 60%; }
+
+.sk_canvas { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 120px; padding: 96px 15% 64px; gap: 48px; }
+.sk_canvas .sk { border-radius: 12px; }
+
+:root[data-theme="dark"] .frame { filter: invert(1) hue-rotate(180deg); background: #fff; }
