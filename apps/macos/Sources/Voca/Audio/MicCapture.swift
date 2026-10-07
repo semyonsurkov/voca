@@ -30,7 +30,8 @@ final class MicCapture: NSObject, @unchecked Sendable {
     }
 
     private let targetSampleRate: Int
-    private let avoidBluetoothInput: Bool
+    /// Выбранный в настройках микрофон, `nil` для автоматического выбора.
+    private let microphoneUID: String?
     private let onSamples: @Sendable ([Float]) -> Void
 
     private let controlQueue = DispatchQueue(label: "com.semyonsurkov.voca.mic-capture")
@@ -65,11 +66,11 @@ final class MicCapture: NSObject, @unchecked Sendable {
 
     init(
         targetSampleRate: Int,
-        avoidBluetoothInput: Bool,
+        microphoneUID: String?,
         onSamples: @escaping @Sendable ([Float]) -> Void
     ) {
         self.targetSampleRate = targetSampleRate
-        self.avoidBluetoothInput = avoidBluetoothInput
+        self.microphoneUID = microphoneUID
         self.onSamples = onSamples
     }
 
@@ -236,15 +237,14 @@ final class MicCapture: NSObject, @unchecked Sendable {
         self.session = session
     }
 
-    /// Встроенный микрофон вместо гарнитуры, когда так велит настройка, и
-    /// системное устройство по умолчанию во всех остальных случаях.
+    /// Микрофон из настроек или выбранный автоматически, см. AudioInputDevices.
     ///
     /// От выбранного устройства отказываются, если оно отдаёт полную тишину: на
     /// ноутбуке с закрытой крышкой встроенный микрофон отключён и выдаёт ровно
     /// нули, при этом сессия выглядит совершенно исправной.
     private func resolveDevice() -> AVCaptureDevice? {
         if !silenceFallbackDone,
-           let uid = AudioInputDevices.preferredCaptureDeviceUID(avoidingBluetooth: avoidBluetoothInput),
+           let uid = AudioInputDevices.preferredCaptureDeviceUID(selected: microphoneUID),
            let device = AVCaptureDevice(uniqueID: uid) {
             overrodeDevice = true
             return device

@@ -231,7 +231,7 @@ final class StreamingTranscriber: ObservableObject {
         // finishSession()/cancelSession() вместе с остановкой захвата.
         let capture = MicCapture(
             targetSampleRate: Self.sampleRate,
-            avoidBluetoothInput: Preferences.shared.avoidBluetoothMicrophone
+            microphoneUID: Preferences.shared.selectedMicrophoneUID
         ) { @Sendable samples in
             continuation.yield(samples)
         }

@@ -32,10 +32,13 @@ final class Preferences: ObservableObject {
     @AppStorage("mute_music_while_dictating") var pauseMediaWhileDictating: Bool = true
 
     // MARK: - Microphone
-    // Запись со встроенного микрофона, когда устройством ввода по умолчанию
-    // стоит Bluetooth-гарнитура. Иначе macOS переводит наушники в гарнитурный
-    // режим: звук становится моно и рвётся, а первая секунда записи теряется.
-    @AppStorage("avoid_bluetooth_microphone") var avoidBluetoothMicrophone: Bool = true
+    // Микрофон для записи, пустая строка значит «Автоматически»: встроенный,
+    // когда по умолчанию стоит Bluetooth-гарнитура, иначе системный. Иначе
+    // macOS переводит наушники в гарнитурный режим: звук становится моно и
+    // рвётся, а первая секунда записи теряется.
+    @AppStorage("microphone_uid") var microphoneUID: String = ""
+
+    var selectedMicrophoneUID: String? { microphoneUID.isEmpty ? nil : microphoneUID }
 
     // MARK: - Живой ввод
     // Experimental: live streaming transcription — shows a growing

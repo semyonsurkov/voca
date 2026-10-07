@@ -11,11 +11,11 @@ final class AudioRecorder {
     private let sampleRate = AudioFormat.sampleRate
     private let minDuration: TimeInterval = 0.5
 
-    func startRecording(avoidingBluetooth: Bool) async throws {
+    func startRecording(microphoneUID: String?) async throws {
         guard capture == nil else { return }
         let buffer = AudioRecordingBuffer()
         self.buffer = buffer
-        let capture = MicCapture(targetSampleRate: sampleRate, avoidBluetoothInput: avoidingBluetooth) { [weak self] samples in
+        let capture = MicCapture(targetSampleRate: sampleRate, microphoneUID: microphoneUID) { [weak self] samples in
             buffer.append(samples)
             let rms = Self.rms(of: samples)
             Task { @MainActor in self?.onRMSLevel?(rms) }

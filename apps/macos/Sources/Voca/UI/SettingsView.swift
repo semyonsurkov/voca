@@ -20,6 +20,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @State private var page: SettingsPage = .general
     @State private var launchAtLoginError: String?
+    @State private var inputDevices: [AudioInputDevices.InputDevice] = []
     @State private var pendingRetention: HistoryRetention?
     @State private var pendingRetentionCount = 0
     @ObservedObject private var prefs = Preferences.shared
@@ -65,6 +66,7 @@ struct SettingsView: View {
             // System state is the source of truth — the cached AppStorage
             // bool can drift (e.g. user removed Voca from Login Items by hand).
             prefs.launchAtLogin = LaunchAtLogin.isEnabled
+            inputDevices = AudioInputDevices.inputDevices()
         }
     }
 
@@ -115,8 +117,19 @@ struct SettingsView: View {
                         Toggle("", isOn: $prefs.pauseMediaWhileDictating).labelsHidden().toggleStyle(.switch)
                     }
                     rowDivider
-                    settingRow("Встроенный микрофон при Bluetooth-наушниках") {
-                        Toggle("", isOn: $prefs.avoidBluetoothMicrophone).labelsHidden().toggleStyle(.switch)
+                    settingRow("Микрофон") {
+                        Picker("", selection: $prefs.microphoneUID) {
+                            Text("Автоматически").tag("")
+                            ForEach(inputDevices) { device in
+                                Text(device.name).tag(device.uid)
+                            }
+                            if !prefs.microphoneUID.isEmpty,
+                               !inputDevices.contains(where: { $0.uid == prefs.microphoneUID }) {
+                                Text("Отключён, пишет автоматически").tag(prefs.microphoneUID)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
                     }
                 }
 
@@ -383,6 +396,7 @@ struct SettingsView: View {
                         locale: l10n.locale
                     )
                     prefs.launchAtLogin = LaunchAtLogin.isEnabled
+            inputDevices = AudioInputDevices.inputDevices()
                 }
             }
         )

@@ -384,7 +384,7 @@ final class DictationModel {
     /// Also the fallback whenever live streaming can't run for one dictation.
     private func startBatchRecording() async {
         do {
-            try await recorder.startRecording(avoidingBluetooth: prefs.avoidBluetoothMicrophone)
+            try await recorder.startRecording(microphoneUID: prefs.selectedMicrophoneUID)
             if startCancelled {
                 _ = try? await recorder.stopRecording()
                 await MediaPlaybackController.shared.resumePausedMedia()
