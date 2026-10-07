@@ -44,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowCloseObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Раньше всего остального: перенесённое приложение перезапускается,
+        // и текущему экземпляру незачем ставить перехватчик и грузить модель.
+        if AppRelocator.offerRelocationIfNeeded() { return }
+
         observeDockPresence()
         // Политика выставляется по уже открытым окнам: SwiftUI мог показать
         // окно до того, как подписка на видимость окон начала слушать.
