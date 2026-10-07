@@ -90,19 +90,34 @@ struct FocusedTextTarget {
         return Array(utf16[start..<end]) == Array(text.utf16)
     }
 
-    /// Сколько раз текст встречается в значении поля, если сравнивать только
-    /// буквы и цифры. Нужен для подтверждения вставки там, где курсор не
-    /// читается: Ghostty всегда отдаёт позицию 0, а TUI вроде opencode и
-    /// Claude Code рисуют свой курсор, переносят длинные строки и обводят
-    /// поле рамкой прямо в значении. `nil`, если значение не читается.
+    /// Курсор не читается по-настоящему: Ghostty всегда отдаёт позицию 0+0,
+    /// и подтвердить вставку его сдвигом нельзя.
+    var caretIsUnreliable: Bool {
+        initialSelection.map { $0.location == 0 && $0.length == 0 } ?? true
+    }
+
+    /// Сколько раз текст встречается в хвосте значения поля, если сравнивать
+    /// только буквы и цифры. Нужен для подтверждения вставки там, где курсор
+    /// не читается: TUI вроде opencode и Claude Code переносят длинные строки
+    /// и обводят поле рамкой прямо в значении. Разбирается только хвост,
+    /// потому что у терминала значение охватывает весь экран, а разбор идёт
+    /// на главном акторе рядом с перехватчиком клавиш. Короткий текст вроде
+    /// «да» даёт `nil`: его вхождение легко принести выводу программы, и
+    /// Enter по такому признаку ушёл бы без вставки.
     func occurrences(of text: String) -> Int? {
         let needle = Self.lettersAndDigits(text)
-        guard !needle.isEmpty else { return nil }
+        guard needle.unicodeScalars.count >= Self.minLettersForOccurrenceCheck else { return nil }
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
               let content = value as? String else { return nil }
-        return Self.lettersAndDigits(content).components(separatedBy: needle).count - 1
+        let window = max(Self.minOccurrenceWindow, Self.occurrenceWindowPerChar * text.utf16.count)
+        let tail = String(decoding: content.utf16.suffix(window), as: UTF16.self)
+        return Self.lettersAndDigits(tail).components(separatedBy: needle).count - 1
     }
+
+    private static let minLettersForOccurrenceCheck = 6
+    private static let minOccurrenceWindow = 4096
+    private static let occurrenceWindowPerChar = 8
 
     private static func lettersAndDigits(_ text: String) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))

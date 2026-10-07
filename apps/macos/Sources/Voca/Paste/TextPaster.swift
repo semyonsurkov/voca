@@ -118,7 +118,7 @@ enum TextPaster {
             if pb.changeCount == writtenChangeCount { restoreClipboard(savedItems) }
         }
 
-        let occurrencesBefore = autoSend ? target.occurrences(of: text) : nil
+        let occurrencesBefore = autoSend && target.caretIsUnreliable ? target.occurrences(of: text) : nil
         logger.notice("Pasting \(text.count) chars into \(targetApp?.localizedName ?? "frontmost", privacy: .public)")
         sendCmdV()
 
