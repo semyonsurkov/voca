@@ -382,8 +382,9 @@ final class DictationModel {
         }
 
         if liveTypingFits {
-            // Streaming model still loading — record the normal way this once
-            // so the key press is instant; live typing resumes once it's ready.
+            // Streaming model not ready — record the normal way this once so
+            // the key press is instant. prepare() only loads a model already
+            // on disk; a missing one waits for the download in settings.
             logger.info("live streaming not ready — batch fallback for this dictation")
             Task { await StreamingTranscriber.shared.prepare() }
         }

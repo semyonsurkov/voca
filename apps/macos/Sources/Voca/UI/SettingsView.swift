@@ -368,7 +368,13 @@ struct SettingsView: View {
                     return
                 }
                 prefs.liveStreaming = true
-                Task { await StreamingTranscriber.shared.prepare() }
+                // После ошибки prepare() заперт или повторил бы тот же отказ:
+                // явное включение человеком снимает запрет, как кнопка рядом.
+                if case .failed = StreamingTranscriber.shared.state {
+                    Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() }
+                } else {
+                    Task { await StreamingTranscriber.shared.prepare() }
+                }
             }
         )
     }
