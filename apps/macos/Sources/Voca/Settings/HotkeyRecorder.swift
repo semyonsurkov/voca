@@ -8,6 +8,7 @@ import Carbon
 enum HotkeyBinding {
     case dictation
     case history
+    case pasteLast
 
     var allowsModifierOnly: Bool { self == .dictation }
 
@@ -15,6 +16,7 @@ enum HotkeyBinding {
         switch self {
         case .dictation: return Preferences.defaultRecordingHotkey
         case .history: return ""
+        case .pasteLast: return Preferences.defaultPasteLastHotkey
         }
     }
 
@@ -23,6 +25,7 @@ enum HotkeyBinding {
         switch self {
         case .dictation: return Preferences.shared.recordingHotkey
         case .history: return Preferences.shared.historyHotkey
+        case .pasteLast: return Preferences.shared.pasteLastHotkey
         }
     }
 
@@ -31,6 +34,7 @@ enum HotkeyBinding {
         switch self {
         case .dictation: Preferences.shared.recordingHotkey = json
         case .history: Preferences.shared.historyHotkey = json
+        case .pasteLast: Preferences.shared.pasteLastHotkey = json
         }
     }
 
@@ -39,6 +43,7 @@ enum HotkeyBinding {
         switch self {
         case .dictation: GlobalHotkey.shared.applyConfigJSON(json)
         case .history: GlobalHotkey.shared.applyHistoryConfigJSON(json)
+        case .pasteLast: GlobalHotkey.shared.applyPasteLastConfigJSON(json)
         }
     }
 }

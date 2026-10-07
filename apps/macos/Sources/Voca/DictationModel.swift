@@ -101,11 +101,15 @@ final class DictationModel {
         hotkey.onHistoryToggle = {
             NotificationCenter.default.post(name: .vocaToggleHistory, object: nil)
         }
+        hotkey.onPasteLast = { [weak self] in
+            Task { @MainActor in await self?.pasteLastTranscript() }
+        }
         hotkey.onForeignInput = { [weak self] in
             self?.detachLiveTyping()
         }
         hotkey.applyConfigJSON(prefs.recordingHotkey)
         hotkey.applyHistoryConfigJSON(prefs.historyHotkey)
+        hotkey.applyPasteLastConfigJSON(prefs.pasteLastHotkey)
         if !AXIsProcessTrusted() {
             // System prompt registers the app in the Accessibility list —
             // otherwise the user has to add the .app there by hand.
@@ -619,6 +623,27 @@ final class DictationModel {
             logger.error("paste failed: \(error.localizedDescription)")
             setState(.error(message: error.localizedDescription))
         }
+    }
+
+    /// Вставляет последнюю расшифровку ещё раз в поле, которое сейчас в фокусе.
+    /// После перезапуска приложения она берётся из истории.
+    func pasteLastTranscript() async {
+        switch state {
+        case .recording, .transcribing: return
+        default: break
+        }
+        let text = lastTranscript.isEmpty ? Self.latestHistoryText() : lastTranscript
+        guard let text, !text.isEmpty else {
+            logger.notice("Paste last: history is empty")
+            return
+        }
+        await deliver(text)
+    }
+
+    private static func latestHistoryText() -> String? {
+        var descriptor = FetchDescriptor<TranscriptEntry>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = 1
+        return (try? AppContainer.shared.mainContext.fetch(descriptor))?.first?.transcript
     }
 
     /// Активное приложение, а если на переднем плане сама Voca (человек нажал

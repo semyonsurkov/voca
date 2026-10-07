@@ -210,6 +210,11 @@ struct SettingsView: View {
                     }
                 }
 
+                settingsGroup(title: "Вставить последнюю") {
+                    HotkeyRecorder(binding: .pasteLast)
+                        .padding(14)
+                }
+
                 settingsGroup(title: "Клавиша истории") {
                     HotkeyRecorder(binding: .history)
                         .padding(14)

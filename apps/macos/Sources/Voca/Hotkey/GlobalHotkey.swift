@@ -28,6 +28,7 @@ final class GlobalHotkey: @unchecked Sendable {
     var onCancel: (() -> Void)?
     /// Fired once per press when the (optional) history hotkey combo matches.
     var onHistoryToggle: (() -> Void)?
+    var onPasteLast: (() -> Void)?
     /// Fired when a real keystroke or click (not one Voca synthesised) arrives.
     /// Live typing uses it to stop editing a field the user took over.
     var onForeignInput: (() -> Void)?
@@ -67,6 +68,8 @@ final class GlobalHotkey: @unchecked Sendable {
     // Optional second binding: a deliberate key combo that toggles history.
     private var historyModifierFlags: CGEventFlags = []
     private var historyTriggerKeyCode: CGKeyCode? = nil
+    private var pasteLastModifierFlags: CGEventFlags = []
+    private var pasteLastTriggerKeyCode: CGKeyCode? = nil
 
     // NSLock guards isHeld — written from C callback on main thread,
     // read/written from start()/stop() on main thread.
@@ -548,6 +551,16 @@ final class GlobalHotkey: @unchecked Sendable {
                     return nil   // consume
                 }
             }
+            if let pKey = pasteLastTriggerKeyCode, !pasteLastModifierFlags.isEmpty,
+               pressedKeyCode == pKey,
+               event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
+                if event.flags.intersection(relevant) == pasteLastModifierFlags.intersection(relevant) {
+                    Task { @MainActor in self.onPasteLast?() }
+                    logger.notice("Hotkey paste last")
+                    return nil   // consume
+                }
+            }
             // Fn с другой клавишей это системное сочетание, а не диктовка:
             // отложенный старт снимается, начатая запись отменяется, а само
             // нажатие уходит в систему.
@@ -693,6 +706,22 @@ final class GlobalHotkey: @unchecked Sendable {
     }
 
     /// Applies (or clears) the optional history-toggle combo. Empty/invalid
+    /// Сочетание «Вставить последнюю»; пустая или битая настройка его выключает.
+    func applyPasteLastConfigJSON(_ json: String) {
+        guard let config = HotkeyConfig.decode(json: json),
+              !config.key.isEmpty,
+              let keyCode = keyCodeForString(config.key),
+              config.ctrl || config.meta || config.alt || config.shift else {
+            pasteLastTriggerKeyCode = nil
+            pasteLastModifierFlags = []
+            logger.info("Paste-last hotkey disabled")
+            return
+        }
+        pasteLastTriggerKeyCode = keyCode
+        pasteLastModifierFlags = Self.flags(from: config)
+        logger.info("Paste-last hotkey set: key=\(config.key)")
+    }
+
     /// JSON or a modifier-only combo disables it — history needs a real key.
     func applyHistoryConfigJSON(_ json: String) {
         guard let data = json.data(using: .utf8),

@@ -22,6 +22,9 @@ final class Preferences: ObservableObject {
     // A deliberate key combo (not modifier-only) that toggles the history window.
     // Default ⌃H; empty = disabled.
     @AppStorage("history_hotkey") var historyHotkey: String = "{\"key\":\"H\",\"ctrl\":true}"
+    // ⌃⌘V, как «Paste last transcript» у Wispr Flow; пустая строка выключает.
+    nonisolated static let defaultPasteLastHotkey = "{\"key\":\"V\",\"ctrl\":true,\"meta\":true}"
+    @AppStorage("paste_last_hotkey") var pasteLastHotkey: String = Preferences.defaultPasteLastHotkey
 
     // MARK: - App
     @AppStorage("launch_at_login") var launchAtLogin: Bool = false
