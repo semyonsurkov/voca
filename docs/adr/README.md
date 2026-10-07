@@ -11,3 +11,4 @@
 | [0003](0003-serialized-recognition-and-shared-capture.md) | принято | Последовательное распознавание вне UI, общий захват и проверка владения полем |
 | [0004](0004-gigaam-own-inference-default-unchanged.md) | принято | GigaAM v3 своим инференсом на onnxruntime; почему модель по умолчанию пока не меняется и чего не хватает замеру |
 | [0005](0005-local-recognition-only.md) | принято | Удаление распознавания через Groq и OpenAI и конфигурации `ReleaseOffline`: обещание приватности верно для любой сборки |
+| [0006](0006-dmg-without-developer-id.md) | принято | Образ в GitHub Releases с самоподписанной подписью без Developer ID: почему так, путь первого запуска через «Всё равно открыть», отказ от `create-dmg` |
