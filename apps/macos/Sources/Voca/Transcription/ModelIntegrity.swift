@@ -108,6 +108,21 @@ enum ModelIntegrity {
         return Array(manifest.files.keys)
     }
 
+    /// Все файлы из манифеста лежат в каталоге модели.
+    ///
+    /// По этому признаку модель speech-swift грузится с `offlineMode`: без
+    /// него библиотека при каждом подъёме запрашивает у HuggingFace список
+    /// файлов, и Voca ходила бы в сеть на каждом запуске. Решение принимается
+    /// до загрузки, а не повтором после ошибки: повтор уводил бы в сеть и
+    /// ошибку уже установленной модели, а офлайн-проверка библиотеки не видит
+    /// недокачанные вспомогательные файлы вроде `vocab.json` у Qwen.
+    static func isComplete(_ model: some Manifested, in directory: URL) -> Bool {
+        guard let expected = manifestFileNames(model), !expected.isEmpty else { return false }
+        return expected.allSatisfy {
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path)
+        }
+    }
+
     static func verify(_ model: some Manifested, modelDirectory: URL) -> Outcome {
         let manifest: Manifest
         switch loadManifest(model) {

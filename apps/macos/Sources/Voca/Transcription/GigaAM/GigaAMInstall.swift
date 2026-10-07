@@ -31,12 +31,7 @@ enum GigaAMInstall {
     /// добавленный в манифест файл не потребовал бы правки тут, и неполный
     /// каталог считался бы установленным до самой сверки сумм.
     static var isInstalled: Bool {
-        guard let expected = ModelIntegrity.manifestFileNames(RecognitionModel.gigaamV3), !expected.isEmpty else {
-            return false
-        }
-        return expected.allSatisfy {
-            FileManager.default.fileExists(atPath: modelDirectory.appendingPathComponent($0).path)
-        }
+        ModelIntegrity.isComplete(RecognitionModel.gigaamV3, in: modelDirectory)
     }
 
     /// Скачивает архив и распаковывает его в каталог модели.

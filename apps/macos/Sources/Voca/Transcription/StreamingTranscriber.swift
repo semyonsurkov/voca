@@ -122,6 +122,7 @@ final class StreamingTranscriber: ObservableObject {
             state = modelsAreCached ? .preparing : .downloading
             let loaded = try await NemotronStreamingASRMLXModel.fromPretrained(
                 variant: Self.variant,
+                offlineMode: modelsAreCached,
                 progressHandler: { @Sendable _, _ in }
             )
             state = .preparing
@@ -367,9 +368,7 @@ final class StreamingTranscriber: ObservableObject {
     private var modelFolderURL: URL { Self.modelDirectory }
 
     private var modelsAreCached: Bool {
-        ["config.json", "model.safetensors"].allSatisfy {
-            FileManager.default.fileExists(atPath: modelFolderURL.appendingPathComponent($0).path)
-        }
+        ModelIntegrity.isComplete(ModelIntegrity.StreamingModel(), in: modelFolderURL)
     }
 
     enum StreamingError: Error { case notReady }

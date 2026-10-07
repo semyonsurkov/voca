@@ -11,12 +11,22 @@ actor RecognitionEngine {
     private var ownRuntime: GigaAMRecognizer?
     private let logger = Logger(subsystem: "com.semyonsurkov.voca", category: "Recognizer")
 
-    func load(_ candidate: RecognitionModel, progress: @escaping @Sendable (Double) -> Void) async throws {
+    /// `offline` грузит модель speech-swift из кэша без запроса к HuggingFace,
+    /// его передают, когда все файлы манифеста уже на диске.
+    func load(_ candidate: RecognitionModel, offline: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
         switch candidate {
         case .parakeetV3:
-            model = try await ParakeetASRModel.fromPretrained(modelId: candidate.modelId, progressHandler: { fraction, _ in progress(fraction) })
+            model = try await ParakeetASRModel.fromPretrained(
+                modelId: candidate.modelId,
+                offlineMode: offline,
+                progressHandler: { fraction, _ in progress(fraction) }
+            )
         case .qwen06b:
-            model = try await Qwen3ASRModel.fromPretrained(modelId: candidate.modelId, progressHandler: { fraction, _ in progress(fraction) })
+            model = try await Qwen3ASRModel.fromPretrained(
+                modelId: candidate.modelId,
+                offlineMode: offline,
+                progressHandler: { fraction, _ in progress(fraction) }
+            )
         case .gigaamV3:
             // Модели speech-swift качает fromPretrained, у своей это делаем мы,
             // чтобы вызывающая сторона не различала пути.

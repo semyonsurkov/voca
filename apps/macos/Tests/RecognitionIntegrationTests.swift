@@ -34,11 +34,11 @@ final class RecognitionIntegrationTests: XCTestCase {
 
     private func verifyBatchRecognition(_ model: RecognitionModel) async throws {
         let directory = try HuggingFaceDownloader.getCacheDirectory(for: model.modelId)
-        guard FileManager.default.fileExists(atPath: directory.path) else {
+        guard ModelIntegrity.isComplete(model, in: directory) else {
             throw XCTSkip("Batch model is not installed")
         }
         let engine = RecognitionEngine()
-        try await engine.load(model, progress: { _ in })
+        try await engine.load(model, offline: true, progress: { _ in })
         let audio = try Data(contentsOf: fixtureURL())
         let clock = ContinuousClock()
         let pulse = Task { @MainActor in

@@ -42,9 +42,12 @@ final class SpeechRecognizer: ObservableObject {
 
     // MARK: - Состояние на диске
 
+    /// Каталог модели `HuggingFaceDownloader.getCacheDirectory` создаёт при
+    /// любом обращении, поэтому установленность проверяется по файлам
+    /// манифеста, а не по наличию каталога.
     nonisolated func isInstalled(_ candidate: RecognitionModel) -> Bool {
         guard let directory = try? cacheDirectory(for: candidate) else { return false }
-        return FileManager.default.fileExists(atPath: directory.path)
+        return ModelIntegrity.isComplete(candidate, in: directory)
     }
 
     nonisolated func installedSizeBytes(_ candidate: RecognitionModel) -> Int64? {
@@ -184,7 +187,8 @@ final class SpeechRecognizer: ObservableObject {
         }
 
         loadingError = nil
-        state = isInstalled(candidate) ? .preparing : .downloading(0)
+        let installed = isInstalled(candidate)
+        state = installed ? .preparing : .downloading(0)
 
         let loadID = UUID()
         self.loadID = loadID
@@ -192,7 +196,7 @@ final class SpeechRecognizer: ObservableObject {
         let task = Task<Void, Never> { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let loaded = try await Self.load(candidate) { fraction in
+                let loaded = try await Self.load(candidate, offline: installed) { fraction in
                     Task { @MainActor [weak self] in
                         guard let self, self.loadID == loadID else { return }
                         state = fraction < 1 ? .downloading(fraction) : .preparing
@@ -245,10 +249,11 @@ final class SpeechRecognizer: ObservableObject {
 
     private static func load(
         _ candidate: RecognitionModel,
+        offline: Bool,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> RecognitionEngine {
         let engine = RecognitionEngine()
-        try await engine.load(candidate, progress: progress)
+        try await engine.load(candidate, offline: offline, progress: progress)
         return engine
     }
 
