@@ -2,6 +2,7 @@ import Foundation
 
 enum TranscriptionError: LocalizedError, Equatable {
     case localModelUnavailable(String)
+    case modelNotDownloaded
     case modelIntegrityFailed(String)
     case modelManifestUnavailable(String)
     case modelHasUnexpectedFiles(String)
@@ -18,6 +19,8 @@ enum TranscriptionError: LocalizedError, Equatable {
             return String(localized: "В каталоге модели распознавания лежат посторонние файлы (\(files)). Модель не тронута, удалите лишнее и повторите.", locale: locale)
         case .modelManifestUnavailable(let reason):
             return String(localized: "Сборка не может проверить модель распознавания: \(reason). Соберите приложение заново по docs/install.md.", locale: locale)
+        case .modelNotDownloaded:
+            return String(localized: "Модель не загружена. Загрузите её в настройках.", locale: locale)
         case .silentRecording:
             return String(localized: "Речь не обнаружена.", locale: locale)
         }

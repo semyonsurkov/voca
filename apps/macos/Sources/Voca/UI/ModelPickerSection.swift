@@ -11,6 +11,9 @@ struct ModelPickerSection: View {
     /// Размеры установленных моделей. Считаются вне главного актора: обход
     /// каталога на полгигабайта при каждой перерисовке подвесил бы окно.
     @State private var installedSizes: [RecognitionModel: Int64] = [:]
+    /// Модели, у которых на диске лежат все файлы манифеста. Размер есть и у
+    /// оборванной загрузки, а она должна получить кнопку «Загрузить».
+    @State private var completeModels: Set<RecognitionModel> = []
     @State private var pendingDownload: RecognitionModel?
     @State private var pendingDeletion: RecognitionModel?
 
@@ -31,8 +34,11 @@ struct ModelPickerSection: View {
             Button("Загрузить") {
                 guard let model = pendingDownload else { return }
                 pendingDownload = nil
+                // Загружается та модель, которой будет пользоваться диктовка:
+                // иначе загрузка невыбранной вытесняла бы выбранную из памяти.
+                prefs.recognitionModel = model
                 Task {
-                    await recognizer.prepare(model)
+                    await recognizer.prepare(model, allowDownload: true)
                     await refreshSizes()
                 }
             }
@@ -87,7 +93,7 @@ struct ModelPickerSection: View {
 
                 Spacer()
 
-                actions(for: model, installed: installed != nil)
+                actions(for: model, installed: completeModels.contains(model), partial: installed != nil)
             }
             if isSelected { status }
         }
@@ -96,15 +102,23 @@ struct ModelPickerSection: View {
     }
 
     @ViewBuilder
-    private func actions(for model: RecognitionModel, installed: Bool) -> some View {
+    private func actions(for model: RecognitionModel, installed: Bool, partial: Bool) -> some View {
         if installed {
             Button("Удалить", role: .destructive) { pendingDeletion = model }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         } else {
-            Button("Загрузить") { pendingDownload = model }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+            HStack(spacing: VocaTheme.space2) {
+                // Оборванная загрузка занимает место, и удалить её можно, не докачивая.
+                if partial {
+                    Button("Удалить", role: .destructive) { pendingDeletion = model }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                Button("Загрузить") { pendingDownload = model }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
         }
     }
 
@@ -156,7 +170,7 @@ struct ModelPickerSection: View {
 
     private func select(_ model: RecognitionModel) {
         prefs.recognitionModel = model
-        guard installedSizes[model] != nil else {
+        guard completeModels.contains(model) else {
             pendingDownload = model
             return
         }
@@ -164,22 +178,25 @@ struct ModelPickerSection: View {
     }
 
     private func refreshSizes() async {
-        let sizes = await Task.detached(priority: .utility) { () -> [RecognitionModel: Int64] in
-            var result: [RecognitionModel: Int64] = [:]
+        let (sizes, complete) = await Task.detached(priority: .utility) { () -> ([RecognitionModel: Int64], Set<RecognitionModel>) in
+            var sizes: [RecognitionModel: Int64] = [:]
+            var complete: Set<RecognitionModel> = []
             for model in RecognitionModel.allCases {
                 if let size = await SpeechRecognizer.shared.installedSizeBytes(model) {
-                    result[model] = size
+                    sizes[model] = size
                 }
+                if await SpeechRecognizer.shared.isInstalled(model) { complete.insert(model) }
             }
-            return result
+            return (sizes, complete)
         }.value
         installedSizes = sizes
+        completeModels = complete
     }
 
     // MARK: - Тексты
 
     private func sizeLabel(for model: RecognitionModel, installed: Int64?) -> String {
-        if let installed { return Self.format(installed) }
+        if let installed, completeModels.contains(model) { return Self.format(installed) }
         return "~\(Self.format(model.approximateSizeBytes))"
     }
 

@@ -77,10 +77,13 @@ final class SpeechRecognizer: ObservableObject {
 
     /// Готовит модель к работе. Без явной просьбы человека загрузка не
     /// начинается заново после расхождения контрольных сумм.
-    func prepare(_ candidate: RecognitionModel) async {
+    /// `allowDownload` ставит только явное действие человека, кнопка
+    /// загрузки в настройках: при запуске и во время диктовки нескачанная
+    /// модель сразу даёт ошибку, а не уходит в сеть, которой может не быть.
+    func prepare(_ candidate: RecognitionModel, allowDownload: Bool = false) async {
         guard !rejected.contains(candidate) else { return }
         do {
-            _ = try await pipeline(candidate)
+            _ = try await pipeline(candidate, allowDownload: allowDownload)
         } catch {
             logger.error("Prepare failed for \(candidate.rawValue, privacy: .public): \(error.localizedDescription)")
         }
@@ -92,7 +95,7 @@ final class SpeechRecognizer: ObservableObject {
         integrityFailure = nil
         if loadedModel == candidate { await unloadCurrent() }
         state = .notDownloaded
-        await prepare(candidate)
+        await prepare(candidate, allowDownload: true)
     }
 
     /// Удаляет веса модели с диска.
@@ -162,7 +165,7 @@ final class SpeechRecognizer: ObservableObject {
         await previous?.unload()
     }
 
-    private func pipeline(_ candidate: RecognitionModel) async throws -> RecognitionEngine {
+    private func pipeline(_ candidate: RecognitionModel, allowDownload: Bool = false) async throws -> RecognitionEngine {
         if let model, loadedModel == candidate { return model }
         // Сюда попадаем либо когда модели нет, либо когда выбрана другая.
         // Во втором случае прежнюю надо выгрузить до загрузки новой.
@@ -177,6 +180,12 @@ final class SpeechRecognizer: ObservableObject {
             throw error
         }
 
+        // Диктовка не ждёт идущую загрузку нескачанной модели: без сети это
+        // минуты на «Распознаю…», а загрузка сама покажет своё состояние.
+        if !allowDownload, loadingTask != nil, !isInstalled(candidate) {
+            throw TranscriptionError.modelNotDownloaded
+        }
+
         if let loadingTask {
             await loadingTask.value
             if let model, loadedModel == candidate { return model }
@@ -186,8 +195,12 @@ final class SpeechRecognizer: ObservableObject {
             if model != nil { await unloadCurrent() }
         }
 
-        loadingError = nil
         let installed = isInstalled(candidate)
+        guard installed || allowDownload else {
+            state = .notDownloaded
+            throw TranscriptionError.modelNotDownloaded
+        }
+        loadingError = nil
         state = installed ? .preparing : .downloading(0)
 
         let loadID = UUID()
