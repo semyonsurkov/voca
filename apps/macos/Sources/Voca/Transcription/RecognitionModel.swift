@@ -50,31 +50,20 @@ enum RecognitionModel: String, CaseIterable, Identifiable, Sendable, ModelIntegr
         }
     }
 
-    /// Во сколько раз быстрее реального времени по опубликованным замерам
-    /// на Apple Silicon.
-    var realTimeSpeedup: Int {
-        switch self {
-        case .parakeetV3: return 117
-        case .qwen06b: return 70
-        // Замер на контрольной записи: 0.07 с на 5.44 с речи.
-        case .gigaamV3: return 80
-        }
-    }
-
     var languagesDescription: String {
         switch self {
-        case .parakeetV3: return "25 европейских языков, включая русский"
-        case .qwen06b: return "52 языка, включая русский"
-        case .gigaamV3: return "русский; английские вкрапления, но не сплошная английская речь"
+        case .parakeetV3: return "25 языков"
+        case .qwen06b: return "52 языка"
+        case .gigaamV3: return "русский"
         }
     }
 
     /// Чем модель отличается от остальных, одной фразой для настроек.
     var summary: String {
         switch self {
-        case .parakeetV3: return "Самая быстрая, считает на Neural Engine"
-        case .qwen06b: return "Точнее на речи, где русский смешан с английским"
-        case .gigaamV3: return "Самая быстрая на русском, сама ставит пунктуацию и заглавные"
+        case .parakeetV3: return "Самая быстрая"
+        case .qwen06b: return "Лучше с английскими словами"
+        case .gigaamV3: return "Лучше на русском, ставит пунктуацию"
         }
     }
 

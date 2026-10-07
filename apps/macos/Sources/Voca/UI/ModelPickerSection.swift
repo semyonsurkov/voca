@@ -79,7 +79,7 @@ struct ModelPickerSection: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.displayName).font(.body.weight(.medium))
                     Text(model.summary).font(.caption).foregroundStyle(.secondary)
-                    Text("\(sizeLabel(for: model, installed: installed)) · до \(model.realTimeSpeedup)× быстрее реального времени · \(model.languagesDescription)")
+                    Text("\(sizeLabel(for: model, installed: installed)), \(model.languagesDescription)")
                         .font(.caption)
                         .foregroundStyle(VocaTheme.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -148,10 +148,6 @@ struct ModelPickerSection: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Занято моделями: \(totalSizeLabel)")
                 .font(.caption)
-            Text("Распознавание идёт на этом компьютере при любой выбранной модели. Аудио и текст никуда не отправляются.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
     }
@@ -184,7 +180,7 @@ struct ModelPickerSection: View {
 
     private func sizeLabel(for model: RecognitionModel, installed: Int64?) -> String {
         if let installed { return Self.format(installed) }
-        return "не установлена, ~\(Self.format(model.approximateSizeBytes))"
+        return "~\(Self.format(model.approximateSizeBytes))"
     }
 
     private var totalSizeLabel: String {

@@ -88,9 +88,9 @@ struct SettingsView: View {
     private var detail: some View {
         switch page {
         case .general:
-            pageContainer(title: "Основные", subtitle: "Поведение приложения и горячая клавиша") {
-                settingsGroup(title: "Язык и поведение") {
-                    settingRow("Язык интерфейса", "Меняется мгновенно, без перезапуска") {
+            pageContainer(title: "Основные") {
+                settingsGroup(title: "Ввод") {
+                    settingRow("Язык интерфейса") {
                         Picker("", selection: Binding(
                             get: { l10n.language },
                             set: { l10n.setLanguage($0) }
@@ -103,31 +103,25 @@ struct SettingsView: View {
                         .fixedSize()
                     }
                     rowDivider
-                    settingRow("Отправлять Enter", "После вставки текста в активное приложение") {
+                    settingRow("Нажимать Enter после вставки") {
                         Toggle("", isOn: $prefs.autoSend).labelsHidden().toggleStyle(.switch)
                     }
                     rowDivider
-                    settingRow("Звуки диктовки", "Сигналы начала и окончания записи") {
+                    settingRow("Звук начала и конца записи") {
                         Toggle("", isOn: $soundEffects).labelsHidden().toggleStyle(.switch)
                     }
                     rowDivider
-                    settingRow("Пауза музыки", "Возобновлять воспроизведение после записи") {
+                    settingRow("Ставить музыку на паузу") {
                         Toggle("", isOn: $prefs.pauseMediaWhileDictating).labelsHidden().toggleStyle(.switch)
                     }
                     rowDivider
-                    settingRow(
-                        "Не занимать микрофон гарнитуры",
-                        "Писать со встроенного микрофона, когда выбраны Bluetooth-наушники: они остаются в стереорежиме, а запись начинается сразу"
-                    ) {
+                    settingRow("Встроенный микрофон при Bluetooth-наушниках") {
                         Toggle("", isOn: $prefs.avoidBluetoothMicrophone).labelsHidden().toggleStyle(.switch)
                     }
                 }
 
                 settingsGroup(title: "История") {
-                    settingRow(
-                        "Срок хранения",
-                        "Записи старше срока удаляются при запуске приложения"
-                    ) {
+                    settingRow("Хранить историю") {
                         Picker("", selection: retentionBinding) {
                             ForEach(HistoryRetention.allCases) { item in
                                 Text(LocalizedStringKey(item.displayName)).tag(item)
@@ -139,26 +133,21 @@ struct SettingsView: View {
                     if prefs.historyRetention == .forever {
                         rowDivider
                         Label(
-                            "Расшифровки останутся на диске до тех пор, пока вы не удалите их вручную в окне истории.",
+                            "Записи не удаляются сами",
                             systemImage: "exclamationmark.triangle.fill"
                         )
                         .font(.caption)
                         .foregroundStyle(VocaTheme.warning)
                         .padding(14)
                     }
-                    rowDivider
-                    Text("История лежит в ~/Library/Application Support/com.semyonsurkov.voca и доступна только вашей учётной записи.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(14)
                 }
 
-                settingsGroup(title: "Запуск и Dock") {
-                    settingRow("Запуск при входе", "Открывать Voca автоматически при входе в систему") {
+                settingsGroup(title: "Запуск") {
+                    settingRow("Открывать при входе в систему") {
                         Toggle("", isOn: launchAtLoginBinding).labelsHidden().toggleStyle(.switch)
                     }
                     rowDivider
-                    settingRow("Показывать в Dock", "Иконка приложения в Dock и переключателе задач") {
+                    settingRow("Иконка в Dock") {
                         Toggle("", isOn: showInDockBinding).labelsHidden().toggleStyle(.switch)
                     }
                     if let launchAtLoginError {
@@ -170,34 +159,26 @@ struct SettingsView: View {
                     }
                 }
 
-                settingsGroup(title: "Горячая клавиша") {
+                settingsGroup(title: "Клавиша диктовки") {
                     HotkeyRecorder(binding: .dictation)
                         .padding(14)
                     rowDivider
-                    Text("Esc отменяет текущую запись. Клик по плавающей панели запускает и останавливает диктовку.")
+                    Text("Esc отменяет запись")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
                 }
 
-                settingsGroup(title: "Хоткей истории") {
+                settingsGroup(title: "Клавиша истории") {
                     HotkeyRecorder(binding: .history)
-                        .padding(14)
-                    rowDivider
-                    Text("Комбинация с модификатором (по умолчанию ⌃H) открывает и закрывает окно истории.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                         .padding(14)
                 }
             }
 
         case .dictation:
-            pageContainer(title: "Диктовка", subtitle: "Язык и параметры распознавания") {
+            pageContainer(title: "Диктовка") {
                 settingsGroup {
-                    settingRow(
-                        "Язык распознавания",
-                        "Указанный язык надёжнее автоопределения, которое путает близкие языки. Английские слова внутри речи распознаются при любом выборе"
-                    ) {
+                    settingRow("Язык речи") {
                         Picker("", selection: $recognitionLanguage) {
                             ForEach(RecognitionLanguage.allCases, id: \.self) { language in
                                 Text(LocalizedStringKey(language.displayName)).tag(language)
@@ -208,7 +189,7 @@ struct SettingsView: View {
                     }
                 }
 
-                settingsGroup(title: "Модель распознавания") {
+                settingsGroup(title: "Модель") {
                     ModelPickerSection()
                 }
 
@@ -220,8 +201,8 @@ struct SettingsView: View {
                             .lineLimit(2...4)
                             .disabled(!termsWork)
                         Text(termsWork
-                             ? "Названия и термины, которые модель иначе подменяет похожим по звучанию словом. Разделяйте запятыми."
-                             : "\(prefs.recognitionModel.displayName) не принимает подсказку терминов: у модели нет такого входа. Словарь заработает на модели, которая его поддерживает.")
+                             ? "Через запятую"
+                             : "\(prefs.recognitionModel.displayName) не поддерживает термины")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -229,17 +210,8 @@ struct SettingsView: View {
                     .padding(14)
                 }
 
-                settingsGroup(title: "Приватность и живой ввод") {
-                    Text("Распознавание работает полностью на этом Mac. Аудио и текст не покидают компьютер.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(14)
-
-                    rowDivider
-                    settingRow(
-                        "Живой ввод (эксперимент)",
-                        "Показывать текст в реальном времени по мере речи. Финал уточняется вторым проходом."
-                    ) {
+                settingsGroup {
+                    settingRow("Печатать по ходу речи (бета)") {
                         Toggle("", isOn: liveStreamingBinding).labelsHidden().toggleStyle(.switch)
                     }
                     if prefs.liveStreaming {
@@ -251,7 +223,7 @@ struct SettingsView: View {
             }
 
         case .appearance:
-            pageContainer(title: "Оформление", subtitle: "Внешний вид Voca") {
+            pageContainer(title: "Оформление") {
                 settingsGroup {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Тема").font(.body.weight(.medium))
@@ -262,9 +234,6 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
-                        Text("Автоматическая тема следует настройкам оформления macOS.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                     .padding(14)
                 }
@@ -274,15 +243,11 @@ struct SettingsView: View {
 
     private func pageContainer<Content: View>(
         title: String,
-        subtitle: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(LocalizedStringKey(title)).font(.title2.weight(.semibold))
-                    Text(LocalizedStringKey(subtitle)).font(.subheadline).foregroundStyle(.secondary)
-                }
+                Text(LocalizedStringKey(title)).font(.title2.weight(.semibold))
                 content()
             }
             .padding(28)
@@ -316,13 +281,15 @@ struct SettingsView: View {
 
     private func settingRow<Control: View>(
         _ title: String,
-        _ subtitle: String,
+        _ subtitle: String? = nil,
         @ViewBuilder control: () -> Control
     ) -> some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(LocalizedStringKey(title)).font(.body.weight(.medium))
-                Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)
+                if let subtitle {
+                    Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 20)
             control()
