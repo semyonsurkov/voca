@@ -66,7 +66,9 @@ trust_and_verify() {
   # Без списка разделов ключа codesign спрашивал бы доступ к ключу при каждой
   # сборке, а сборка без экрана, например по SSH, на этом шаге падала бы.
   info "разрешаю codesign пользоваться ключом без запроса (macOS спросит пароль связки ключей)"
-  security set-key-partition-list -S apple-tool:,apple:,codesign: -s "$KEYCHAIN" >/dev/null
+  # -l ограничивает правку ключом Voca: без метки -s переписал бы списки у
+  # всех ключей подписи в связке, включая ключи чужих приложений.
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -l "$NAME" "$KEYCHAIN" >/dev/null
   IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
   case "$IDENTITIES" in
     *"\"$NAME\""*) ;;
@@ -78,7 +80,14 @@ trust_and_verify() {
 # импорта, например на отменённом запросе пароля. find-identity -v его не
 # видит, и без этой проверки появился бы второй сертификат с тем же именем.
 # -c ищет подстроку, поэтому имя сверяется целиком по полю метки.
-if security find-certificate -a -c "$NAME" "$KEYCHAIN" 2>/dev/null | grep -qF "\"labl\"<blob>=\"$NAME\""; then
+CERTS="$(security find-certificate -a -c "$NAME" "$KEYCHAIN" 2>/dev/null || true)"
+EXACT="$(printf '%s\n' "$CERTS" | grep -cF "\"labl\"<blob>=\"$NAME\"" || true)"
+LOOSE="$(printf '%s\n' "$CERTS" | grep -c '"labl"<blob>=' || true)"
+if [ "$EXACT" -gt 0 ]; then
+  # Выгрузка по имени ищет подстроку, и при соседнем сертификате вроде
+  # «$NAME old» выгрузился бы не тот, поэтому неоднозначность останавливает.
+  [ "$EXACT" -eq 1 ] && [ "$LOOSE" -eq 1 ] \
+    || fail "в связке ключей несколько сертификатов с именем, содержащим '$NAME'. Удалите лишние в «Связке ключей» и запустите снова"
   info "сертификат '$NAME' уже в связке ключей, но не доверен для подписи кода, довожу его"
   security find-certificate -c "$NAME" -p "$KEYCHAIN" > "$WORK/cert.pem"
   trust_and_verify

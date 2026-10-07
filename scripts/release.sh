@@ -14,6 +14,7 @@ REPO="semyonsurkov/voca"
 
 fail() { printf '\033[31mОшибка:\033[0m %s\n' "$1" >&2; exit 1; }
 info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
+warn() { printf '\033[33mВнимание:\033[0m %s\n' "$1" >&2; }
 
 command -v gh >/dev/null 2>&1 || fail "не найден gh. Установите: brew install gh, затем gh auth login"
 
@@ -27,7 +28,8 @@ cd "$REPO_ROOT"
 # Тег ставится на HEAD, поэтому несохранённые правки не попали бы ни в
 # образ, ни в историю, и выпуск нельзя было бы воспроизвести из тега.
 [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "в рабочем дереве есть незакоммиченные изменения"
-git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "тег $TAG уже существует"
+git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "тег $TAG уже существует локально"
+git ls-remote --exit-code --tags github "refs/tags/$TAG" >/dev/null 2>&1 && fail "тег $TAG уже есть в github"
 [ -f "$DMG" ] || fail "нет $DMG, соберите его: ./scripts/make-dmg.sh"
 [ -f "$NOTES" ] || fail "нет примечаний к выпуску $NOTES"
 # Выпуск ссылается на коммит в GitHub, поэтому он должен быть там раньше тега.
@@ -57,9 +59,12 @@ read -r -p "Опубликовать выпуск $TAG? Введите yes: " an
 [ "$answer" = "yes" ] || { info "отменено, ничего не опубликовано"; exit 0; }
 
 git tag -a "$TAG" -m "Voca $VERSION"
-# Тег уходит во все зеркала, чтобы версии в них не расходились.
+# Сначала GitHub и выпуск, зеркала последними: сбой зеркала не должен
+# оставлять тег без выпуска, на котором повторный запуск упёрся бы в проверку.
+git push github "$TAG"
+gh release create "$TAG" "$DMG" --repo "$REPO" --title "Voca $VERSION" --notes-file "$BODY" --verify-tag
 for remote in $(git remote); do
-  git push "$remote" "$TAG"
+  [ "$remote" = "github" ] && continue
+  git push "$remote" "$TAG" || warn "тег не ушёл в $remote, допушьте вручную: git push $remote $TAG"
 done
-gh release create "$TAG" "$DMG" --repo "$REPO" --title "Voca $VERSION" --notes-file "$BODY"
 info "готово: https://github.com/$REPO/releases/tag/$TAG"
