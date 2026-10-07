@@ -39,6 +39,9 @@ info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
 # shellcheck source=lib/onnxruntime.sh
 . "$REPO_ROOT/scripts/lib/onnxruntime.sh"
 ensure_onnxruntime
+# shellcheck source=lib/signing.sh
+. "$REPO_ROOT/scripts/lib/signing.sh"
+ensure_signing_config
 
 MODELS=("$@")
 [ ${#MODELS[@]} -eq 0 ] && MODELS=(gigaam parakeet qwen)

@@ -62,11 +62,10 @@ ensure_onnxruntime
 
 # --- Подпись -----------------------------------------------------------------
 
+# shellcheck source=lib/signing.sh
+. "$REPO_ROOT/scripts/lib/signing.sh"
+ensure_signing_config
 SIGNING="$APP_DIR/Signing.xcconfig"
-if [ ! -f "$SIGNING" ]; then
-  info "Signing.xcconfig не найден, создаю из шаблона"
-  cp "$APP_DIR/Signing.xcconfig.template" "$SIGNING"
-fi
 
 # Имя сертификата содержит пробелы, поэтому режется только обрамление и
 # комментарий xcconfig, а не всё подряд.

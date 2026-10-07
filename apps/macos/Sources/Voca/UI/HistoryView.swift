@@ -285,10 +285,8 @@ private struct HistoryCard: View {
                 Text(relativeTime(entry.createdAt))
                     .font(VocaTheme.fontCaption)
                     .foregroundStyle(VocaTheme.textMuted)
-                HStack(spacing: VocaTheme.space1) {
-                    if let app = entry.targetApp, !app.isEmpty {
-                        chip(app, color: VocaTheme.accentWarm)
-                    }
+                if let app = entry.targetApp, !app.isEmpty {
+                    chip(app, color: VocaTheme.accentWarm)
                 }
             }
             Spacer()
