@@ -30,7 +30,6 @@ struct SettingsView: View {
     @ObservedObject private var streaming = StreamingTranscriber.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-
     // No inner sidebar — the main window already has one; sections live in
     // a horizontal tab row that works both embedded and in the ⌘, window.
     var body: some View {
@@ -230,7 +229,7 @@ struct SettingsView: View {
                     .padding(14)
                 }
 
-                settingsGroup(title: "Режим распознавания") {
+                settingsGroup(title: "Приватность и живой ввод") {
                     Text("Распознавание работает полностью на этом Mac. Аудио и текст не покидают компьютер.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -250,7 +249,6 @@ struct SettingsView: View {
                     }
                 }
             }
-
 
         case .appearance:
             pageContainer(title: "Оформление", subtitle: "Внешний вид Voca") {
@@ -336,8 +334,6 @@ struct SettingsView: View {
         Divider().padding(.leading, 14)
     }
 
-    @MainActor
-
     private var liveStreamingBinding: Binding<Bool> {
         Binding(
             get: { prefs.liveStreaming },
@@ -403,7 +399,6 @@ struct SettingsView: View {
         case .dark: return "moon"
         }
     }
-
 
     // MARK: - Launch at login / Dock bindings
 

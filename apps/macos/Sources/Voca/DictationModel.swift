@@ -348,11 +348,9 @@ final class DictationModel {
                 if LiveTyper.insert(delta) { self.typedText = partial } else { self.typingDetached = true }
             }
             do {
-                // Тон играется по готовности микрофона, а не до неё: он должен
                 try await StreamingTranscriber.shared.startSession()
             } catch {
                 logger.error("Live session failed to start: \(error.localizedDescription)")
-                logger.error("startSession failed: \(error.localizedDescription)")
                 await MediaPlaybackController.shared.resumePausedMedia()
                 setState(.error(message: error.localizedDescription))
                 return
@@ -681,7 +679,6 @@ final class DictationModel {
         let entry = TranscriptEntry.create(
             from: text,
             duration: duration,
-            mode: "offline",
             language: prefs.recognitionLanguage.rawValue,
             targetApp: capturedApp?.displayName
         )

@@ -13,7 +13,9 @@ final class TranscriptEntry {
     var wordCount: Int
     var characterCount: Int
     var durationSeconds: Double
-    var transcriptionMode: String    // "online" | "offline"
+    // "online" встречается только в записях, сделанных до удаления онлайн-
+    // провайдеров; поле не убрано, чтобы старые записи читались без миграции.
+    var transcriptionMode: String
     var recognitionLanguage: String  // "auto" | "ru" | "en" | ...
     var targetApp: String?
     var createdAt: Date
@@ -24,7 +26,7 @@ final class TranscriptEntry {
         wordCount: Int,
         characterCount: Int,
         durationSeconds: Double,
-        transcriptionMode: String = "online",
+        transcriptionMode: String = "offline",
         recognitionLanguage: String = "auto",
         targetApp: String? = nil,
         createdAt: Date = Date()
@@ -43,7 +45,6 @@ final class TranscriptEntry {
     static func create(
         from text: String,
         duration: Double,
-        mode: String = "online",
         language: String = "auto",
         targetApp: String? = nil
     ) -> TranscriptEntry {
@@ -53,7 +54,6 @@ final class TranscriptEntry {
             wordCount: words,
             characterCount: text.count,
             durationSeconds: duration,
-            transcriptionMode: mode,
             recognitionLanguage: language,
             targetApp: targetApp
         )
