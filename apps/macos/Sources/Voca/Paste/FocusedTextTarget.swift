@@ -90,6 +90,24 @@ struct FocusedTextTarget {
         return Array(utf16[start..<end]) == Array(text.utf16)
     }
 
+    /// Сколько раз текст встречается в значении поля, если сравнивать только
+    /// буквы и цифры. Нужен для подтверждения вставки там, где курсор не
+    /// читается: Ghostty всегда отдаёт позицию 0, а TUI вроде opencode и
+    /// Claude Code рисуют свой курсор, переносят длинные строки и обводят
+    /// поле рамкой прямо в значении. `nil`, если значение не читается.
+    func occurrences(of text: String) -> Int? {
+        let needle = Self.lettersAndDigits(text)
+        guard !needle.isEmpty else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
+              let content = value as? String else { return nil }
+        return Self.lettersAndDigits(content).components(separatedBy: needle).count - 1
+    }
+
+    private static func lettersAndDigits(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
+    }
+
     private static func selection(in element: AXUIElement) -> CFRange? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,

@@ -18,6 +18,11 @@ enum TextPaster {
     /// Пауза между вставкой и Return: без неё приложение получает Enter
     /// раньше, чем успевает обработать вставленный текст.
     private static let autoSendDelay: UInt64 = 80_000_000  // 80 мс
+    /// Шаг и потолок ожидания подтверждения вставки перед Enter. Ghostty
+    /// обновляет значение поля для Accessibility примерно через 500 мс после
+    /// вставки, потолок взят с запасом сверху.
+    private static let pasteConfirmPollInterval: UInt64 = 50_000_000  // 50 мс
+    private static let pasteConfirmTimeout: UInt64 = 800_000_000  // 800 мс
 
     enum PasteFailure: LocalizedError {
         case secureInputActive
@@ -113,6 +118,7 @@ enum TextPaster {
             if pb.changeCount == writtenChangeCount { restoreClipboard(savedItems) }
         }
 
+        let occurrencesBefore = autoSend ? target.occurrences(of: text) : nil
         logger.notice("Pasting \(text.count) chars into \(targetApp?.localizedName ?? "frontmost", privacy: .public)")
         sendCmdV()
 
@@ -123,7 +129,8 @@ enum TextPaster {
             // сомнение отменяет только Enter: ⌘V уже ушёл, и предложить
             // вставить текст вручную значило бы получить его дважды, когда
             // AX-дерево Chromium просто не успело обновиться.
-            if target.ownsInsertedText(text),
+            let landed = try await Self.waitForPaste(text, in: target, occurrencesBefore: occurrencesBefore, revision: revision)
+            if landed,
                revision == GlobalHotkey.shared.foreignInputRevision,
                target.isCurrent,
                targetApp == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
@@ -135,6 +142,33 @@ enum TextPaster {
         }
 
         try await Task.sleep(nanoseconds: pasteSettleDelay)
+    }
+
+    /// Ждёт подтверждения вставки, пока поле не отразит текст, человек не
+    /// начал печатать сам или не вышел потолок ожидания.
+    private static func waitForPaste(
+        _ text: String,
+        in target: FocusedTextTarget,
+        occurrencesBefore: Int?,
+        revision: UInt64
+    ) async throws -> Bool {
+        var waited: UInt64 = 0
+        while true {
+            if pasteLanded(text, in: target, occurrencesBefore: occurrencesBefore) { return true }
+            guard waited < pasteConfirmTimeout,
+                  revision == GlobalHotkey.shared.foreignInputRevision else { return false }
+            try await Task.sleep(nanoseconds: pasteConfirmPollInterval)
+            waited += pasteConfirmPollInterval
+        }
+    }
+
+    /// Вставка подтверждена, если курсор сдвинулся ровно на вставленный текст
+    /// или, когда курсор не читается, текст стал встречаться в поле на раз
+    /// больше, чем до ⌘V.
+    private static func pasteLanded(_ text: String, in target: FocusedTextTarget, occurrencesBefore: Int?) -> Bool {
+        if target.ownsInsertedText(text) { return true }
+        guard let occurrencesBefore, let after = target.occurrences(of: text) else { return false }
+        return after > occurrencesBefore
     }
 
     /// Ждёт, пока целевое приложение станет активным, но не дольше потолка.
