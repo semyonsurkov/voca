@@ -39,7 +39,13 @@ png() { rsvg-convert -w "$2" -h "$2" "$1" -o "$3" </dev/null; }
 # Подставляет белый знак из mark.svg на место комментария MARK в подложке.
 compose() {
   local template="$1" out="$2" mark="$TMP_DIR/mark-white.svg"
+  grep -q '<!-- MARK' "$BRAND/$template" || fail "в $template нет метки MARK, иконка вышла бы без знака"
   sed -e '1d' -e '$d' -e 's/#000000/#FFFFFF/g' "$BRAND/mark.svg" > "$mark"
+  # Цвет после экспорта из редактора бывает записан иначе, и знак вышел бы
+  # чёрным на градиенте: перекрашивается только точное #000000.
+  if grep -qiE '#000[^0-9a-f]|#000000|black' "$mark"; then
+    fail "в mark.svg цвет записан не как #000000, перекрасить знак в белый нельзя"
+  fi
   awk -v mark="$mark" '/<!-- MARK/ { while ((getline line < mark) > 0) print line; next } { print }' \
     "$BRAND/$template" > "$out"
 }

@@ -7,12 +7,13 @@ import SwiftUI
 /// Построен на NSStatusItem, а не на MenuBarExtra: у MenuBarExtra нет
 /// правого клика, и закрыть приложение можно было только через панель.
 @MainActor
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSPopoverDelegate {
     static let shared = StatusItemController()
 
     private var item: NSStatusItem?
     private let popover = NSPopover()
     private weak var dictation: DictationModel?
+    private var outsideClickMonitor: Any?
 
     private static let idleImage: NSImage = {
         let image = NSImage(resource: .menuBarIcon)
@@ -39,7 +40,7 @@ final class StatusItemController: NSObject {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = item.button else { return }
         button.image = Self.idleImage
-        button.setAccessibilityLabel("Voca")
+        button.setAccessibilityLabel(Self.localized("Voca"))
         button.target = self
         button.action = #selector(buttonClicked)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -52,11 +53,17 @@ final class StatusItemController: NSObject {
         button.addSubview(hook)
         self.item = item
 
-        popover.behavior = .transient
+        // Окно панели принадлежит неактивному приложению, поэтому transient
+        // не закрывает её по клику в чужом окне. Закрытие ведёт сам контроллер:
+        // повторным кликом по значку и глобальным монитором кликов снаружи.
+        popover.behavior = .applicationDefined
         popover.animates = true
-        popover.contentViewController = NSHostingController(
-            rootView: MenuBarPopoverRoot(dictation: dictation)
-        )
+        popover.delegate = self
+        let hosting = NSHostingController(rootView: MenuBarPopoverRoot(dictation: dictation))
+        // Высота панели меняется, пока она открыта: после диктовки появляется
+        // последняя запись, приходят и уходят предупреждения о разрешениях.
+        hosting.sizingOptions = .preferredContentSize
+        popover.contentViewController = hosting
 
         observeRecording()
         closePopoverWhenAnotherWindowTakesFocus()
@@ -101,6 +108,22 @@ final class StatusItemController: NSObject {
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
+            // Глобальный монитор не получает события своего приложения, так что
+            // клик по значку остаётся за togglePopover и не закрывает дважды.
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown]
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.popover.performClose(nil) }
+            }
+        }
+    }
+
+    nonisolated func popoverDidClose(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            if let outsideClickMonitor {
+                NSEvent.removeMonitor(outsideClickMonitor)
+                self.outsideClickMonitor = nil
+            }
         }
     }
 
@@ -126,15 +149,14 @@ final class StatusItemController: NSObject {
         item.menu = nil
     }
 
-    private func menuItem(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
-        let locale = LocalizationManager.currentLocale
-        let item = NSMenuItem(
-            title: String(localized: String.LocalizationValue(title), locale: locale),
-            action: action,
-            keyEquivalent: key
-        )
+    private func menuItem(_ title: String.LocalizationValue, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: Self.localized(title), action: action, keyEquivalent: key)
         item.target = self
         return item
+    }
+
+    private static func localized(_ value: String.LocalizationValue) -> String {
+        String(localized: value, locale: LocalizationManager.currentLocale)
     }
 
     @objc private func toggleRecording() {
@@ -170,7 +192,7 @@ final class StatusItemController: NSObject {
             Task { @MainActor in self?.observeRecording() }
         }
         item?.button?.image = isRecording ? Self.recordingImage : Self.idleImage
-        item?.button?.setAccessibilityLabel(isRecording ? "Voca, идёт запись" : "Voca")
+        item?.button?.setAccessibilityLabel(Self.localized(isRecording ? "Voca, идёт запись" : "Voca"))
     }
 }
 
