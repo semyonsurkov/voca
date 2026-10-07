@@ -20,7 +20,7 @@
 
 ### 2. Модель по умолчанию выбрана по замеру
 
-Готово, когда в `benchmark/recordings` лежат все одиннадцать записей набора, замер прогнан на
+Готово, когда локальный набор в `benchmark/recordings` покрывает условия из `benchmark/README.md`, замер прогнан на
 Parakeet, Qwen и GigaAM, числа и выбор записаны в ADR, а `add-model-choice-with-qwen` и
 `add-gigaam-recognition` перенесены в архив.
 

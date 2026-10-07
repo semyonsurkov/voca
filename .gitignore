@@ -49,3 +49,6 @@ apps/macos/build/
 # Библиотека onnxruntime качается scripts/build-macos.sh, версия и сумма
 # закреплены в самом скрипте.
 apps/macos/vendor/
+
+# Записи голоса для замера распознавания живут только локально
+benchmark/recordings/
