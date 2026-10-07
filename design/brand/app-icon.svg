@@ -7,10 +7,6 @@
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
   <g transform="translate(9.9 9.9) scale(0.9808)">
-  <g fill="none" stroke="#FFFFFF" stroke-linecap="round">
-    <path d="M256 512 A256 256 0 1 1 512 768" stroke-width="82"/>
-    <path d="M359 512 A153 153 0 0 1 665 512" stroke-width="62"/>
-  </g>
-  <circle cx="512" cy="512" r="51" fill="#FFFFFF"/>
+    <!-- MARK: сюда scripts/brand-assets.sh подставляет mark.svg белым -->
   </g>
 </svg>

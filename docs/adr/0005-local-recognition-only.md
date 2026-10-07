@@ -25,5 +25,5 @@ Voca умела распознавать речь через Groq и OpenAI по
 ## Последствия
 
 - Сеть приложению нужна только для загрузки весов моделей с HuggingFace и GitHub Releases, это описано в [карте данных](../security-data-map.md) и [модели угроз](../security-threat-model.md).
-- Ключ Groq, сохранённый прежними версиями, приложение больше не читает, но связка ключей его не удаляет сама. Удалить вручную: «Связка ключей» → поиск `com.semyonsurkov.voca` → удалить записи `api_key_groq` и `api_key_openai`, или командой `security delete-generic-password -s com.semyonsurkov.voca -a api_key_groq`.
-- Вернуть онлайн-распознавание можно только новым решением с отдельным ADR, а не включением флага.
+- Ключи Groq и OpenAI, сохранённые прежними версиями, приложение больше не читает, но связка ключей сама их не удаляет. Удалить вручную: «Связка ключей» → поиск `com.semyonsurkov.voca` → удалить записи `api_key_groq` и `api_key_openai`, или двумя командами `security delete-generic-password -s com.semyonsurkov.voca -a api_key_groq` и `security delete-generic-password -s com.semyonsurkov.voca -a api_key_openai`.
+- Вернуть онлайн-распознавание можно только новым решением с отдельным ADR.

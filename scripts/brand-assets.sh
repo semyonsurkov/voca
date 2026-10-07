@@ -6,10 +6,14 @@
 # Нужен только тому, кто меняет знак: результат коммитится, и сборке
 # приложения rsvg-convert не требуется. Установка: brew install librsvg
 #
+# Геометрия знака живёт только в mark.svg. app-icon.svg и logo.svg задают
+# подложку и место знака, скрипт подставляет в них mark.svg белым.
+# mark-menubar.svg отдельный, упрощённый рисунок знака для 18 точек.
+#
 # Что генерируется:
-#   AppIcon.appiconset     иконка приложения 16–1024 из app-icon.svg
-#   VocaIcon.imageset      логотип внутри приложения из logo.svg, вектор PDF
-#   MenuBarIcon.imageset   шаблон для строки меню из mark-menubar.svg, вектор PDF
+#   AppIcon.appiconset     иконка приложения 16–1024: mark.svg на app-icon.svg
+#   VocaIcon.imageset      логотип внутри приложения: mark.svg на logo.svg, PDF
+#   MenuBarIcon.imageset   шаблон строки меню из mark-menubar.svg, PDF 18 pt
 #   design/brand/Voca.icns иконка тома для образа установки
 set -euo pipefail
 
@@ -27,12 +31,25 @@ command -v iconutil >/dev/null 2>&1 || fail "не найден iconutil, он в
 # повторный запуск менял бы файлы в git при неизменном SVG.
 export SOURCE_DATE_EPOCH=0
 
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
 png() { rsvg-convert -w "$2" -h "$2" "$1" -o "$3" </dev/null; }
+
+# Подставляет белый знак из mark.svg на место комментария MARK в подложке.
+compose() {
+  local template="$1" out="$2" mark="$TMP_DIR/mark-white.svg"
+  sed -e '1d' -e '$d' -e 's/#000000/#FFFFFF/g' "$BRAND/mark.svg" > "$mark"
+  awk -v mark="$mark" '/<!-- MARK/ { while ((getline line < mark) > 0) print line; next } { print }' \
+    "$BRAND/$template" > "$out"
+}
+compose app-icon.svg "$TMP_DIR/app-icon.svg"
+compose logo.svg "$TMP_DIR/logo.svg"
 
 info "иконка приложения"
 APPICON="$ASSETS/AppIcon.appiconset"
 for size in 16 32 64 128 256 512 1024; do
-  png "$BRAND/app-icon.svg" "$size" "$APPICON/icon_$size.png"
+  png "$TMP_DIR/app-icon.svg" "$size" "$APPICON/icon_$size.png"
 done
 
 # PDF вместо пары PNG: интерфейс рисует логотип от 18 до 96 точек, и вектор
@@ -40,7 +57,7 @@ done
 info "логотип внутри приложения"
 VOCAICON="$ASSETS/VocaIcon.imageset"
 rm -f "$VOCAICON"/*.png
-rsvg-convert -f pdf "$BRAND/logo.svg" -o "$VOCAICON/VocaIcon.pdf" </dev/null
+rsvg-convert -f pdf "$TMP_DIR/logo.svg" -o "$VOCAICON/VocaIcon.pdf" </dev/null
 cat > "$VOCAICON/Contents.json" <<'JSON'
 {
   "images" : [
@@ -57,7 +74,9 @@ JSON
 info "значок строки меню"
 MENUBAR="$ASSETS/MenuBarIcon.imageset"
 mkdir -p "$MENUBAR"
-rsvg-convert -f pdf -w 18 -h 18 "$BRAND/mark-menubar.svg" -o "$MENUBAR/MenuBarIcon.pdf" </dev/null
+# 72 dpi, чтобы 18 пикселей стали 18 пунктами страницы: при 96 dpi по
+# умолчанию значок выходил на четверть меньше соседних системных.
+rsvg-convert -f pdf --dpi-x 72 --dpi-y 72 -w 18 -h 18 "$BRAND/mark-menubar.svg" -o "$MENUBAR/MenuBarIcon.pdf" </dev/null
 cat > "$MENUBAR/Contents.json" <<'JSON'
 {
   "images" : [
@@ -72,13 +91,12 @@ cat > "$MENUBAR/Contents.json" <<'JSON'
 JSON
 
 info "иконка тома для образа установки"
-ICONSET="$(mktemp -d)/Voca.iconset"
+ICONSET="$TMP_DIR/Voca.iconset"
 mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
-  png "$BRAND/app-icon.svg" "$size" "$ICONSET/icon_${size}x${size}.png"
-  png "$BRAND/app-icon.svg" "$((size * 2))" "$ICONSET/icon_${size}x${size}@2x.png"
+  png "$TMP_DIR/app-icon.svg" "$size" "$ICONSET/icon_${size}x${size}.png"
+  png "$TMP_DIR/app-icon.svg" "$((size * 2))" "$ICONSET/icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$ICONSET" -o "$BRAND/Voca.icns"
-rm -rf "$(dirname "$ICONSET")"
 
 info "готово"

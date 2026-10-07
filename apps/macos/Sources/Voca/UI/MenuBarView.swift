@@ -127,7 +127,7 @@ struct MenuBarView: View {
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, VocaTheme.space2 + VocaTheme.space3)
-        .padding(.vertical, VocaTheme.space2 + 2)
+        .padding(.vertical, VocaTheme.space3)
         .accessibilityElement(children: .combine)
     }
 
