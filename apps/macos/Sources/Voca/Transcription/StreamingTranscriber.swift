@@ -77,7 +77,6 @@ final class StreamingTranscriber: ObservableObject {
 
     // MARK: - Model lifecycle
 
-    /// Download (if needed) and load the streaming model.
     /// Снимает запрет, поставленный расхождением контрольных сумм, и грузит
     /// модель заново. Вызывается кнопкой в настройках: без явной просьбы
     /// человека повторная загрузка не начинается.
@@ -86,15 +85,25 @@ final class StreamingTranscriber: ObservableObject {
         model = nil
         session = nil
         state = .notDownloaded
-        await prepare()
+        await prepare(allowDownload: true)
     }
 
-    func prepare() async {
-        guard model == nil else { return }
+    /// Поднимает потоковую модель в память.
+    /// `allowDownload` ставит только явное действие человека: включение
+    /// живого ввода с подтверждением объёма или повторная загрузка после
+    /// ошибки целостности. При запуске и во время диктовки нескачанная модель
+    /// остаётся нескачанной, иначе без сети каждая диктовка заново уходила бы
+    /// в фоновую загрузку.
+    func prepare(allowDownload: Bool = false) async {
+        guard model == nil, !integrityRejected else { return }
         // Launch warm-up and the settings toggle can both land here; without
         // this the model would be downloaded and loaded twice.
         if let loadingTask {
             await loadingTask.value
+            return
+        }
+        guard allowDownload || modelsAreCached else {
+            state = .notDownloaded
             return
         }
         let task = Task<Void, Never> { @MainActor [weak self] in
@@ -109,8 +118,10 @@ final class StreamingTranscriber: ObservableObject {
     /// что и у Qwen: точнее восьмибитной при меньшем размере.
     private static let variant = NemotronMLXVariant.int5
 
+    /// Ориентировочный размер на диске для подтверждения загрузки.
+    static let approximateSizeBytes: Int64 = 540 * 1024 * 1024
+
     private func load() async {
-        guard !integrityRejected else { return }
         do {
             // Пригодность манифеста выясняется до загрузки: через потоковую
             // модель идёт та же речь, что и через пакетную, поэтому она
@@ -119,10 +130,11 @@ final class StreamingTranscriber: ObservableObject {
                 throw TranscriptionError.modelManifestUnavailable(reason)
             }
 
-            state = modelsAreCached ? .preparing : .downloading
+            let cached = modelsAreCached
+            state = cached ? .preparing : .downloading
             let loaded = try await NemotronStreamingASRMLXModel.fromPretrained(
                 variant: Self.variant,
-                offlineMode: modelsAreCached,
+                offlineMode: cached,
                 progressHandler: { @Sendable _, _ in }
             )
             state = .preparing
@@ -367,7 +379,9 @@ final class StreamingTranscriber: ObservableObject {
 
     private var modelFolderURL: URL { Self.modelDirectory }
 
-    private var modelsAreCached: Bool {
+    /// Все файлы манифеста на диске. Без них модель поднимается только с
+    /// разрешением на загрузку, и включение живого ввода спрашивает объём.
+    var modelsAreCached: Bool {
         ModelIntegrity.isComplete(ModelIntegrity.StreamingModel(), in: modelFolderURL)
     }
 

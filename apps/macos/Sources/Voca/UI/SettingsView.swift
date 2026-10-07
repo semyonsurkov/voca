@@ -26,6 +26,7 @@ struct SettingsView: View {
     private static let keyboardSettingsURL = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
     @State private var pendingRetention: HistoryRetention?
     @State private var pendingRetentionCount = 0
+    @State private var confirmingStreamingDownload = false
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var l10n = LocalizationManager.shared
     @AppStorage("theme") private var theme: AppTheme = .auto
@@ -63,6 +64,17 @@ struct SettingsView: View {
             Button("Отмена", role: .cancel) { pendingRetention = nil }
         } message: {
             Text("Записей старше нового срока: \(pendingRetentionCount). Они будут удалены с диска навсегда.")
+        }
+        .alert("Загрузить модель живого ввода?", isPresented: $confirmingStreamingDownload) {
+            Button("Загрузить") {
+                prefs.liveStreaming = true
+                // Через reload: он снимает запрет после расхождения сумм, а
+                // каталог модели к этому моменту уже удалён проверкой.
+                Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Nemotron Streaming занимает примерно \(ByteCountFormatter.string(fromByteCount: StreamingTranscriber.approximateSizeBytes, countStyle: .file)). Загрузка идёт из интернета один раз, дальше модель работает без сети.")
         }
         .navigationTitle("Настройки")
         .onAppear {
@@ -341,14 +353,22 @@ struct SettingsView: View {
         Divider().padding(.leading, 14)
     }
 
+    /// Включение живого ввода при нескачанной модели сначала спрашивает
+    /// подтверждение объёма: загрузка идёт только по явному согласию.
     private var liveStreamingBinding: Binding<Bool> {
         Binding(
             get: { prefs.liveStreaming },
             set: { newValue in
-                prefs.liveStreaming = newValue
-                // Явное включение человеком снимает запрет, поставленный
-                // расхождением контрольных сумм: иначе переключатель немой.
-                if newValue { Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() } }
+                guard newValue else {
+                    prefs.liveStreaming = false
+                    return
+                }
+                guard StreamingTranscriber.shared.modelsAreCached else {
+                    confirmingStreamingDownload = true
+                    return
+                }
+                prefs.liveStreaming = true
+                Task { await StreamingTranscriber.shared.prepare() }
             }
         )
     }
@@ -357,8 +377,12 @@ struct SettingsView: View {
     private var streamingModelStatus: some View {
         switch streaming.state {
         case .notDownloaded:
-            Label("Стриминговая модель не загружена", systemImage: "icloud.and.arrow.down")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Label("Стриминговая модель не загружена", systemImage: "icloud.and.arrow.down")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Загрузить") { confirmingStreamingDownload = true }
+                    .controlSize(.small)
+            }
         case .downloading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -375,8 +399,17 @@ struct SettingsView: View {
             Label("Готово к живому вводу", systemImage: "checkmark.circle.fill")
                 .font(.caption).foregroundStyle(VocaTheme.success)
         case .failed(let message):
-            Label("Ошибка: \(message)", systemImage: "exclamationmark.triangle.fill")
-                .font(.caption).foregroundStyle(VocaTheme.error)
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Ошибка: \(message)", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(VocaTheme.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                // Через reload, а не prepare: после расхождения контрольных
+                // сумм повторная загрузка заперта до явной просьбы человека.
+                Button("Загрузить заново") {
+                    Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() }
+                }
+                .controlSize(.small)
+            }
         }
     }
 
