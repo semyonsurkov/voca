@@ -31,6 +31,7 @@ VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\{0,1\}\([0-9][
 [ -n "$VERSION" ] || fail "не нашёл MARKETING_VERSION в apps/macos/project.yml"
 TAG="v$VERSION"
 DMG="$REPO_ROOT/dist/Voca-$VERSION.dmg"
+ZIP="$REPO_ROOT/dist/Voca-$VERSION.zip"
 NOTES="$REPO_ROOT/docs/releases/$VERSION.md"
 
 cd "$REPO_ROOT"
@@ -40,19 +41,23 @@ cd "$REPO_ROOT"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "тег $TAG уже существует локально"
 git ls-remote --exit-code --tags github "refs/tags/$TAG" >/dev/null 2>&1 && fail "тег $TAG уже есть в github"
 [ -f "$DMG" ] || fail "нет $DMG, соберите его: ./scripts/make-dmg.sh"
+[ -f "$ZIP" ] || fail "нет $ZIP, соберите его: ./scripts/make-dmg.sh"
 [ -f "$NOTES" ] || fail "нет примечаний к выпуску $NOTES"
 # Выпуск ссылается на коммит в GitHub, поэтому он должен быть там раньше тега.
 git fetch -q github main
 git merge-base --is-ancestor HEAD github/main || fail "коммит $(git rev-parse --short HEAD) ещё не в github/main, сначала запушьте main"
 # Образ старше последнего коммита собран не из того, что будет помечено тегом.
-[ "$(stat -f %m "$DMG")" -ge "$(git log -1 --format=%ct)" ] || fail "образ собран до последнего коммита, пересоберите: ./scripts/make-dmg.sh"
+for file in "$DMG" "$ZIP"; do
+  [ "$(stat -f %m "$file")" -ge "$(git log -1 --format=%ct)" ] || fail "$(basename "$file") собран до последнего коммита, пересоберите: ./scripts/make-dmg.sh"
+done
 
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
+ZIP_SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
 BODY="$(mktemp)"
 trap 'rm -f "$BODY"' EXIT
 {
   cat "$NOTES"
-  printf '\n---\n\nSHA-256 `Voca-%s.dmg`: `%s`\n' "$VERSION" "$SHA"
+  printf '\n---\n\nSHA-256 `Voca-%s.dmg`: `%s`\n\nSHA-256 `Voca-%s.zip`: `%s`\n' "$VERSION" "$SHA" "$VERSION" "$ZIP_SHA"
 } > "$BODY"
 
 printf '\n'
@@ -60,6 +65,7 @@ info "репозиторий: $REPO"
 info "тег: $TAG на $(git rev-parse --short HEAD)"
 info "файл: $DMG ($(du -h "$DMG" | cut -f1 | tr -d ' '))"
 info "SHA-256: $SHA"
+info "архив: $ZIP, SHA-256: $ZIP_SHA"
 printf '\n--- примечания ---\n'
 cat "$BODY"
 printf -- '------------------\n\n'
@@ -71,7 +77,7 @@ git tag -a "$TAG" -m "Voca $VERSION"
 # Сначала GitHub и выпуск, зеркала последними: сбой зеркала не должен
 # оставлять тег без выпуска, на котором повторный запуск упёрся бы в проверку.
 git push github "$TAG"
-gh release create "$TAG" "$DMG" --repo "$REPO" --title "Voca $VERSION" --notes-file "$BODY" --verify-tag
+gh release create "$TAG" "$DMG" "$ZIP" --repo "$REPO" --title "Voca $VERSION" --notes-file "$BODY" --verify-tag
 pushed=" github "
 for remote in $(git remote); do
   [ "$remote" = "github" ] && continue
@@ -95,10 +101,10 @@ tag_hint() {
 # может смотреть на корпоративный GitLab.
 GITLAB_REPO="gitlab.com/$REPO"
 if command -v glab >/dev/null 2>&1; then
-  glab release create "$TAG" "$DMG" --repo "$GITLAB_REPO" --name "Voca $VERSION" --notes-file "$BODY" \
-    || warn "релиз в GitLab не создан, $(tag_hint origin): glab release create $TAG $DMG --repo $GITLAB_REPO"
+  glab release create "$TAG" "$DMG" "$ZIP" --repo "$GITLAB_REPO" --name "Voca $VERSION" --notes-file "$BODY" \
+    || warn "релиз в GitLab не создан, $(tag_hint origin): glab release create $TAG $DMG $ZIP --repo $GITLAB_REPO"
 else
-  warn "нет glab, релиз в GitLab пропущен: brew install glab, затем glab release create $TAG $DMG --repo $GITLAB_REPO"
+  warn "нет glab, релиз в GitLab пропущен: brew install glab, затем glab release create $TAG $DMG $ZIP --repo $GITLAB_REPO"
 fi
 
 # Токен уходит в curl через подстановку процесса, а не аргументом: заголовок
@@ -115,10 +121,12 @@ if [ -n "${GITVERSE_TOKEN:-}" ]; then
     if [ -z "$release_id" ]; then
       warn "релиз в GitVerse создан, но id в ответе не найден: загрузите образ вручную на странице релиза"
     else
-      curl -fsS -X POST "$GITVERSE_API/repos/$REPO/releases/$release_id/assets?name=$(basename "$DMG")" \
-        -H @<(gitverse_auth) -H "Accept: $GITVERSE_ACCEPT" \
-        -F "attachment=@$DMG" >/dev/null \
-        || warn "релиз в GitVerse создан, но образ не загрузился: добавьте его вручную на странице релиза"
+      for file in "$DMG" "$ZIP"; do
+        curl -fsS -X POST "$GITVERSE_API/repos/$REPO/releases/$release_id/assets?name=$(basename "$file")" \
+          -H @<(gitverse_auth) -H "Accept: $GITVERSE_ACCEPT" \
+          -F "attachment=@$file" >/dev/null \
+          || warn "релиз в GitVerse создан, но $(basename "$file") не загрузился: добавьте его вручную на странице релиза"
+      done
     fi
   else
     warn "релиз в GitVerse не создан, $(tag_hint gitverse): создайте релиз на странице репозитория"

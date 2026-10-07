@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка образа установки Voca-<версия>.dmg в каталог dist/.
+# Сборка образа установки Voca-<версия>.dmg и архива Voca-<версия>.zip в каталог dist/.
 #
 #   ./scripts/make-dmg.sh
 #
@@ -71,3 +71,13 @@ hdiutil convert -quiet "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$OUT"
 
 info "готово: $OUT ($(du -h "$OUT" | cut -f1 | tr -d ' '))"
 info "SHA-256: $(shasum -a 256 "$OUT" | cut -d' ' -f1)"
+
+# Архив для тех, кому удобнее распаковать приложение в «Загрузки» и запустить
+# оттуда: при запуске Voca сама предложит перенести себя в программы.
+# --keepParent кладёт в архив сам бандл, --sequesterRsrc сохраняет атрибуты,
+# без которых подпись бандла не проходит проверку.
+ZIP="$DIST/Voca-$VERSION.zip"
+rm -f "$ZIP"
+ditto -c -k --sequesterRsrc --keepParent "$PRODUCT" "$ZIP"
+info "готово: $ZIP ($(du -h "$ZIP" | cut -f1 | tr -d ' '))"
+info "SHA-256: $(shasum -a 256 "$ZIP" | cut -d' ' -f1)"

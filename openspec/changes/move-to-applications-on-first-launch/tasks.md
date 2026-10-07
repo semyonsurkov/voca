@@ -6,7 +6,7 @@
 
 ## 2. Архив в релизе
 
-- [ ] 2.1 `make-dmg.sh` собирает `Voca-<версия>.zip` рядом с образом через `ditto -c -k --sequesterRsrc --keepParent`, `release.sh` загружает оба файла на GitHub, GitLab и GitVerse и пишет сумму каждого в примечания; проверка: в `dist/` оба файла, `codesign --verify --deep --strict` проходит для приложения из распакованного архива, `bash -n scripts/release.sh`
+- [x] 2.1 `make-dmg.sh` собирает `Voca-<версия>.zip` рядом с образом через `ditto -c -k --sequesterRsrc --keepParent`, `release.sh` загружает оба файла на GitHub, GitLab и GitVerse и пишет сумму каждого в примечания; проверка: в `dist/` оба файла, `codesign --verify --deep --strict` проходит для приложения из распакованного архива, `bash -n scripts/release.sh`
 
 ## 3. Документы
 
