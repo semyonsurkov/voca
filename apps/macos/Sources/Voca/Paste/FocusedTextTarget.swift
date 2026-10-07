@@ -38,13 +38,28 @@ struct FocusedTextTarget {
     }
 
     /// Поле принимает текст, если у элемента читается положение курсора и
-    /// его значение можно менять. Одного курсора мало: у списков Finder он
-    /// тоже читается, а ⌘V туда ничего не вставляет или вставляет файл.
+    /// это текстовое поле по роли или по изменяемому значению. Одного курсора
+    /// мало: у списков Finder он тоже читается, а ⌘V туда вставляет файл.
+    /// Одного изменяемого значения тоже мало: Terminal и Ghostty отдают
+    /// `AXTextArea` с неизменяемым значением, хотя ввод принимают.
     var acceptsText: Bool {
         guard initialSelection != nil else { return false }
+        if let role = Self.role(of: element), Self.textRoles.contains(role) { return true }
         var settable: DarwinBoolean = false
         let status = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
         return status == .success && settable.boolValue
+    }
+
+    private static let textRoles: Set<String> = [
+        kAXTextFieldRole as String,
+        kAXTextAreaRole as String,
+        kAXComboBoxRole as String,
+    ]
+
+    private static func role(of element: AXUIElement) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
     }
 
     var hasOriginalSelection: Bool {
