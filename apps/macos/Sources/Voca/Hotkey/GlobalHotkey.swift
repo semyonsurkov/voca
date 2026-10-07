@@ -187,6 +187,7 @@ final class GlobalHotkey: @unchecked Sendable {
     }
 
     func stop() {
+        resetSoloFnState()
         releaseMonitor?.cancel()
         releaseMonitor = nil
         healthCheckTask?.cancel()
@@ -351,6 +352,15 @@ final class GlobalHotkey: @unchecked Sendable {
         guard start else { return }
         Task { @MainActor in self.onKeyDown?() }
         logger.notice("Hotkey START (fn)")
+    }
+
+    /// Отпускание Fn могло потеряться, пока перехватчик был выключен, и без
+    /// сброса первое следующее нажатие одиночной Fn проглатывалось бы молча.
+    private func resetSoloFnState() {
+        lock.withLock {
+            _fnPending = false
+            _fnBlockedUntilRelease = false
+        }
     }
 
     /// Снимает отложенный старт, отменяет начатую запись и запрещает новый
@@ -586,6 +596,7 @@ final class GlobalHotkey: @unchecked Sendable {
             // случилось в это время. Без сброса приложение остаётся уверенным,
             // что клавиши держат, и следующее нажатие не даёт старта: со
             // стороны выглядит как переставшая работать горячая клавиша.
+            resetSoloFnState()
             if isHeld {
                 isHeld = false
                 logger.notice("Held state reset after tap interruption")
