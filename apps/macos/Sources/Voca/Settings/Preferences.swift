@@ -37,25 +37,10 @@ final class Preferences: ObservableObject {
     // режим: звук становится моно и рвётся, а первая секунда записи теряется.
     @AppStorage("avoid_bluetooth_microphone") var avoidBluetoothMicrophone: Bool = true
 
-    // MARK: - DictationMode
-    @AppStorage("offline_mode") var offlineMode: Bool = false
-    // Experimental: live streaming transcription (offline only) — shows a growing
+    // MARK: - Живой ввод
+    // Experimental: live streaming transcription — shows a growing
     // partial transcript in the flow bar as you speak.
     @AppStorage("live_streaming") var liveStreaming: Bool = false
-    @AppStorage("selected_speech_profile") var selectedSpeechProfile: String = "groq:whisper-large-v3-turbo"
-    @AppStorage("groq_speech_model") var groqSpeechModel: String = "whisper-large-v3-turbo"
-    @AppStorage("openai_speech_model") var openaiSpeechModel: String = "whisper-1"
-
-    /// Единственное место, где решается, локальное распознавание или нет.
-    /// В конфигурации ReleaseOffline онлайн-путь не скомпилирован вовсе,
-    /// поэтому значение настройки на него не влияет.
-    var usesLocalModel: Bool {
-        #if OFFLINE_ONLY
-        true
-        #else
-        offlineMode
-        #endif
-    }
 
     // MARK: - Модель распознавания
     /// Модель обычной диктовки. Модель живого ввода выбирается отдельно,

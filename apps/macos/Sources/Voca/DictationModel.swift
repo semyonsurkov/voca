@@ -298,12 +298,11 @@ final class DictationModel {
             return
         }
 
-        // Experimental live streaming path (offline only): feed the mic to the
+        // Experimental live streaming path: feed the mic to the
         // streaming model and show a growing partial transcript.
         logger.notice(
             """
             Path check: live typing \(self.prefs.liveStreaming, privacy: .public), \
-            local model \(self.prefs.usesLocalModel, privacy: .public), \
             streaming ready \(StreamingTranscriber.shared.state == .ready, privacy: .public), \
             secure input \(LiveTyper.isSecureInputActive, privacy: .public), \
             model punctuates \(self.prefs.recognitionModel.punctuatesTranscript, privacy: .public)
@@ -314,7 +313,7 @@ final class DictationModel {
         // знаками, и правка выходит больше самого текста. Такой текст
         // вставляется разом после отпускания клавиш.
         let liveTypingFits = prefs.liveStreaming && !prefs.recognitionModel.punctuatesTranscript
-        if liveTypingFits && prefs.usesLocalModel, StreamingTranscriber.shared.state == .ready {
+        if liveTypingFits, StreamingTranscriber.shared.state == .ready {
             // Typing needs Accessibility, same grant as the ⌘V paste path.
             guard TextPaster.isAccessibilityGranted else {
                 logger.error("Dictation aborted: Accessibility not granted")
@@ -372,7 +371,7 @@ final class DictationModel {
             return
         }
 
-        if liveTypingFits && prefs.usesLocalModel {
+        if liveTypingFits {
             // Streaming model still loading — record the normal way this once
             // so the key press is instant; live typing resumes once it's ready.
             logger.info("live streaming not ready — batch fallback for this dictation")
@@ -682,7 +681,7 @@ final class DictationModel {
         let entry = TranscriptEntry.create(
             from: text,
             duration: duration,
-            mode: prefs.usesLocalModel ? "offline" : "online",
+            mode: "offline",
             language: prefs.recognitionLanguage.rawValue,
             targetApp: capturedApp?.displayName
         )

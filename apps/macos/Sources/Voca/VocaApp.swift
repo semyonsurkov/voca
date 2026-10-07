@@ -93,14 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HistoryMaintenance.applyRetentionDefaultOnFirstRun(Preferences.shared, in: context)
         HistoryMaintenance.purgeExpiredEntries(retention: Preferences.shared.historyRetention, in: context)
 
-        if Preferences.shared.usesLocalModel {
-            Task { @MainActor in
-                await SpeechRecognizer.shared.prepare(Preferences.shared.recognitionModel)
-                // Warm the streaming model too, otherwise the first hotkey
-                // press pays for loading it (~600 MB) and appears to hang.
-                if Preferences.shared.liveStreaming {
-                    await StreamingTranscriber.shared.prepare()
-                }
+        Task { @MainActor in
+            await SpeechRecognizer.shared.prepare(Preferences.shared.recognitionModel)
+            // Warm the streaming model too, otherwise the first hotkey
+            // press pays for loading it (~600 MB) and appears to hang.
+            if Preferences.shared.liveStreaming {
+                await StreamingTranscriber.shared.prepare()
             }
         }
 

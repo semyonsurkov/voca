@@ -8,10 +8,6 @@ struct MenuBarView: View {
     @State private var recordHovered = false
     @State private var openWindowHovered = false
     @State private var quitHovered = false
-    // Читается здесь, а не через Preferences.shared: @AppStorage внутри класса
-    // не публикует изменения, и панель могла бы утверждать «данные не покидают
-    // этот Mac» уже после переключения на облачного провайдера.
-    @AppStorage("offline_mode") private var offlineMode = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -117,20 +113,18 @@ struct MenuBarView: View {
         .padding(VocaTheme.space3)
     }
 
-    /// Режим распознавания виден без захода в настройки: человек должен
-    /// понимать, покидает ли его речь этот компьютер, до того как заговорит.
+    /// Человек должен понимать, что его речь не покидает этот компьютер,
+    /// до того как заговорит.
     private var modeSection: some View {
         HStack(spacing: VocaTheme.space2) {
-            Image(systemName: usesLocalModel ? "lock.laptopcomputer" : "cloud")
+            Image(systemName: "lock.laptopcomputer")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(usesLocalModel ? VocaTheme.success : VocaTheme.textMuted)
+                .foregroundStyle(VocaTheme.success)
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
-                Text(usesLocalModel ? "Локальное распознавание" : "Облачное распознавание")
+                Text("Локальное распознавание")
                     .font(VocaTheme.fontCaption)
-                Text(usesLocalModel
-                     ? "Аудио и текст не покидают этот Mac"
-                     : "Аудио отправляется внешнему провайдеру")
+                Text("Аудио и текст не покидают этот Mac")
                     .font(VocaTheme.fontCaption)
                     .foregroundStyle(.secondary)
             }
@@ -139,14 +133,6 @@ struct MenuBarView: View {
         .padding(.horizontal, VocaTheme.space3)
         .padding(.vertical, VocaTheme.space2)
         .accessibilityElement(children: .combine)
-    }
-
-    private var usesLocalModel: Bool {
-        #if OFFLINE_ONLY
-        true
-        #else
-        offlineMode
-        #endif
     }
 
     /// Молчащая горячая клавиша выглядит как поломка приложения, поэтому

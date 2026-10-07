@@ -289,10 +289,6 @@ private struct HistoryCard: View {
                     if let app = entry.targetApp, !app.isEmpty {
                         chip(app, color: VocaTheme.accentWarm)
                     }
-                    chip(
-                        entry.transcriptionMode == "offline" ? "Offline" : "Groq",
-                        color: entry.transcriptionMode == "offline" ? VocaTheme.warning : VocaTheme.accent
-                    )
                 }
             }
             Spacer()

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Orchestrates transcription: picks the provider/model, normalises text,
+/// Orchestrates transcription: runs the selected local model, normalises text,
 /// and filters silent/junk results.
 /// Port of useRecording.ts normalizeTranscriptText + transcription logic.
 @MainActor
@@ -24,10 +24,6 @@ final class TranscriptionService {
 
         let prefs = Preferences.shared
 
-        #if OFFLINE_ONLY
-        // Локальная конфигурация знает единственный путь распознавания,
-        // поэтому выбор провайдера здесь не делается вовсе. Какой моделью
-        // распознавать, решает настройка.
         let text = try await SpeechRecognizer.shared.transcribe(
             audioData: recording.audioData,
             model: prefs.recognitionModel,
@@ -36,104 +32,7 @@ final class TranscriptionService {
             leadingTrimSeconds: recording.leadingTrimSeconds
         )
         return normalize(text)
-        #else
-        if prefs.usesLocalModel {
-            let text = try await SpeechRecognizer.shared.transcribe(
-                audioData: recording.audioData,
-                model: prefs.recognitionModel,
-                language: prefs.recognitionLanguage,
-                terms: prefs.dictationTerms,
-                leadingTrimSeconds: recording.leadingTrimSeconds
-            )
-            return normalize(text)
-        }
-
-        let profile = prefs.selectedSpeechProfile
-
-        // Parse profile: "provider:model"
-        let parts = profile.split(separator: ":", maxSplits: 1).map(String.init)
-        let provider = parts.first ?? "groq"
-        let model = parts.count > 1 ? parts[1] : ProviderKeys.Provider.groq.defaultModel
-
-        switch provider {
-        case "groq":
-            do {
-                return try await transcribeWithGroq(
-                    recording: recording,
-                    model: model,
-                    language: prefs.recognitionLanguage.languageCode
-                )
-            } catch TranscriptionError.apiError(let statusCode, _) where statusCode == 429 {
-                // Keep dictation working when Groq's free-tier quota is temporarily exhausted.
-                guard ProviderKeys.get(.openai) != nil else { throw TranscriptionError.rateLimitExceeded }
-                return try await transcribeWithOpenAI(
-                    recording: recording,
-                    model: prefs.openaiSpeechModel,
-                    language: prefs.recognitionLanguage.languageCode
-                )
-            }
-        case "openai":
-            return try await transcribeWithOpenAI(
-                recording: recording,
-                model: model,
-                language: prefs.recognitionLanguage.languageCode
-            )
-        default:
-            throw TranscriptionError.unknownProvider(provider)
-        }
-        #endif
     }
-
-    #if !OFFLINE_ONLY
-    // MARK: - Providers
-
-    private func transcribeWithGroq(
-        recording: RecordingResult,
-        model: String,
-        language: String?
-    ) async throws -> String {
-        guard let apiKey = ProviderKeys.get(.groq) else {
-            throw TranscriptionError.noApiKey
-        }
-        let result = try await GroqTranscriber.transcribe(
-            audioData: recording.audioData,
-            model: model,
-            language: language,
-            prompt: punctuationPrompt(language: language),
-            apiKey: apiKey
-        )
-        return normalize(result.text)
-    }
-
-    private func transcribeWithOpenAI(
-        recording: RecordingResult,
-        model: String,
-        language: String?
-    ) async throws -> String {
-        guard let apiKey = ProviderKeys.get(.openai) else {
-            throw TranscriptionError.noApiKey
-        }
-        // OpenAI uses the same API shape as Groq — only the host differs
-        let result = try await GroqTranscriber.transcribe(
-            audioData: recording.audioData,
-            model: model,
-            language: language,
-            prompt: punctuationPrompt(language: language),
-            apiKey: apiKey,
-            endpoint: GroqTranscriber.openAIEndpoint
-        )
-        return normalize(result.text)
-    }
-
-    private func punctuationPrompt(language: String?) -> String {
-        switch language {
-        case "en":
-            return "Clear dictation with natural punctuation. Complete sentences, commas, question marks, and paragraph breaks."
-        default:
-            return "Связная диктовка с естественной пунктуацией. Законченные предложения, запятые, вопросы и абзацы."
-        }
-    }
-    #endif
 
     // MARK: - Normalisation
 

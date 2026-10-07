@@ -4,9 +4,6 @@ import SwiftData
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "Основные"
     case dictation = "Диктовка"
-    #if !OFFLINE_ONLY
-    case providers = "Провайдеры"
-    #endif
     case appearance = "Оформление"
 
     var id: Self { self }
@@ -15,9 +12,6 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .dictation: return "waveform"
-        #if !OFFLINE_ONLY
-        case .providers: return "key"
-        #endif
         case .appearance: return "circle.lefthalf.filled"
         }
     }
@@ -25,11 +19,6 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @State private var page: SettingsPage = .general
-    #if !OFFLINE_ONLY
-    @State private var groqKey = ""
-    @State private var savedKey = ""
-    @State private var keyError: String?
-    #endif
     @State private var launchAtLoginError: String?
     @State private var pendingRetention: HistoryRetention?
     @State private var pendingRetentionCount = 0
@@ -38,15 +27,9 @@ struct SettingsView: View {
     @AppStorage("theme") private var theme: AppTheme = .auto
     @AppStorage("recognition_language") private var recognitionLanguage: RecognitionLanguage = .auto
     @AppStorage("dictation_sound_effects") private var soundEffects = true
-    @AppStorage("offline_mode") private var offlineMode = false
     @ObservedObject private var streaming = StreamingTranscriber.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    #if !OFFLINE_ONLY
-    private var keyIsSaved: Bool { !groqKey.isEmpty && groqKey == savedKey }
-    #endif
-
-    private var usesLocalModel: Bool { prefs.usesLocalModel }
 
     // No inner sidebar — the main window already has one; sections live in
     // a horizontal tab row that works both embedded and in the ⌘, window.
@@ -80,10 +63,6 @@ struct SettingsView: View {
         }
         .navigationTitle("Настройки")
         .onAppear {
-            #if !OFFLINE_ONLY
-            savedKey = ProviderKeys.get(.groq) ?? ""
-            groqKey = savedKey
-            #endif
             // System state is the source of truth — the cached AppStorage
             // bool can drift (e.g. user removed Voca from Login Items by hand).
             prefs.launchAtLogin = LaunchAtLogin.isEnabled
@@ -218,9 +197,7 @@ struct SettingsView: View {
                 settingsGroup {
                     settingRow(
                         "Язык распознавания",
-                        usesLocalModel
-                            ? "Указанный язык надёжнее автоопределения, которое путает близкие языки. Английские слова внутри речи распознаются при любом выборе"
-                            : "Автоматическое определение подходит для нескольких языков"
+                        "Указанный язык надёжнее автоопределения, которое путает близкие языки. Английские слова внутри речи распознаются при любом выборе"
                     ) {
                         Picker("", selection: $recognitionLanguage) {
                             ForEach(RecognitionLanguage.allCases, id: \.self) { language in
@@ -232,17 +209,12 @@ struct SettingsView: View {
                     }
                 }
 
-                if usesLocalModel {
-                    settingsGroup(title: "Модель распознавания") {
-                        ModelPickerSection()
-                    }
+                settingsGroup(title: "Модель распознавания") {
+                    ModelPickerSection()
                 }
 
                 settingsGroup(title: "Термины") {
-                    // Облачный путь термины тоже никуда не передаёт: в Groq и
-                    // OpenAI уходит фиксированная подсказка про пунктуацию, а
-                    // dictationTerms читает только локальное распознавание.
-                    let termsWork = usesLocalModel && prefs.recognitionModel.supportsTerms
+                    let termsWork = prefs.recognitionModel.supportsTerms
                     VStack(alignment: .leading, spacing: 8) {
                         TextField("Qwen, Voca, OpenSpec", text: $prefs.dictationTerms, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
@@ -250,9 +222,7 @@ struct SettingsView: View {
                             .disabled(!termsWork)
                         Text(termsWork
                              ? "Названия и термины, которые модель иначе подменяет похожим по звучанию словом. Разделяйте запятыми."
-                             : (usesLocalModel
-                                ? "\(prefs.recognitionModel.displayName) не принимает подсказку терминов: у модели нет такого входа. Словарь заработает на модели, которая его поддерживает."
-                                : "Облачное распознавание подсказку терминов не принимает. Словарь работает только с локальными моделями, которые её поддерживают."))
+                             : "\(prefs.recognitionModel.displayName) не принимает подсказку терминов: у модели нет такого входа. Словарь заработает на модели, которая его поддерживает.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -261,72 +231,26 @@ struct SettingsView: View {
                 }
 
                 settingsGroup(title: "Режим распознавания") {
-                    #if !OFFLINE_ONLY
-                    HStack(spacing: 8) {
-                        modeSegment("Online", isSelected: !offlineMode) { offlineMode = false }
-                        modeSegment("Offline", isSelected: offlineMode) {
-                            offlineMode = true
-                            Task { await SpeechRecognizer.shared.prepare(prefs.recognitionModel) }
-                        }
-                    }
-                    .padding(14)
-                    rowDivider
-                    #endif
-                    Text(usesLocalModel
-                         ? "Распознавание работает полностью на этом Mac. Аудио и текст не покидают компьютер."
-                         : "Groq обеспечивает самое быстрое облачное распознавание. Аудио отправляется провайдеру.")
+                    Text("Распознавание работает полностью на этом Mac. Аудио и текст не покидают компьютер.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
 
-                    if usesLocalModel {
-                        rowDivider
-                        settingRow(
-                            "Живой ввод (эксперимент)",
-                            "Показывать текст в реальном времени по мере речи. Финал уточняется вторым проходом."
-                        ) {
-                            Toggle("", isOn: liveStreamingBinding).labelsHidden().toggleStyle(.switch)
-                        }
-                        if prefs.liveStreaming {
-                            streamingModelStatus
-                                .padding(.horizontal, 14)
-                                .padding(.bottom, 14)
-                        }
+                    rowDivider
+                    settingRow(
+                        "Живой ввод (эксперимент)",
+                        "Показывать текст в реальном времени по мере речи. Финал уточняется вторым проходом."
+                    ) {
+                        Toggle("", isOn: liveStreamingBinding).labelsHidden().toggleStyle(.switch)
+                    }
+                    if prefs.liveStreaming {
+                        streamingModelStatus
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 14)
                     }
                 }
             }
 
-        #if !OFFLINE_ONLY
-        case .providers:
-            pageContainer(title: "Провайдеры", subtitle: "Подключение сервисов распознавания") {
-                settingsGroup(title: "Groq") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Label(keyIsSaved ? "Подключён" : "API-ключ", systemImage: keyIsSaved ? "checkmark.circle.fill" : "key")
-                                .foregroundStyle(keyIsSaved ? VocaTheme.success : VocaTheme.textPrimary)
-                            Spacer()
-                            Link("Получить ключ", destination: URL(string: "https://console.groq.com/keys")!)
-                        }
-                        HStack(spacing: 8) {
-                            SecureField("gsk_…", text: $groqKey)
-                                .textFieldStyle(.roundedBorder)
-                            Button(keyIsSaved ? "Сохранено" : "Сохранить") { saveKey() }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(groqKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || keyIsSaved)
-                        }
-                        Text("Ключ хранится локально в защищённом Keychain macOS.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if let keyError {
-                            Label(keyError, systemImage: "exclamationmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(VocaTheme.error)
-                        }
-                    }
-                    .padding(14)
-                }
-            }
-        #endif
 
         case .appearance:
             pageContainer(title: "Оформление", subtitle: "Внешний вид Voca") {
@@ -453,21 +377,6 @@ struct SettingsView: View {
         }
     }
 
-    private func modeSegment(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(LocalizedStringKey(title))
-            .font(VocaTheme.fontBodyMedium)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(
-                isSelected ? AnyShapeStyle(VocaTheme.accentGradient) : AnyShapeStyle(.quaternary.opacity(0.5)),
-                in: RoundedRectangle(cornerRadius: VocaTheme.radiusSM)
-            )
-            .foregroundStyle(isSelected ? VocaTheme.textOnAccent : VocaTheme.textSecondary)
-        }
-        .buttonStyle(.plain)
-    }
-
     /// Сокращение срока стирает записи безвозвратно, поэтому оно спрашивает
     /// подтверждение числом так же, как полная очистка истории. Промах мышью
     /// по строке «7 дней» иначе уносил бы месяцы расшифровок молча.
@@ -495,18 +404,6 @@ struct SettingsView: View {
         }
     }
 
-    #if !OFFLINE_ONLY
-    private func saveKey() {
-        let value = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ProviderKeys.set(value, for: .groq) else {
-            keyError = String(localized: "Не удалось сохранить ключ. Проверьте доступ к Keychain.", locale: l10n.locale)
-            return
-        }
-        keyError = nil
-        savedKey = value
-        groqKey = value
-    }
-    #endif
 
     // MARK: - Launch at login / Dock bindings
 
