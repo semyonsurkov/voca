@@ -86,6 +86,9 @@ targets:
         # путь поиска фреймворков, а -lonnxruntime.1 ищется среди библиотек.
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
         SWIFT_EMIT_LOC_STRINGS: YES
+        # Символы ассетов делают опечатку в имени картинки ошибкой компиляции:
+        # без них пропавший значок строки меню молча становился пустым.
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       configs:
         Debug:

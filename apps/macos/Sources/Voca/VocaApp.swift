@@ -11,16 +11,6 @@ struct VocaApp: App {
     private let dictation = DictationModel()
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuBarView()
-                .environment(dictation)
-                .vocaColorScheme(theme)
-                .vocaLocale(l10n.language)
-        } label: {
-            MenuBarIcon(dictation: dictation)
-        }
-        .menuBarExtraStyle(.window)
-
         Window("Voca", id: "main") {
             MainWindow()
                 .environment(dictation)
@@ -43,42 +33,6 @@ struct VocaApp: App {
                 .vocaLocale(l10n.language)
         }
     }
-}
-
-/// Знак Voca в строке меню. Вне записи это шаблон, который система красит
-/// под светлую и тёмную строку; во время записи он красный.
-private struct MenuBarIcon: View {
-    let dictation: DictationModel
-
-    // The menu bar label is the only always-mounted SwiftUI view in a menu
-    // bar app — so the "open main window" hook lives here, where the
-    // openWindow action is available.
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Image(nsImage: dictation.isRecording ? Self.recordingImage : Self.idleImage)
-            .accessibilityLabel(dictation.isRecording ? "Voca, идёт запись" : "Voca")
-            .onReceive(NotificationCenter.default.publisher(for: .vocaOpenMainWindow)) { _ in
-                openWindow(id: "main")
-                NSApp.activateShowingWindow()
-            }
-    }
-
-    private static let idleImage = NSImage(named: "MenuBarIcon") ?? NSImage()
-
-    /// Строка меню красит любой шаблон в цвет текста и игнорирует
-    /// foregroundStyle, поэтому красный знак рисуется заранее отдельной
-    /// картинкой, которая шаблоном не помечена.
-    private static let recordingImage: NSImage = {
-        let image = NSImage(size: idleImage.size, flipped: false) { rect in
-            idleImage.draw(in: rect)
-            NSColor.systemRed.set()
-            rect.fill(using: .sourceAtop)
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }()
 }
 
 @MainActor

@@ -140,6 +140,7 @@ final class DictationModel {
 
         FlowBarPanel.shared.configure(dictation: self)
         FlowBarPanel.shared.show()
+        StatusItemController.shared.configure(dictation: self)
     }
 
     deinit {
