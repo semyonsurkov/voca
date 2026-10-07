@@ -10,3 +10,4 @@
 | [0002](0002-speech-swift-and-macos-15.md) | принято | Замена FluidAudio на `soniqo/speech-swift`, порог macOS 15 и цена этой зависимости; почему выбор модели без неё оказывался пустым |
 | [0003](0003-serialized-recognition-and-shared-capture.md) | принято | Последовательное распознавание вне UI, общий захват и проверка владения полем |
 | [0004](0004-gigaam-own-inference-default-unchanged.md) | принято | GigaAM v3 своим инференсом на onnxruntime; почему модель по умолчанию пока не меняется и чего не хватает замеру |
+| [0005](0005-local-recognition-only.md) | принято | Удаление распознавания через Groq и OpenAI и конфигурации `ReleaseOffline`: обещание приватности верно для любой сборки |
