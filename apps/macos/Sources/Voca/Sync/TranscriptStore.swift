@@ -2,8 +2,6 @@ import Foundation
 import SwiftData
 
 /// SwiftData model for local transcript history.
-/// Replaces localStorage `voca_local_transcript_history` from the Tauri app.
-///
 /// Аудио здесь не хранится намеренно: запись удаляется сразу после
 /// распознавания, поэтому полей, ссылающихся на файл, в модели нет.
 @Model

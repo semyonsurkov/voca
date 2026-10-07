@@ -3,7 +3,6 @@ import Carbon
 import os
 
 /// Inserts text into the active app via synthetic ⌘V.
-/// Port of apps/desktop/src-tauri/src/paste.rs
 /// Requires Accessibility permission (AXIsProcessTrusted).
 @MainActor
 enum TextPaster {

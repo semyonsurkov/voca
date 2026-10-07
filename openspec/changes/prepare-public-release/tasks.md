@@ -18,7 +18,7 @@
 
 ## 4. Удаление Windows-клиента и Supabase
 
-- [ ] 4.1 Удалить `apps/desktop`, `packages/shared`, `supabase`, `docs/desktop-windows.md` и корневые файлы, нужные только им; убрать их из `AGENTS.md`, `docs/README.md`, `IDEAS.md`; проверка: `git grep -nE "apps/desktop|packages/shared|supabase|Tauri"` находит только ADR и архив OpenSpec, сборка macOS проходит
+- [x] 4.1 Удалить `apps/desktop`, `packages/shared`, `supabase`, `docs/desktop-windows.md` и корневые файлы, нужные только им; убрать их из `AGENTS.md`, `docs/README.md`, `IDEAS.md`; проверка: `git grep -nE "apps/desktop|packages/shared|supabase|Tauri"` находит только ADR и архив OpenSpec, сборка macOS проходит
 
 ## 5. Образ установки и релиз
 

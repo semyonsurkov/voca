@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Design tokens — mirrors apps/desktop/src/styles/global.css.
+/// Design tokens.
 /// Colours are adaptive: NSColor dynamic providers resolve per appearance,
 /// so the same token renders correctly in dark and light themes.
 enum VocaTheme {

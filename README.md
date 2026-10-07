@@ -37,15 +37,11 @@ cp -R apps/macos/build/Build/Products/ReleaseOffline/Voca.app /Applications/
 
 ```
 apps/macos       нативный macOS-клиент на Swift 6 и SwiftUI
-apps/desktop     клиент для Windows на Tauri и React
-packages/shared  общие компоненты интерфейса для веб-части
-supabase         локальная конфигурация Supabase для облачного режима Windows-клиента
 scripts          сборка и обслуживание
 docs             документация, начинать с docs/README.md
 openspec         планирование изменений
 ```
 
-macOS-клиент и Windows-клиент независимы: общего кода у них нет, и это описание относится к macOS-клиенту. Продуктовое описание Windows-версии лежит в [docs/desktop-windows.md](docs/desktop-windows.md).
 
 ## Разработка
 

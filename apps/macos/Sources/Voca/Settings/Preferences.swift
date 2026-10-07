@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Single source of truth for user preferences.
-/// Maps all localStorage keys from the Tauri app to UserDefaults via @AppStorage.
+/// Stored in UserDefaults via @AppStorage.
 @MainActor
 final class Preferences: ObservableObject {
     static let shared = Preferences()
