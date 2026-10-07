@@ -63,6 +63,10 @@ final class DictationModel {
     /// Set while an async start is in flight, so a stop arriving mid-start
     /// (model still loading) can abort it instead of being ignored.
     private var startInFlight = false
+    /// Вставка держит буфер обмена около четверти секунды. Вторая вставка в
+    /// это окно сохранила бы как прежнее содержимое расшифровку первой, и
+    /// настоящий буфер человека пропал бы.
+    private var isDelivering = false
     private var startCancelled = false
     /// Set when the user typed or clicked mid-dictation: live typing stops
     /// editing a field it no longer owns.
@@ -597,6 +601,8 @@ final class DictationModel {
     /// адресат тот же, что при старте: человек мог начать сообщение в Slack, а
     /// отпустить клавишу в терминале, и Enter выполнил бы текст как команду.
     private func deliver(_ text: String, into app: NSRunningApplication?, autoSend: Bool) async {
+        isDelivering = true
+        defer { isDelivering = false }
         // Синтетический ⌘V требует Универсального доступа, который пересборка
         // с другой подписью молча сбрасывает: системный запрос напоминает о нём.
         guard TextPaster.isAccessibilityGranted else {
@@ -618,25 +624,31 @@ final class DictationModel {
                 target: target
             )
         } catch TextPaster.PasteFailure.secureInputActive {
+            guard !isBusy else { return }
             setState(.copied(text: text))
         } catch TextPaster.PasteFailure.targetUnavailable {
             logger.notice("Paste did not land, text left in the clipboard")
+            // Активация цели отдаёт главный актор до 600 мс, и за это время
+            // могла начаться новая запись: её состояние не затирается.
+            guard !isBusy else { return }
             leaveForManualPaste(text)
         } catch {
             logger.error("paste failed: \(error.localizedDescription)")
+            guard !isBusy else { return }
             setState(.error(message: error.localizedDescription))
         }
     }
 
-    /// Вставляет последнюю расшифровку ещё раз в поле, которое сейчас в фокусе.
-    /// После перезапуска приложения она берётся из истории.
+    /// Вставляет последнюю расшифровку из истории ещё раз в поле, которое
+    /// сейчас в фокусе. Текст берётся из истории, а не из памяти, чтобы
+    /// удалённая человеком запись не вставлялась снова.
     func pasteLastTranscript() async {
-        switch state {
-        case .recording, .transcribing: return
-        default: break
+        guard !isBusy else { return }
+        guard !isDelivering else {
+            logger.notice("Paste last ignored: a paste is in flight")
+            return
         }
-        let text = lastTranscript.isEmpty ? Self.latestHistoryText() : lastTranscript
-        guard let text, !text.isEmpty else {
+        guard let text = Self.latestHistoryText(), !text.isEmpty else {
             logger.notice("Paste last: history is empty")
             return
         }

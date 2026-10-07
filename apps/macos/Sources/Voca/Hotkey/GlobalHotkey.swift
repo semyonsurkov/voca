@@ -464,9 +464,10 @@ final class GlobalHotkey: @unchecked Sendable {
     //    удержания горячей клавиши и флаг взведённого Esc.
     // 3. На диск и в сеть отсюда не уходит ничего.
     // 4. Событие подавляется (`return nil`) только для своих сочетаний:
-    //    взведённый Esc, настроенное сочетание истории, а также нажатие и
-    //    отпускание настроенной клавиши диктовки. Во всех остальных случаях
-    //    событие возвращается системе без изменений.
+    //    взведённый Esc, настроенные сочетания истории и «Вставить
+    //    последнюю», а также нажатие и отпускание настроенной клавиши
+    //    диктовки. Во всех остальных случаях событие возвращается системе
+    //    без изменений.
 
     func handleEvent(
         type: CGEventType,
@@ -705,7 +706,6 @@ final class GlobalHotkey: @unchecked Sendable {
         logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt) fn=\(config.fn) side=\(config.side)")
     }
 
-    /// Applies (or clears) the optional history-toggle combo. Empty/invalid
     /// Сочетание «Вставить последнюю»; пустая или битая настройка его выключает.
     func applyPasteLastConfigJSON(_ json: String) {
         guard let config = HotkeyConfig.decode(json: json),
@@ -722,6 +722,7 @@ final class GlobalHotkey: @unchecked Sendable {
         logger.info("Paste-last hotkey set: key=\(config.key)")
     }
 
+    /// Applies (or clears) the optional history-toggle combo. Empty/invalid
     /// JSON or a modifier-only combo disables it — history needs a real key.
     func applyHistoryConfigJSON(_ json: String) {
         guard let data = json.data(using: .utf8),
