@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import AVFoundation
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "Основные"
@@ -20,7 +21,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @State private var page: SettingsPage = .general
     @State private var launchAtLoginError: String?
-    @State private var inputDevices: [AudioInputDevices.InputDevice] = []
+    @State private var inputDevices = AudioInputDevices.inputDevices()
     @State private var pendingRetention: HistoryRetention?
     @State private var pendingRetentionCount = 0
     @ObservedObject private var prefs = Preferences.shared
@@ -68,6 +69,14 @@ struct SettingsView: View {
             prefs.launchAtLogin = LaunchAtLogin.isEnabled
             inputDevices = AudioInputDevices.inputDevices()
         }
+        // Настройки встроены в главное окно и остаются открытыми, пока человек
+        // подключает микрофон, поэтому список следит за устройствами сам.
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in
+            inputDevices = AudioInputDevices.inputDevices()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in
+            inputDevices = AudioInputDevices.inputDevices()
+        }
     }
 
     private var pageTabs: some View {
@@ -91,7 +100,7 @@ struct SettingsView: View {
         switch page {
         case .general:
             pageContainer(title: "Основные") {
-                settingsGroup(title: "Ввод") {
+                settingsGroup {
                     settingRow("Язык интерфейса") {
                         Picker("", selection: Binding(
                             get: { l10n.language },
@@ -104,7 +113,9 @@ struct SettingsView: View {
                         .labelsHidden()
                         .fixedSize()
                     }
-                    rowDivider
+                }
+
+                settingsGroup(title: "Запись") {
                     settingRow("Нажимать Enter после вставки") {
                         Toggle("", isOn: $prefs.autoSend).labelsHidden().toggleStyle(.switch)
                     }
@@ -125,7 +136,7 @@ struct SettingsView: View {
                             }
                             if !prefs.microphoneUID.isEmpty,
                                !inputDevices.contains(where: { $0.uid == prefs.microphoneUID }) {
-                                Text("Отключён, пишет автоматически").tag(prefs.microphoneUID)
+                                Text("Не подключён").tag(prefs.microphoneUID)
                             }
                         }
                         .labelsHidden()
@@ -180,6 +191,20 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
+                    if GlobalHotkey.HotkeyConfig.label(forJSON: prefs.recordingHotkey).contains("fn") {
+                        rowDivider
+                        // Нажатие 🌐 macOS по умолчанию отдаёт эмодзи или своей
+                        // диктовке, и они всплывали бы поверх каждой записи.
+                        HStack {
+                            Text("Отключите системное действие 🌐")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Link("Открыть настройки клавиатуры", destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                                .font(.caption)
+                        }
+                        .padding(14)
+                    }
                 }
 
                 settingsGroup(title: "Клавиша истории") {
@@ -294,16 +319,10 @@ struct SettingsView: View {
 
     private func settingRow<Control: View>(
         _ title: String,
-        _ subtitle: String? = nil,
         @ViewBuilder control: () -> Control
     ) -> some View {
         HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(LocalizedStringKey(title)).font(.body.weight(.medium))
-                if let subtitle {
-                    Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
+            Text(LocalizedStringKey(title)).font(.body.weight(.medium))
             Spacer(minLength: 20)
             control()
         }
@@ -396,7 +415,6 @@ struct SettingsView: View {
                         locale: l10n.locale
                     )
                     prefs.launchAtLogin = LaunchAtLogin.isEnabled
-            inputDevices = AudioInputDevices.inputDevices()
                 }
             }
         )

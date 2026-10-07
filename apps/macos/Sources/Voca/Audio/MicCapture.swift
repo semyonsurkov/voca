@@ -243,9 +243,12 @@ final class MicCapture: NSObject, @unchecked Sendable {
     /// ноутбуке с закрытой крышкой встроенный микрофон отключён и выдаёт ровно
     /// нули, при этом сессия выглядит совершенно исправной.
     private func resolveDevice() -> AVCaptureDevice? {
+        // Выбранное устройство могут отключить между проверкой списка и
+        // созданием захвата; тогда идёт автоматическое правило, а не системное
+        // устройство, которым может оказаться микрофон гарнитуры.
+        let candidates = [microphoneUID, nil].map { AudioInputDevices.preferredCaptureDeviceUID(selected: $0) }
         if !silenceFallbackDone,
-           let uid = AudioInputDevices.preferredCaptureDeviceUID(selected: microphoneUID),
-           let device = AVCaptureDevice(uniqueID: uid) {
+           let device = candidates.lazy.compactMap({ $0 }).compactMap({ AVCaptureDevice(uniqueID: $0) }).first {
             overrodeDevice = true
             return device
         }

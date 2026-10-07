@@ -17,7 +17,8 @@ final class Preferences: ObservableObject {
     // MARK: - Dictation
     @AppStorage("auto_send") var autoSend: Bool = true
     // key="" means modifier-only mode (⌃⌥ held = record, released = stop)
-    @AppStorage("recording_hotkey") var recordingHotkey: String = "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
+    nonisolated static let defaultRecordingHotkey = "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
+    @AppStorage("recording_hotkey") var recordingHotkey: String = Preferences.defaultRecordingHotkey
     // A deliberate key combo (not modifier-only) that toggles the history window.
     // Default ⌃H; empty = disabled.
     @AppStorage("history_hotkey") var historyHotkey: String = "{\"key\":\"H\",\"ctrl\":true}"
@@ -32,10 +33,10 @@ final class Preferences: ObservableObject {
     @AppStorage("mute_music_while_dictating") var pauseMediaWhileDictating: Bool = true
 
     // MARK: - Microphone
-    // Микрофон для записи, пустая строка значит «Автоматически»: встроенный,
-    // когда по умолчанию стоит Bluetooth-гарнитура, иначе системный. Иначе
-    // macOS переводит наушники в гарнитурный режим: звук становится моно и
-    // рвётся, а первая секунда записи теряется.
+    // Пустая строка значит «Автоматически»: при Bluetooth-гарнитуре по
+    // умолчанию пишется встроенный микрофон, иначе системный. Микрофон
+    // гарнитуры не открывается, потому что macOS переводит её в гарнитурный
+    // режим, где звук моно и рвётся, а первая секунда записи теряется.
     @AppStorage("microphone_uid") var microphoneUID: String = ""
 
     var selectedMicrophoneUID: String? { microphoneUID.isEmpty ? nil : microphoneUID }

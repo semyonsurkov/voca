@@ -281,6 +281,9 @@ final class GlobalHotkey: @unchecked Sendable {
             case .any: if !leftHeld && !rightHeld { return false }
             }
         }
+        if modifierFlags.contains(.maskSecondaryFn), !keyState(CGKeyCode(kVK_Function)) {
+            return false
+        }
         if let triggerKeyCode {
             return keyState(triggerKeyCode)
         }
@@ -334,7 +337,7 @@ final class GlobalHotkey: @unchecked Sendable {
     /// exact equality on the device-dependent side bits.
     private func modifierOnlyMatches(_ event: CGEvent) -> Bool {
         if requiredSide == .any {
-            let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
+            let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift, .maskSecondaryFn]
             return event.flags.intersection(relevant) == modifierFlags.intersection(relevant)
         }
         return (event.flags.rawValue & Self.allDeviceMask) == requiredDeviceMask
@@ -450,6 +453,15 @@ final class GlobalHotkey: @unchecked Sendable {
                     return nil   // consume
                 }
             }
+            // Fn с другой клавишей это системное сочетание (стрелки, яркость,
+            // F-клавиши), а не диктовка: запись, начатую нажатием Fn, отменяем,
+            // а само нажатие пропускаем дальше.
+            if triggerKeyCode == nil, isHeld, modifierFlags == .maskSecondaryFn {
+                isHeld = false
+                Task { @MainActor in self.onCancel?() }
+                logger.notice("Hotkey CANCEL (fn combined with another key)")
+                return Unmanaged.passUnretained(event)
+            }
             guard let keyCode = triggerKeyCode else {
                 reportForeignInput(event)
                 return Unmanaged.passUnretained(event)
@@ -512,6 +524,8 @@ final class GlobalHotkey: @unchecked Sendable {
         var meta: Bool = false
         var alt: Bool = false
         var shift: Bool = false
+        // Клавиша Fn (🌐). Боковых вариантов у неё нет, side для неё всегда any.
+        var fn: Bool = false
         // "any" | "left" | "right" — physical side for a modifier-only combo.
         var side: String = "any"
 
@@ -528,7 +542,31 @@ final class GlobalHotkey: @unchecked Sendable {
             meta = try c.decodeIfPresent(Bool.self, forKey: .meta) ?? false
             alt = try c.decodeIfPresent(Bool.self, forKey: .alt) ?? false
             shift = try c.decodeIfPresent(Bool.self, forKey: .shift) ?? false
+            fn = try c.decodeIfPresent(Bool.self, forKey: .fn) ?? false
             side = try c.decodeIfPresent(String.self, forKey: .side) ?? "any"
+        }
+
+        var isEmpty: Bool { !(ctrl || meta || alt || shift || fn) && key.isEmpty }
+
+        /// Короткая подпись в порядке меню macOS: ⌃⌥⇧⌘, затем fn и клавиша.
+        var shortLabel: String {
+            var label = ""
+            if ctrl { label += "⌃" }
+            if alt { label += "⌥" }
+            if shift { label += "⇧" }
+            if meta { label += "⌘" }
+            if fn { label += label.isEmpty ? "fn" : " fn" }
+            if !key.isEmpty { label += key == "SPACE" ? "Space" : key }
+            return label
+        }
+
+        /// Подпись сохранённой клавиши диктовки для интерфейса; при битой
+        /// настройке показывает умолчание, которое тогда и действует.
+        static func label(forJSON json: String) -> String {
+            guard let data = json.data(using: .utf8),
+                  let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+                  !config.isEmpty else { return "⌃⌥" }
+            return config.shortLabel
         }
     }
 
@@ -537,7 +575,7 @@ final class GlobalHotkey: @unchecked Sendable {
     func applyConfigJSON(_ json: String) {
         guard let data = json.data(using: .utf8),
               let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
-              config.ctrl || config.meta || config.alt || config.shift || !config.key.isEmpty else {
+              !config.isEmpty else {
             logger.warning("GlobalHotkey: некорректный или пустой JSON конфига — оставлен дефолт ⌃⌥")
             return
         }
@@ -552,7 +590,7 @@ final class GlobalHotkey: @unchecked Sendable {
         requiredDeviceMask = Self.deviceMask(
             ctrl: config.ctrl, meta: config.meta, alt: config.alt, shift: config.shift, side: requiredSide
         )
-        logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt) side=\(config.side)")
+        logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt) fn=\(config.fn) side=\(config.side)")
     }
 
     /// Applies (or clears) the optional history-toggle combo. Empty/invalid
@@ -579,6 +617,7 @@ final class GlobalHotkey: @unchecked Sendable {
         if config.meta { flags.insert(.maskCommand) }
         if config.alt { flags.insert(.maskAlternate) }
         if config.shift { flags.insert(.maskShift) }
+        if config.fn { flags.insert(.maskSecondaryFn) }
         return flags
     }
 

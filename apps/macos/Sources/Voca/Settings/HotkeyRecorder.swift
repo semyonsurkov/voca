@@ -13,7 +13,7 @@ enum HotkeyBinding {
 
     var defaultJSON: String {
         switch self {
-        case .dictation: return "{\"key\":\"\",\"ctrl\":true,\"alt\":true}"
+        case .dictation: return Preferences.defaultRecordingHotkey
         case .history: return ""
         }
     }
@@ -65,7 +65,7 @@ struct HotkeyRecorder: View {
     var body: some View {
         HStack(spacing: 8) {
             if isRecording {
-                Text("Нажмите комбинацию…")
+                Text("Нажмите клавишу…")
                     .font(.system(.body, design: .monospaced, weight: .medium))
                     .foregroundStyle(VocaTheme.accent)
                     .padding(.horizontal, 10)
@@ -106,7 +106,7 @@ struct HotkeyRecorder: View {
 
     // MARK: - Display
 
-    private var hasModifier: Bool { config.ctrl || config.meta || config.alt || config.shift }
+    private var hasModifier: Bool { config.ctrl || config.meta || config.alt || config.shift || config.fn }
 
     private var comboParts: [String] {
         guard hasModifier || !config.key.isEmpty else { return ["Не задано"] }
@@ -116,6 +116,7 @@ struct HotkeyRecorder: View {
         if config.meta { parts.append("⌘ \(sideWord)Command") }
         if config.alt { parts.append("⌥ \(sideWord)Option") }
         if config.shift { parts.append("⇧ \(sideWord)Shift") }
+        if config.fn { parts.append("fn 🌐") }
         if !config.key.isEmpty { parts.append(config.key) }
         return parts
     }
@@ -174,12 +175,15 @@ struct HotkeyRecorder: View {
                 meta: mods.contains(.command),
                 alt: mods.contains(.option),
                 shift: mods.contains(.shift),
+                fn: false,
                 side: "any"
             ))
             return nil
 
         case .flagsChanged:
-            let mods = event.modifierFlags.intersection([.control, .command, .option, .shift])
+            // .function здесь только от самой клавиши Fn: стрелки и F-клавиши
+            // несут этот флаг в keyDown, а не в flagsChanged.
+            let mods = event.modifierFlags.intersection([.control, .command, .option, .shift, .function])
             if !mods.isEmpty {
                 pendingModifiers.formUnion(mods)
                 pendingKeyCodes.insert(event.keyCode)
@@ -197,6 +201,7 @@ struct HotkeyRecorder: View {
                     meta: pendingModifiers.contains(.command),
                     alt: pendingModifiers.contains(.option),
                     shift: pendingModifiers.contains(.shift),
+                    fn: pendingModifiers.contains(.function),
                     side: side(from: pendingKeyCodes)
                 ))
             }
@@ -287,5 +292,6 @@ private struct CapturedHotkey: Encodable {
     var meta: Bool
     var alt: Bool
     var shift: Bool
+    var fn: Bool
     var side: String
 }

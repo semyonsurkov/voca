@@ -8,6 +8,7 @@ struct MenuBarView: View {
     @State private var recordHovered = false
     @State private var openWindowHovered = false
     @State private var quitHovered = false
+    @AppStorage("recording_hotkey") private var recordingHotkey = Preferences.defaultRecordingHotkey
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,7 +94,7 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(dictation.isRecording ? "Остановить запись" : dictationButtonLabel)
                         .font(VocaTheme.fontBodyMedium)
-                    Text(dictation.isRecording ? dictation.timerDisplay : "Удерживайте ⌃⌥")
+                    Text(dictation.isRecording ? dictation.timerDisplay : "Удерживайте \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey))")
                         .font(VocaTheme.fontCaption)
                         .foregroundStyle(.secondary)
                 }

@@ -126,6 +126,7 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
 // MARK: - SwiftUI content (no background — NSVisualEffectView handles it)
 
 struct FlowBarView: View {
+    @AppStorage("recording_hotkey") private var recordingHotkey = Preferences.defaultRecordingHotkey
     let dictation: DictationModel
 
     @ObservedObject private var streaming = StreamingTranscriber.shared
@@ -289,7 +290,7 @@ struct FlowBarView: View {
         .buttonStyle(.plain)
         .onHover { recordingHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: recordingHovered)
-        .help("Клик, ⌃⌥ — остановить · Esc — отменить")
+        .help("Клик или \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey)) останавливает, Esc отменяет")
     }
 
     // MARK: - Transcribing

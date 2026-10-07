@@ -17,6 +17,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 }
 
 struct MainWindow: View {
+    @AppStorage("recording_hotkey") private var recordingHotkey = Preferences.defaultRecordingHotkey
     @State private var selection: SidebarItem? = .history
     @State private var isSidebarVisible = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -136,7 +137,7 @@ struct MainWindow: View {
             Text("Удерживайте")
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
-            Text("⌃⌥")
+            Text(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey))
                 .font(VocaTheme.fontCaptionMedium)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)

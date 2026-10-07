@@ -31,6 +31,7 @@ private func inputMonitoringStatus() -> PermissionStatus {
 
 @MainActor
 struct OnboardingView: View {
+    @AppStorage("recording_hotkey") private var recordingHotkey = Preferences.defaultRecordingHotkey
     @AppStorage("onboarding_completed") private var onboardingCompleted = false
 
     @State private var mic: PermissionStatus = micStatus()
@@ -111,7 +112,7 @@ struct OnboardingView: View {
                 onTap: requestInputMonitoring
             )
 
-            Text("После выдачи разрешений хоткей ⌃⌥ включится сам — перезапуск не нужен")
+            Text("После выдачи разрешений клавиша \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey)) заработает сама, перезапуск не нужен")
                 .font(VocaTheme.fontCaption)
                 .foregroundStyle(VocaTheme.textMuted)
                 .multilineTextAlignment(.center)
@@ -161,7 +162,7 @@ struct OnboardingView: View {
                 .foregroundStyle(VocaTheme.success)
             Text("Готово! Удерживайте")
                 .foregroundStyle(VocaTheme.textPrimary)
-            Text("⌃⌥")
+            Text(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey))
                 .font(VocaTheme.fontCaptionMedium)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
