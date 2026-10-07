@@ -15,6 +15,7 @@
 #   VocaIcon.imageset      логотип внутри приложения: mark.svg на logo.svg, PDF
 #   MenuBarIcon.imageset   шаблон строки меню из mark-menubar.svg, PDF 18 pt
 #   design/brand/Voca.icns иконка тома для образа установки
+#   docs/assets/logo.png   логотип для README
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -95,6 +96,10 @@ cat > "$MENUBAR/Contents.json" <<'JSON'
   }
 }
 JSON
+
+# README показывает логотип картинкой: GitHub не подставит знак в шаблон.
+info "логотип для README"
+png "$TMP_DIR/logo.svg" 256 "$REPO_ROOT/docs/assets/logo.png"
 
 info "иконка тома для образа установки"
 ICONSET="$TMP_DIR/Voca.iconset"
