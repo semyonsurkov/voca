@@ -74,7 +74,7 @@ SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:
   | sed -e 's|//.*$||' -e 's|[[:space:]]*$||')"
 if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
   warn "сборка подписывается ad-hoc. macOS привязывает разрешения Универсального доступа и Мониторинга ввода к подписи, поэтому после каждой пересборки их придётся выдавать заново."
-  warn "как завести постоянный самоподписанный сертификат, описано в docs/install.md, раздел «Завести постоянную подпись»."
+  warn "постоянный самоподписанный сертификат создаёт ./scripts/signing-cert.sh"
 # find-identity, а не find-certificate: сертификат без закрытого ключа
 # проверку наличия проходит, а подписать им нельзя, и xcodebuild падает позже
 # с невнятным «No signing certificate found». Вывод читается в переменную, а не
@@ -88,7 +88,7 @@ if [ -n "${SIGNING_IDENTITIES+x}" ]; then
   case "$SIGNING_IDENTITIES" in
     *"\"$SIGN_IDENTITY\""*) info "подпись сертификатом '$SIGN_IDENTITY'" ;;
     *)
-      fail "идентичность '$SIGN_IDENTITY' из Signing.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи" ;;
+      fail "идентичность '$SIGN_IDENTITY' из Signing.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его командой ./scripts/signing-cert.sh или поставьте значение '-' для ad-hoc подписи" ;;
   esac
 fi
 
