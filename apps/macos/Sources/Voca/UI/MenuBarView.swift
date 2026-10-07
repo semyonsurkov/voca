@@ -114,24 +114,20 @@ struct MenuBarView: View {
     }
 
     /// Человек должен понимать, что его речь не покидает этот компьютер,
-    /// до того как заговорит.
+    /// до того как заговорит. Строка тихая, потому что выбора здесь нет,
+    /// и стоит в одной колонке с иконками ссылок ниже.
     private var modeSection: some View {
         HStack(spacing: VocaTheme.space2) {
-            Image(systemName: "lock.laptopcomputer")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VocaTheme.success)
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Локальное распознавание")
-                    .font(VocaTheme.fontCaption)
-                Text("Аудио и текст не покидают этот Mac")
-                    .font(VocaTheme.fontCaption)
-                    .foregroundStyle(.secondary)
-            }
+            Image(systemName: "lock.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 16)
+            Text("Всё распознаётся на этом Mac")
+                .font(VocaTheme.fontCaption)
             Spacer()
         }
-        .padding(.horizontal, VocaTheme.space3)
-        .padding(.vertical, VocaTheme.space2)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, VocaTheme.space2 + VocaTheme.space3)
+        .padding(.vertical, VocaTheme.space2 + 2)
         .accessibilityElement(children: .combine)
     }
 

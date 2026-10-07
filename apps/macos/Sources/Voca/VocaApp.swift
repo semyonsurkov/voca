@@ -45,8 +45,8 @@ struct VocaApp: App {
     }
 }
 
-/// Menu bar label: template SF Symbol (the gradient VocaLogo view renders
-/// blank in the menu bar). Turns into a red badge while recording.
+/// Знак Voca в строке меню. Вне записи это шаблон, который система красит
+/// под светлую и тёмную строку; во время записи он красный.
 private struct MenuBarIcon: View {
     let dictation: DictationModel
 
@@ -56,16 +56,29 @@ private struct MenuBarIcon: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(systemName: dictation.isRecording ? "ear.badge.waveform" : "ear")
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(.primary)
-            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: dictation.isRecording)
-            .accessibilityLabel("Voca")
+        Image(nsImage: dictation.isRecording ? Self.recordingImage : Self.idleImage)
+            .accessibilityLabel(dictation.isRecording ? "Voca, идёт запись" : "Voca")
             .onReceive(NotificationCenter.default.publisher(for: .vocaOpenMainWindow)) { _ in
                 openWindow(id: "main")
                 NSApp.activateShowingWindow()
             }
     }
+
+    private static let idleImage = NSImage(named: "MenuBarIcon") ?? NSImage()
+
+    /// Строка меню красит любой шаблон в цвет текста и игнорирует
+    /// foregroundStyle, поэтому красный знак рисуется заранее отдельной
+    /// картинкой, которая шаблоном не помечена.
+    private static let recordingImage: NSImage = {
+        let image = NSImage(size: idleImage.size, flipped: false) { rect in
+            idleImage.draw(in: rect)
+            NSColor.systemRed.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }()
 }
 
 @MainActor
