@@ -202,7 +202,9 @@ struct HotkeyRecorder: View {
                     alt: pendingModifiers.contains(.option),
                     shift: pendingModifiers.contains(.shift),
                     fn: pendingModifiers.contains(.function),
-                    side: side(from: pendingKeyCodes)
+                    // У Fn нет боковых вариантов, а боковое сравнение битов
+                    // её не видит и сработало бы от одного левого ⌃.
+                    side: pendingModifiers.contains(.function) ? "any" : side(from: pendingKeyCodes)
                 ))
             }
             return event

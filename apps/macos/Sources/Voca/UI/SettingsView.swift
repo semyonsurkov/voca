@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var page: SettingsPage = .general
     @State private var launchAtLoginError: String?
     @State private var inputDevices = AudioInputDevices.inputDevices()
+
+    private static let keyboardSettingsURL = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
     @State private var pendingRetention: HistoryRetention?
     @State private var pendingRetentionCount = 0
     @ObservedObject private var prefs = Preferences.shared
@@ -191,7 +193,8 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(14)
-                    if GlobalHotkey.HotkeyConfig.label(forJSON: prefs.recordingHotkey).contains("fn") {
+                    if GlobalHotkey.HotkeyConfig.decode(json: prefs.recordingHotkey)?.fn == true,
+                       let keyboardSettings = URL(string: Self.keyboardSettingsURL) {
                         rowDivider
                         // Нажатие 🌐 macOS по умолчанию отдаёт эмодзи или своей
                         // диктовке, и они всплывали бы поверх каждой записи.
@@ -200,7 +203,7 @@ struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Link("Открыть настройки клавиатуры", destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                            Link("Открыть настройки клавиатуры", destination: keyboardSettings)
                                 .font(.caption)
                         }
                         .padding(14)

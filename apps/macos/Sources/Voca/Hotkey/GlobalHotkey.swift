@@ -87,6 +87,22 @@ final class GlobalHotkey: @unchecked Sendable {
         set { lock.withLock { _isHeld = newValue } }
     }
 
+    // Одиночная Fn. На MacBook Fn со стрелкой даёт Home, End и листание, с
+    // F-клавишей яркость и громкость, поэтому запись по одной Fn стартует не
+    // сразу, а после паузы, если за это время не нажали ничего другого. Иначе
+    // каждая такая навигация мигала бы записью: звук, пауза музыки, микрофон.
+    private static let fnSoloStartDelay: Duration = .milliseconds(200)
+    // Код, который клавиша 🌐 на части клавиатур шлёт собственным keyDown,
+    // когда у неё включено системное действие. Это сама Fn, а не сочетание.
+    private static let globeKeyCode: CGKeyCode = 0xB3
+    private var _fnPendingGeneration: UInt64 = 0
+    private var _fnPending = false
+    // После сочетания с Fn повторный старт ждёт отпускания Fn: иначе запись
+    // начиналась бы заново, как только отпущена вторая клавиша.
+    private var _fnBlockedUntilRelease = false
+
+    private var isSoloFn: Bool { triggerKeyCode == nil && modifierFlags == .maskSecondaryFn }
+
     /// Окно нечувствительности к смене модификаторов, пока приложение печатает.
     private static let syntheticInputWindow: CFAbsoluteTime = 0.12
 
@@ -290,6 +306,68 @@ final class GlobalHotkey: @unchecked Sendable {
         return true
     }
 
+    // MARK: - Одиночная Fn
+
+    private func handleSoloFnFlags(_ event: CGEvent) {
+        let fnDown = event.flags.contains(.maskSecondaryFn)
+        guard fnDown else {
+            lock.withLock {
+                _fnPending = false
+                _fnBlockedUntilRelease = false
+            }
+            if isHeld {
+                isHeld = false
+                Task { @MainActor in self.onKeyUp?() }
+                logger.notice("Hotkey STOP (fn)")
+            }
+            return
+        }
+        guard modifierOnlyMatches(event) else {
+            abortSoloFn(reason: "fn combined with a modifier")
+            return
+        }
+        let generation: UInt64? = lock.withLock {
+            guard !_isHeld, !_fnPending, !_fnBlockedUntilRelease else { return nil }
+            _fnPending = true
+            _fnPendingGeneration &+= 1
+            return _fnPendingGeneration
+        }
+        guard let generation else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.fnSoloStartDelay)
+            self?.startSoloFnIfStillPending(generation)
+        }
+    }
+
+    private func startSoloFnIfStillPending(_ generation: UInt64) {
+        let fnStillHeld = keyState(CGKeyCode(kVK_Function))
+        let start: Bool = lock.withLock {
+            guard _fnPending, _fnPendingGeneration == generation else { return false }
+            _fnPending = false
+            guard fnStillHeld, !_fnBlockedUntilRelease else { return false }
+            _isHeld = true
+            return true
+        }
+        guard start else { return }
+        Task { @MainActor in self.onKeyDown?() }
+        logger.notice("Hotkey START (fn)")
+    }
+
+    /// Снимает отложенный старт, отменяет начатую запись и запрещает новый
+    /// старт до отпускания Fn.
+    private func abortSoloFn(reason: StaticString) {
+        let wasHeld: Bool = lock.withLock {
+            _fnPending = false
+            _fnBlockedUntilRelease = true
+            let held = _isHeld
+            _isHeld = false
+            return held
+        }
+        guard wasHeld else { return }
+        Task { @MainActor in self.onCancel?() }
+        logger.notice("Hotkey CANCEL (\(reason, privacy: .public))")
+    }
+
     // MARK: - Side detection
     //
     // CGEventFlags masks (.maskCommand etc.) are side-agnostic. Left/right is
@@ -337,7 +415,10 @@ final class GlobalHotkey: @unchecked Sendable {
     /// exact equality on the device-dependent side bits.
     private func modifierOnlyMatches(_ event: CGEvent) -> Bool {
         if requiredSide == .any {
-            let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift, .maskSecondaryFn]
+            // Fn учитывается, только если входит в сочетание: на MacBook она
+            // соседствует с ⌃, и случайное касание не должно мешать ⌃⌥.
+            var relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
+            if modifierFlags.contains(.maskSecondaryFn) { relevant.insert(.maskSecondaryFn) }
             return event.flags.intersection(relevant) == modifierFlags.intersection(relevant)
         }
         return (event.flags.rawValue & Self.allDeviceMask) == requiredDeviceMask
@@ -410,6 +491,10 @@ final class GlobalHotkey: @unchecked Sendable {
                 if isHeld { monitorPhysicalRelease() }
                 return Unmanaged.passUnretained(event)
             }
+            if isSoloFn {
+                handleSoloFnFlags(event)
+                return Unmanaged.passUnretained(event)
+            }
             if triggerKeyCode == nil {
                 // Modifier-only mode: press = start, release any required mod = stop
                 let modOnly = modifierOnlyMatches(event)
@@ -453,13 +538,11 @@ final class GlobalHotkey: @unchecked Sendable {
                     return nil   // consume
                 }
             }
-            // Fn с другой клавишей это системное сочетание (стрелки, яркость,
-            // F-клавиши), а не диктовка: запись, начатую нажатием Fn, отменяем,
-            // а само нажатие пропускаем дальше.
-            if triggerKeyCode == nil, isHeld, modifierFlags == .maskSecondaryFn {
-                isHeld = false
-                Task { @MainActor in self.onCancel?() }
-                logger.notice("Hotkey CANCEL (fn combined with another key)")
+            // Fn с другой клавишей это системное сочетание, а не диктовка:
+            // отложенный старт снимается, начатая запись отменяется, а само
+            // нажатие уходит в систему.
+            if isSoloFn, pressedKeyCode != CGKeyCode(kVK_Function), pressedKeyCode != Self.globeKeyCode {
+                abortSoloFn(reason: "fn combined with another key")
                 return Unmanaged.passUnretained(event)
             }
             guard let keyCode = triggerKeyCode else {
@@ -560,13 +643,18 @@ final class GlobalHotkey: @unchecked Sendable {
             return label
         }
 
+        /// Сохранённая настройка; `nil` при битой или пустой, тогда действует умолчание.
+        static func decode(json: String) -> HotkeyConfig? {
+            guard let data = json.data(using: .utf8),
+                  let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+                  !config.isEmpty else { return nil }
+            return config
+        }
+
         /// Подпись сохранённой клавиши диктовки для интерфейса; при битой
         /// настройке показывает умолчание, которое тогда и действует.
         static func label(forJSON json: String) -> String {
-            guard let data = json.data(using: .utf8),
-                  let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
-                  !config.isEmpty else { return "⌃⌥" }
-            return config.shortLabel
+            decode(json: json)?.shortLabel ?? "⌃⌥"
         }
     }
 
