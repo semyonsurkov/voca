@@ -204,6 +204,7 @@ struct MenuBarView: View {
         switch dictation.state {
         case .transcribing: return "Распознаю…"
         case .done: return "Готово ✓"
+        case .copied: return "Скопировано, ⌘V"
         case .error: return "Ошибка"
         default: return "Начать диктовку"
         }

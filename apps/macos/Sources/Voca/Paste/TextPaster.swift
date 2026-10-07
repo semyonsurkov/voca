@@ -33,12 +33,26 @@ enum TextPaster {
                     locale: locale
                 )
             case .targetUnavailable:
-                return String(localized: "Поле ввода изменилось или недоступно. Текст сохранён в истории.", locale: locale)
+                return String(localized: "Текст не попал в поле ввода. Он сохранён в истории.", locale: locale)
             case .clipboardWriteFailed:
                 return String(localized: "Не удалось записать текст в буфер обмена. Текст сохранён в истории.", locale: locale)
             }
         }
     }
+
+    /// Кладёт расшифровку в буфер для ручной вставки, когда вставить самой
+    /// Voca некуда или нельзя. Пометка временной просит менеджеры буфера не
+    /// сохранять её в своей истории.
+    static func copyForManualPaste(_ text: String) -> Bool {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: transientType)
+        return pasteboard.writeObjects([item])
+    }
+
+    private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
     /// Вставляет `text` в ранее активное приложение через синтетический ⌘V.
     ///
@@ -50,34 +64,9 @@ enum TextPaster {
         text: String,
         autoSend: Bool = false,
         into targetApp: NSRunningApplication? = nil,
-        target: FocusedTextTarget?,
-        expectedInputRevision: UInt64
+        target: FocusedTextTarget
     ) async throws {
-        // Нельзя ни активировать чужое окно, ни менять буфер, пока нет
-        // подтверждённого поля, в которое должна попасть расшифровка.
-        guard expectedInputRevision == GlobalHotkey.shared.foreignInputRevision else {
-            logger.notice("Paste refused: another app took the input during dictation")
-            throw PasteFailure.targetUnavailable
-        }
-        guard let target else {
-            logger.notice("Paste refused: no known text field")
-            throw PasteFailure.targetUnavailable
-        }
-        guard target.hasOriginalSelection else {
-            logger.notice("Paste refused: the field is no longer the one captured")
-            throw PasteFailure.targetUnavailable
-        }
-
         try await activateTargetApp(targetApp)
-
-        // Активация содержит await: пока она идёт, пользователь мог перейти
-        // в другое поле. Перед первой побочной операцией подтверждаем цель
-        // ещё раз.
-        guard expectedInputRevision == GlobalHotkey.shared.foreignInputRevision,
-              target.hasOriginalSelection else {
-            logger.notice("Paste refused: the field changed while activating the target app")
-            throw PasteFailure.targetUnavailable
-        }
 
         // Причины отказа разделены: у каждой своё лечение, а общий текст про
         // недоступное поле не подсказывал человеку ничего.
@@ -86,9 +75,7 @@ enum TextPaster {
             // а буфер обмена работает. Поэтому текст остаётся в буфере и
             // прежнее содержимое не восстанавливается: человек вставит его
             // своей настоящей клавишей.
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            let written = pasteboard.setString(text, forType: .string)
+            let written = copyForManualPaste(text)
             logger.notice("Paste refused: secure input is active, text left in the clipboard \(written, privacy: .public)")
             throw written ? PasteFailure.secureInputActive : PasteFailure.clipboardWriteFailed
         }
@@ -127,11 +114,16 @@ enum TextPaster {
                 logger.notice("Auto-send cancelled: the pasted text is not in the field")
                 throw PasteFailure.targetUnavailable
             }
-            guard revision == GlobalHotkey.shared.foreignInputRevision,
-                  target.isCurrent,
-                  targetApp == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
-                  !LiveTyper.isSecureInputActive else { throw PasteFailure.targetUnavailable }
-            sendReturn()
+            // Текст уже в поле, поэтому при сомнении в адресате только Enter
+            // не отправляется: вставку это не отменяет.
+            if revision == GlobalHotkey.shared.foreignInputRevision,
+               target.isCurrent,
+               targetApp == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
+               !LiveTyper.isSecureInputActive {
+                sendReturn()
+            } else {
+                logger.notice("Auto-send skipped: the field changed after the paste")
+            }
         }
 
         try await Task.sleep(nanoseconds: pasteSettleDelay)

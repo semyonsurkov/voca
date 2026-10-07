@@ -16,6 +16,8 @@ final class DictationModel {
         case recording
         case transcribing
         case done(text: String)
+        /// Вставить было некуда или нельзя, текст оставлен в буфере обмена.
+        case copied(text: String)
         case error(message: String)
 
         /// Имя состояния без содержимого: расшифровка и текст ошибки в журнал
@@ -26,6 +28,7 @@ final class DictationModel {
             case .recording: return "recording"
             case .transcribing: return "transcribing"
             case .done(let text): return "done (\(text.count) chars)"
+            case .copied(let text): return "copied (\(text.count) chars)"
             case .error: return "error"
             }
         }
@@ -244,7 +247,7 @@ final class DictationModel {
         // игнорировался: человек отпускал клавиши, сразу жал снова и получал
         // молчание, пока плашка не исчезнет сама.
         switch state {
-        case .done, .error:
+        case .done, .copied, .error:
             resetTask?.cancel()
             setState(.idle)
         default:
@@ -438,33 +441,7 @@ final class DictationModel {
 
             saveEntry(text: text, duration: recording.duration)
 
-            // Recording + history run on mic/Input-Monitoring, but posting a
-            // synthetic ⌘V needs Accessibility — a separate grant that a rebuild
-            // (ad-hoc signature change) silently invalidates. Fail loudly with an
-            // actionable message instead of dropping the paste.
-            guard TextPaster.isAccessibilityGranted else {
-                TextPaster.requestAccessibility()
-                logger.error("paste skipped: Accessibility not granted")
-                setState(.error(message: String(
-                    localized: "Нет доступа к Accessibility — текст сохранён в истории, но не вставлен. Разреши Voca в System Settings → Privacy → Accessibility.",
-                    locale: LocalizationManager.shared.locale
-                )))
-                return
-            }
-
-            do {
-                try await TextPaster.paste(
-                    text: text,
-                    autoSend: prefs.autoSend,
-                    into: capturedApp?.runningApp,
-                    target: textTarget,
-                    expectedInputRevision: inputRevision
-                )
-            } catch {
-                logger.error("paste failed: \(error.localizedDescription)")
-                setState(.error(message: error.localizedDescription))
-                return
-            }
+            await deliver(text)
 
 
         } catch let error as TranscriptionError {
@@ -568,8 +545,8 @@ final class DictationModel {
             typedText = ""
             guard !text.isEmpty else { setState(.idle); return }
             lastTranscript = text
-            setState(.done(text: text))
             saveEntry(text: text, duration: duration)
+            leaveForManualPaste(text)
             return
         }
 
@@ -606,6 +583,60 @@ final class DictationModel {
         saveEntry(text: text, duration: duration)
     }
 
+    /// Вставляет расшифровку в поле, которое в фокусе сейчас, а не в то, что
+    /// было при старте: человек мог кликнуть в нужное поле уже во время
+    /// записи, и так же ведут себя Wispr Flow, VoiceInk и Handy. Если вставить
+    /// некуда или нельзя, текст остаётся в буфере для ручной вставки, потому
+    /// что расшифровка цела, и красная ошибка здесь вводила бы в заблуждение.
+    private func deliver(_ text: String) async {
+        // Синтетический ⌘V требует Универсального доступа, который пересборка
+        // с другой подписью молча сбрасывает: системный запрос напоминает о нём.
+        guard TextPaster.isAccessibilityGranted else {
+            TextPaster.requestAccessibility()
+            logger.notice("Paste skipped: Accessibility not granted, text left in the clipboard")
+            leaveForManualPaste(text)
+            return
+        }
+        let app = Self.pasteDestination(fallback: capturedApp?.runningApp)
+        guard let target = FocusedTextTarget.capture(in: app), target.acceptsText else {
+            logger.notice("Paste skipped: no focused text field, text left in the clipboard")
+            leaveForManualPaste(text)
+            return
+        }
+        do {
+            try await TextPaster.paste(
+                text: text,
+                autoSend: prefs.autoSend,
+                into: app,
+                target: target
+            )
+        } catch TextPaster.PasteFailure.secureInputActive {
+            setState(.copied(text: text))
+        } catch TextPaster.PasteFailure.targetUnavailable {
+            logger.notice("Paste did not land, text left in the clipboard")
+            leaveForManualPaste(text)
+        } catch {
+            logger.error("paste failed: \(error.localizedDescription)")
+            setState(.error(message: error.localizedDescription))
+        }
+    }
+
+    /// Активное приложение, а если на переднем плане сама Voca (человек нажал
+    /// кнопку на флоу-баре или в меню), то приложение, бывшее активным при старте.
+    private static func pasteDestination(fallback: NSRunningApplication?) -> NSRunningApplication? {
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        if frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier { return fallback }
+        return frontmost ?? fallback
+    }
+
+    private func leaveForManualPaste(_ text: String) {
+        if TextPaster.copyForManualPaste(text) {
+            setState(.copied(text: text))
+        } else {
+            setState(.error(message: TextPaster.PasteFailure.clipboardWriteFailed.localizedDescription))
+        }
+    }
+
     func dismissError() {
         guard case .error = state else { return }
         setState(.idle)
@@ -640,7 +671,7 @@ final class DictationModel {
             try? await Task.sleep(nanoseconds: Self.idleResetDelay)
             guard let self, !Task.isCancelled else { return }
             switch self.state {
-            case .done, .error: self.setState(.idle)
+            case .done, .copied, .error: self.setState(.idle)
             default: break
             }
         }
@@ -728,7 +759,7 @@ final class DictationModel {
         // заканчивающихся ошибкой, семь, и достаточно забыть один, чтобы
         // приложение снова застряло.
         switch newState {
-        case .done, .error: scheduleIdleReset()
+        case .done, .copied, .error: scheduleIdleReset()
         default: break
         }
     }
@@ -780,6 +811,8 @@ final class DictationModel {
             return String(localized: "Распознаю…", locale: locale)
         case .done:
             return String(localized: "Готово", locale: locale)
+        case .copied:
+            return String(localized: "Скопировано, вставьте ⌘V", locale: locale)
         case .error(let msg):
             return String(localized: "Ошибка: \(msg)", locale: locale)
         }

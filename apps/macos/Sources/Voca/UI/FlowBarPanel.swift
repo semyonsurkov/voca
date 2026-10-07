@@ -147,7 +147,7 @@ struct FlowBarView: View {
     @ViewBuilder
     private var pillContent: some View {
         switch dictation.state {
-        case .idle, .done, .error:
+        case .idle, .done, .copied, .error:
             idleView
                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
         case .recording:
@@ -234,6 +234,10 @@ struct FlowBarView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 20))
                 .foregroundStyle(VocaTheme.success)
+        case .copied:
+            Image(systemName: "doc.on.clipboard.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(VocaTheme.accent)
         case .error:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 20))
@@ -246,6 +250,7 @@ struct FlowBarView: View {
     private var idleStatusTitle: String {
         switch dictation.state {
         case .done: return "Готово"
+        case .copied: return "⌘V"
         case .error: return "Ошибка"
         default: return "Voca"
         }
@@ -253,6 +258,7 @@ struct FlowBarView: View {
 
     private var idleHelp: String {
         if case .error(let message) = dictation.state { return message }
+        if case .copied = dictation.state { return "Текст скопирован, вставьте ⌘V" }
         return "Нажмите для записи"
     }
 

@@ -37,6 +37,11 @@ struct FocusedTextTarget {
         return same
     }
 
+    /// Поле принимает текст, если у элемента читается положение курсора.
+    /// У списков, рабочего стола и кнопок его нет, и ⌘V туда либо ничего не
+    /// даёт, либо делает чужое действие вроде вставки файла.
+    var acceptsText: Bool { initialSelection != nil }
+
     var hasOriginalSelection: Bool {
         guard isCurrent else { return false }
         guard let initialSelection, let current = Self.selection(in: element) else {
