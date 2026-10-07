@@ -1,16 +1,25 @@
 #!/usr/bin/env bash
-# Публикация собранного образа в GitHub Releases.
+# Публикация собранного образа в релизы GitHub, GitLab и GitVerse.
 #
 #   ./scripts/release.sh
+#   GITVERSE_TOKEN=<токен> ./scripts/release.sh
 #
 # Берёт dist/Voca-<версия>.dmg, собранный scripts/make-dmg.sh, показывает, что
 # будет опубликовано, и ждёт ввода yes. Без подтверждения ничего не уходит.
 # Примечания к выпуску читаются из docs/releases/<версия>.md.
+#
+# GitHub публикуется через gh, GitLab через glab, GitVerse через публичный API
+# с токеном из GITVERSE_TOKEN (создаётся в настройках профиля GitVerse). Без
+# glab или токена соответствующий релиз пропускается с подсказкой, тег туда
+# всё равно уходит.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$REPO_ROOT/apps/macos"
 REPO="semyonsurkov/voca"
+GITVERSE_API="https://api.gitverse.ru"
+# Без этого заголовка API GitVerse отвечает 415 на любой запрос.
+GITVERSE_ACCEPT="application/vnd.gitverse.object+json;version=1"
 
 fail() { printf '\033[31mОшибка:\033[0m %s\n' "$1" >&2; exit 1; }
 info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
@@ -63,8 +72,59 @@ git tag -a "$TAG" -m "Voca $VERSION"
 # оставлять тег без выпуска, на котором повторный запуск упёрся бы в проверку.
 git push github "$TAG"
 gh release create "$TAG" "$DMG" --repo "$REPO" --title "Voca $VERSION" --notes-file "$BODY" --verify-tag
+pushed=" github "
 for remote in $(git remote); do
   [ "$remote" = "github" ] && continue
-  git push "$remote" "$TAG" || warn "тег не ушёл в $remote, допушьте вручную: git push $remote $TAG"
+  if git push "$remote" "$TAG"; then
+    pushed="$pushed$remote "
+  else
+    warn "тег не ушёл в $remote, допушьте вручную: git push $remote $TAG"
+  fi
 done
+
+# Подсказка при сбое релиза зависит от того, дошёл ли туда тег: без тега
+# релиз создавать не на чем, и сначала нужен git push.
+tag_hint() {
+  case "$pushed" in
+    *" $1 "*) printf 'тег там уже есть' ;;
+    *) printf 'сначала git push %s %s' "$1" "$TAG" ;;
+  esac
+}
+
+# Хост указан явно: без него glab берёт хост из своего конфига, который
+# может смотреть на корпоративный GitLab.
+GITLAB_REPO="gitlab.com/$REPO"
+if command -v glab >/dev/null 2>&1; then
+  glab release create "$TAG" "$DMG" --repo "$GITLAB_REPO" --name "Voca $VERSION" --notes-file "$BODY" \
+    || warn "релиз в GitLab не создан, $(tag_hint origin): glab release create $TAG $DMG --repo $GITLAB_REPO"
+else
+  warn "нет glab, релиз в GitLab пропущен: brew install glab, затем glab release create $TAG $DMG --repo $GITLAB_REPO"
+fi
+
+# Токен уходит в curl через подстановку процесса, а не аргументом: заголовок
+# в argv виден любому пользователю машины через ps, пока грузится образ.
+gitverse_auth() { printf 'Authorization: Bearer %s\n' "$GITVERSE_TOKEN"; }
+
+if [ -n "${GITVERSE_TOKEN:-}" ]; then
+  release_json="$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[2], "body": open(sys.argv[3]).read()}))' \
+    "$TAG" "Voca $VERSION" "$BODY")"
+  if response="$(curl -fsS -X POST "$GITVERSE_API/repos/$REPO/releases" \
+      -H @<(gitverse_auth) -H "Accept: $GITVERSE_ACCEPT" -H "Content-Type: application/json" \
+      -d "$release_json")"; then
+    release_id="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null || true)"
+    if [ -z "$release_id" ]; then
+      warn "релиз в GitVerse создан, но id в ответе не найден: загрузите образ вручную на странице релиза"
+    else
+      curl -fsS -X POST "$GITVERSE_API/repos/$REPO/releases/$release_id/assets?name=$(basename "$DMG")" \
+        -H @<(gitverse_auth) -H "Accept: $GITVERSE_ACCEPT" \
+        -F "attachment=@$DMG" >/dev/null \
+        || warn "релиз в GitVerse создан, но образ не загрузился: добавьте его вручную на странице релиза"
+    fi
+  else
+    warn "релиз в GitVerse не создан, $(tag_hint gitverse): создайте релиз на странице репозитория"
+  fi
+else
+  warn "GITVERSE_TOKEN не задан, релиз в GitVerse пропущен, $(tag_hint gitverse)"
+fi
+
 info "готово: https://github.com/$REPO/releases/tag/$TAG"

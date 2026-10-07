@@ -8,7 +8,7 @@ ensure_signing_config() {
   local legacy="$APP_DIR/Secrets.xcconfig"
   [ -f "$signing" ] && return 0
   cp "$APP_DIR/Signing.xcconfig.template" "$signing"
-  # До 0.9.0 идентичность подписи жила в Secrets.xcconfig. Переносится только
+  # До 0.0.1 идентичность подписи жила в Secrets.xcconfig. Переносится только
   # она: в старом файле лежали и ключи удалённых сервисов, им здесь не место,
   # а без переноса сборка молча ушла бы в ad-hoc и сбросила разрешения.
   if [ -f "$legacy" ] && grep -qE '^[[:space:]]*VOCA_SIGN_IDENTITY' "$legacy"; then
