@@ -41,17 +41,28 @@
 
 Нужен Mac на Apple Silicon (M1 и новее) с macOS 15 Sequoia или новее.
 
-1. Скачайте `Voca-<версия>.dmg` из [последнего релиза](https://github.com/semyonsurkov/voca/releases/latest).
+1. Скачайте `Voca-<версия>.dmg` со [страницы релизов](https://gitverse.ru/semyonsurkov/voca/releases). Тот же образ лежит в релизах зеркал на GitHub и GitLab.
 2. Откройте образ и перетащите Voca в «Программы».
-3. Откройте Voca из «Программ».
+3. Откройте Voca двойным кликом.
+
+Если Finder просит пароль администратора, например на рабочем ноутбуке, нажмите «Отменить» и поставьте Voca в личную папку программ `~/Applications`, туда пароль не нужен. Проще всего командой, при открытом образе она копирует приложение, снимает предупреждение Gatekeeper и запускает Voca:
+
+```bash
+mkdir -p ~/Applications && ditto "/Volumes/Voca 0.0.1/Voca.app" ~/Applications/Voca.app && xattr -dr com.apple.quarantine ~/Applications/Voca.app && open ~/Applications/Voca.app
+```
+
+Для другой версии поменяйте номер в пути образа.
 
 macOS остановит первый запуск: приложение подписано без платного аккаунта разработчика Apple, и система не может проверить автора. Откройте «Системные настройки» → «Конфиденциальность и безопасность», пролистайте вниз до сообщения о Voca и нажмите «Всё равно открыть». Это нужно один раз, обновления открываются сразу. Почему так, разобрано в [ADR 0006](docs/adr/0006-dmg-without-developer-id.md).
 
-Если удобнее терминал, тот же шаг делает команда:
+Если кнопка просит администратора или удобнее терминал, тот же шаг делает команда, прав администратора она не требует:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Voca.app
+xattr -dr com.apple.quarantine /Applications/Voca.app       # если Voca в «Программах»
+xattr -dr com.apple.quarantine ~/Applications/Voca.app      # если в личной папке
 ```
+
+На рабочем Mac, которым управляет ИТ, Универсальный доступ и Мониторинг ввода могут потребовать пароль администратора или быть закрыты профилем. Без них Voca запишет речь, но не услышит клавишу и не вставит текст, и тогда разрешения выдаёт ИТ. Что именно делает каждое разрешение, для них описано в [документе о разрешениях](docs/security-permissions.md).
 
 ## Первый запуск
 
@@ -105,7 +116,7 @@ Voca слушает микрофон, видит нажатия клавиш и 
 Нужны полный Xcode с компонентом Metal Toolchain и `xcodegen` (`brew install xcodegen`).
 
 ```bash
-git clone https://github.com/semyonsurkov/voca.git
+git clone https://gitverse.ru/semyonsurkov/voca.git
 cd voca
 ./scripts/signing-cert.sh
 ./scripts/build-macos.sh
