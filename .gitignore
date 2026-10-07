@@ -41,8 +41,8 @@ apps/*/src-tauri/Cargo.lock
 # OS
 Thumbs.db
 
-# macOS native app — secrets
-apps/macos/Secrets.xcconfig
+# macOS: локальная идентичность подписи
+apps/macos/Signing.xcconfig
 
 # Проект Xcode генерируется XcodeGen из project.yml при каждой сборке, причём
 # с новыми случайными идентификаторами внутри. В репозитории он делал рабочее

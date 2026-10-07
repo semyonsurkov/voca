@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Сборка macOS-клиента Voca из исходников.
 #
-# По умолчанию собирается конфигурация ReleaseOffline: распознавание идёт
-# локальной моделью, внешние провайдеры в неё не компилируются.
+# По умолчанию собирается конфигурация Release, та же, что уходит в образ
+# установки. Debug отличается только отсутствием оптимизаций.
 # Полная инструкция по установке: docs/install.md
 set -euo pipefail
 
-CONFIGURATION="${1:-ReleaseOffline}"
+CONFIGURATION="${1:-Release}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$REPO_ROOT/apps/macos"
 DERIVED_DATA="$APP_DIR/build"
@@ -17,8 +17,8 @@ info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
 warn() { printf '\033[33mВнимание:\033[0m %s\n' "$1" >&2; }
 
 case "$CONFIGURATION" in
-  ReleaseOffline|Release|Debug) ;;
-  *) fail "неизвестная конфигурация '$CONFIGURATION'. Допустимые: ReleaseOffline, Release, Debug" ;;
+  Release|Debug) ;;
+  *) fail "неизвестная конфигурация '$CONFIGURATION'. Допустимые: Release, Debug" ;;
 esac
 
 # --- Предусловия -------------------------------------------------------------
@@ -62,15 +62,15 @@ ensure_onnxruntime
 
 # --- Подпись -----------------------------------------------------------------
 
-SECRETS="$APP_DIR/Secrets.xcconfig"
-if [ ! -f "$SECRETS" ]; then
-  info "Secrets.xcconfig не найден, создаю из шаблона"
-  cp "$APP_DIR/Secrets.xcconfig.template" "$SECRETS"
+SIGNING="$APP_DIR/Signing.xcconfig"
+if [ ! -f "$SIGNING" ]; then
+  info "Signing.xcconfig не найден, создаю из шаблона"
+  cp "$APP_DIR/Signing.xcconfig.template" "$SIGNING"
 fi
 
 # Имя сертификата содержит пробелы, поэтому режется только обрамление и
 # комментарий xcconfig, а не всё подряд.
-SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:]]*||p' "$SECRETS" \
+SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:]]*||p' "$SIGNING" \
   | tail -1 \
   | sed -e 's|//.*$||' -e 's|[[:space:]]*$||')"
 if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
@@ -89,7 +89,7 @@ if [ -n "${SIGNING_IDENTITIES+x}" ]; then
   case "$SIGNING_IDENTITIES" in
     *"\"$SIGN_IDENTITY\""*) info "подпись сертификатом '$SIGN_IDENTITY'" ;;
     *)
-      fail "идентичность '$SIGN_IDENTITY' из Secrets.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи" ;;
+      fail "идентичность '$SIGN_IDENTITY' из Signing.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его по docs/install.md или поставьте значение '-' для ad-hoc подписи" ;;
   esac
 fi
 
@@ -128,10 +128,6 @@ done
 
 printf '\n'
 info "готово: $PRODUCT"
-if [ "$CONFIGURATION" = "ReleaseOffline" ]; then
-  info "проверить, что онлайн-провайдеров в сборке нет:"
-  printf '    strings -a "%s/Contents/MacOS/Voca" | grep -E "api\\.groq\\.com|api\\.openai\\.com|openrouter\\.ai"\n' "$PRODUCT"
-fi
 # Именно с удалением: cp -R поверх существующего бандла сливает каталоги,
 # внутри остаются файлы прежней сборки, и подпись перестаёт сходиться с
 # содержимым.

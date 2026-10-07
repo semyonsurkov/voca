@@ -8,14 +8,9 @@ options:
   createIntermediateGroups: true
   developmentLanguage: ru
 
-# Debug и Release оставляют онлайн-распознавание для личной версии.
-# ReleaseOffline собирает локальный режим: тела онлайн-провайдеров под
-# `#if !OFFLINE_ONLY` не компилируются, поэтому ни эндпоинтов, ни работы с
-# API-ключами в бинарнике не остаётся.
 configs:
   Debug: debug
   Release: release
-  ReleaseOffline: release
 
 settings:
   base:
@@ -32,7 +27,7 @@ settings:
     # rebuilds so Keychain ACLs and Accessibility/Input Monitoring grants
     # persist instead of re-prompting every build.
     CODE_SIGN_STYLE: Manual
-    # Set VOCA_SIGN_IDENTITY in Secrets.xcconfig to a certificate in your
+    # Set VOCA_SIGN_IDENTITY in Signing.xcconfig to a certificate in your
     # keychain; "-" (ad-hoc) keeps the build working on machines without one.
     CODE_SIGN_IDENTITY: "$(VOCA_SIGN_IDENTITY:default=-)"
     DEVELOPMENT_TEAM: ""
@@ -64,9 +59,8 @@ targets:
     # Real xcconfig wiring: XCCONFIG_FILE is not a build setting Xcode knows,
     # so values there (the signing identity) were never applied.
     configFiles:
-      Debug: Secrets.xcconfig
-      Release: Secrets.xcconfig
-      ReleaseOffline: Secrets.xcconfig
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.semyonsurkov.voca
@@ -100,9 +94,6 @@ targets:
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
-        ReleaseOffline:
-          SWIFT_OPTIMIZATION_LEVEL: "-O"
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
     dependencies:
       - package: SpeechSwift
         product: ParakeetASR
@@ -173,7 +164,6 @@ targets:
         codeSign: true
     settings:
       base:
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: OFFLINE_ONLY
         PRODUCT_NAME: VocaCoreTests
         PRODUCT_BUNDLE_IDENTIFIER: com.semyonsurkov.voca.core-tests
         GENERATE_INFOPLIST_FILE: YES
@@ -207,4 +197,4 @@ schemes:
     run:
       config: Debug
     archive:
-      config: ReleaseOffline
+      config: Release
