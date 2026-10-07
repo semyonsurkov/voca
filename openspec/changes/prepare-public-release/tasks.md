@@ -6,7 +6,7 @@
 
 - [x] 2.1 Удалить `GroqTranscriber.swift`, `ProviderKeys.swift` и все ветки онлайн-провайдеров в `TranscriptionService`, `TranscriptionError`, `Preferences`, `SettingsView`, `HistoryView`; проверка: `grep -riE "groq|openai|openrouter|OFFLINE_ONLY" apps/macos/Sources` пуст, сборка `Release` проходит
 - [x] 2.2 Свести конфигурации в `project.yml` к `Debug` и `Release` с настройками бывшей `ReleaseOffline`, переименовать шаблон секретов в `Signing.xcconfig.template`, `build-macos.sh` по умолчанию собирает `Release`; проверка: `./scripts/build-macos.sh` из свежего клона завершается нулём
-- [ ] 2.3 Проверить бинарник: `strings` не находит `api.groq.com`, `api.openai.com`, `openrouter.ai` и адрес Supabase, настройки не показывают разделов провайдеров и ключей
+- [x] 2.3 Проверить бинарник: `strings` не находит `api.groq.com`, `api.openai.com`, `openrouter.ai` и адрес Supabase, настройки не показывают разделов провайдеров и ключей
 - [x] 2.4 Обновить `docs/security-data-map.md`, `security-permissions.md`, `security-threat-model.md`, `dependencies.md` и записать ADR об удалении онлайн-провайдеров с инструкцией, как удалить старый ключ из связки ключей; проверка: в документах нет упоминаний онлайн-режима, кроме ADR
 
 ## 3. Логотип
