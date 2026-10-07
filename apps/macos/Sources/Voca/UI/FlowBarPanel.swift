@@ -250,7 +250,7 @@ struct FlowBarView: View {
     private var idleStatusTitle: String {
         switch dictation.state {
         case .done: return "Готово"
-        case .copied: return "⌘V"
+        case .copied: return "Вставьте ⌘V"
         case .error: return "Ошибка"
         default: return "Voca"
         }

@@ -37,10 +37,15 @@ struct FocusedTextTarget {
         return same
     }
 
-    /// Поле принимает текст, если у элемента читается положение курсора.
-    /// У списков, рабочего стола и кнопок его нет, и ⌘V туда либо ничего не
-    /// даёт, либо делает чужое действие вроде вставки файла.
-    var acceptsText: Bool { initialSelection != nil }
+    /// Поле принимает текст, если у элемента читается положение курсора и
+    /// его значение можно менять. Одного курсора мало: у списков Finder он
+    /// тоже читается, а ⌘V туда ничего не вставляет или вставляет файл.
+    var acceptsText: Bool {
+        guard initialSelection != nil else { return false }
+        var settable: DarwinBoolean = false
+        let status = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
+        return status == .success && settable.boolValue
+    }
 
     var hasOriginalSelection: Bool {
         guard isCurrent else { return false }

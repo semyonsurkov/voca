@@ -443,9 +443,10 @@ final class DictationModel {
             setState(.done(text: text))
             logger.notice("Transcription done: \(text.count) characters")
 
-            saveEntry(text: text, duration: recording.duration)
+            let destination = Self.pasteDestination(fallback: capturedApp?.runningApp)
+            saveEntry(text: text, duration: recording.duration, targetApp: destination?.localizedName)
 
-            await deliver(text)
+            await deliver(text, into: destination, autoSend: true)
 
 
         } catch let error as TranscriptionError {
@@ -592,7 +593,10 @@ final class DictationModel {
     /// записи, и так же ведут себя Wispr Flow, VoiceInk и Handy. Если вставить
     /// некуда или нельзя, текст остаётся в буфере для ручной вставки, потому
     /// что расшифровка цела, и красная ошибка здесь вводила бы в заблуждение.
-    private func deliver(_ text: String) async {
+    /// `autoSend` разрешает Enter только для обычной диктовки и только если
+    /// адресат тот же, что при старте: человек мог начать сообщение в Slack, а
+    /// отпустить клавишу в терминале, и Enter выполнил бы текст как команду.
+    private func deliver(_ text: String, into app: NSRunningApplication?, autoSend: Bool) async {
         // Синтетический ⌘V требует Универсального доступа, который пересборка
         // с другой подписью молча сбрасывает: системный запрос напоминает о нём.
         guard TextPaster.isAccessibilityGranted else {
@@ -601,7 +605,6 @@ final class DictationModel {
             leaveForManualPaste(text)
             return
         }
-        let app = Self.pasteDestination(fallback: capturedApp?.runningApp)
         guard let target = FocusedTextTarget.capture(in: app), target.acceptsText else {
             logger.notice("Paste skipped: no focused text field, text left in the clipboard")
             leaveForManualPaste(text)
@@ -610,7 +613,7 @@ final class DictationModel {
         do {
             try await TextPaster.paste(
                 text: text,
-                autoSend: prefs.autoSend,
+                autoSend: autoSend && prefs.autoSend && sameAppAsAtStart(app),
                 into: app,
                 target: target
             )
@@ -637,7 +640,13 @@ final class DictationModel {
             logger.notice("Paste last: history is empty")
             return
         }
-        await deliver(text)
+        await deliver(text, into: Self.pasteDestination(fallback: capturedApp?.runningApp), autoSend: false)
+    }
+
+    private func sameAppAsAtStart(_ app: NSRunningApplication?) -> Bool {
+        let same = app?.processIdentifier == capturedApp?.runningApp?.processIdentifier
+        if !same { logger.notice("Auto-send skipped: the target app changed during recording") }
+        return same
     }
 
     private static func latestHistoryText() -> String? {
@@ -732,12 +741,12 @@ final class DictationModel {
 
     // MARK: - History persistence
 
-    private func saveEntry(text: String, duration: TimeInterval) {
+    private func saveEntry(text: String, duration: TimeInterval, targetApp: String? = nil) {
         let entry = TranscriptEntry.create(
             from: text,
             duration: duration,
             language: prefs.recognitionLanguage.rawValue,
-            targetApp: capturedApp?.displayName
+            targetApp: targetApp ?? capturedApp?.displayName
         )
         let ctx = ModelContext(AppContainer.shared)
         ctx.insert(entry)

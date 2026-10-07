@@ -54,12 +54,14 @@ enum TextPaster {
 
     private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-    /// Вставляет `text` в ранее активное приложение через синтетический ⌘V.
+    /// Вставляет `text` в поле `target` приложения `targetApp` через
+    /// синтетический ⌘V.
     ///
-    /// Расшифровка попадает в системный буфер обмена, и это видно всем
-    /// менеджерам буфера, поэтому она лежит там ровно столько, сколько нужно
-    /// на вставку: по завершении буфер возвращается к прежнему содержимому, а
-    /// если прежнего не было или вставка сорвалась, очищается.
+    /// Расшифровка лежит в буфере обмена ровно столько, сколько нужно на
+    /// вставку, с пометкой временной: потом буфер возвращается к прежнему
+    /// содержимому или очищается. Если после активации приложения поле уже не
+    /// в фокусе, бросается `targetUnavailable`, и вызывающий оставляет текст в
+    /// буфере для ручной вставки.
     static func paste(
         text: String,
         autoSend: Bool = false,
@@ -67,6 +69,12 @@ enum TextPaster {
         target: FocusedTextTarget
     ) async throws {
         try await activateTargetApp(targetApp)
+        // Активация ждёт до 600 мс, и за это время человек мог уйти в другое
+        // приложение: ⌘V без повторной проверки ушёл бы туда.
+        guard target.isCurrent else {
+            logger.notice("Paste refused: the target changed while activating")
+            throw PasteFailure.targetUnavailable
+        }
 
         // Причины отказа разделены: у каждой своё лечение, а общий текст про
         // недоступное поле не подсказывал человеку ничего.
@@ -92,7 +100,10 @@ enum TextPaster {
         }
 
         pb.clearContents()
-        guard pb.setString(text, forType: .string) else {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: transientType)
+        guard pb.writeObjects([item]) else {
             restoreClipboard(savedItems)
             throw PasteFailure.clipboardWriteFailed
         }
@@ -108,21 +119,18 @@ enum TextPaster {
         if autoSend {
             try await Task.sleep(nanoseconds: autoSendDelay)
             // Enter отправляет содержимое поля, поэтому он идёт только после
-            // подтверждения, что вставка действительно состоялась. Иначе
-            // неудачное ⌘V отправило бы то, что человек написал до диктовки.
-            guard target.ownsInsertedText(text) else {
-                logger.notice("Auto-send cancelled: the pasted text is not in the field")
-                throw PasteFailure.targetUnavailable
-            }
-            // Текст уже в поле, поэтому при сомнении в адресате только Enter
-            // не отправляется: вставку это не отменяет.
-            if revision == GlobalHotkey.shared.foreignInputRevision,
+            // подтверждения, что вставка состоялась и поле то же. Любое
+            // сомнение отменяет только Enter: ⌘V уже ушёл, и предложить
+            // вставить текст вручную значило бы получить его дважды, когда
+            // AX-дерево Chromium просто не успело обновиться.
+            if target.ownsInsertedText(text),
+               revision == GlobalHotkey.shared.foreignInputRevision,
                target.isCurrent,
                targetApp == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
                !LiveTyper.isSecureInputActive {
                 sendReturn()
             } else {
-                logger.notice("Auto-send skipped: the field changed after the paste")
+                logger.notice("Auto-send skipped: the paste is not confirmed in the same field")
             }
         }
 
@@ -137,9 +145,8 @@ enum TextPaster {
     /// Истёкший потолок сам по себе вставку не отменяет. Приложение фонового
     /// типа передним планом не становится вовсе, и на нём отказ по таймауту
     /// давал человеку ошибку вместо текста при полностью исправной вставке.
-    /// Адресность обеспечивают проверки владения полем, которые сравнивают
-    /// переднее приложение с захваченным перед самой отправкой ⌘V, поэтому
-    /// вставка в чужое окно исключена и без жёсткого отказа здесь.
+    /// Адресность обеспечивает проверка `target.isCurrent` сразу после
+    /// активации: если в фокусе уже не то поле, ⌘V не отправляется.
     private static func activateTargetApp(_ targetApp: NSRunningApplication?) async throws {
         guard let app = targetApp else { return }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
