@@ -52,13 +52,43 @@ case "$IDENTITIES" in
     exit 0 ;;
 esac
 
-command -v openssl >/dev/null 2>&1 || fail "не найден openssl"
+# Системный openssl (LibreSSL), а не первый в PATH: OpenSSL 3 из Homebrew по
+# умолчанию шифрует PKCS#12 так, что security import его не принимает.
+OPENSSL=/usr/bin/openssl
+[ -x "$OPENSSL" ] || fail "не найден $OPENSSL"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+trust_and_verify() {
+  info "разрешаю сертификату подписывать код (macOS попросит пароль)"
+  security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem"
+  # Без списка разделов ключа codesign спрашивал бы доступ к ключу при каждой
+  # сборке, а сборка без экрана, например по SSH, на этом шаге падала бы.
+  info "разрешаю codesign пользоваться ключом без запроса (macOS спросит пароль связки ключей)"
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s "$KEYCHAIN" >/dev/null
+  IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  case "$IDENTITIES" in
+    *"\"$NAME\""*) ;;
+    *) fail "сертификат в связке ключей, но не годится для подписи. Откройте «Связку ключей», найдите '$NAME' и проверьте, что у него есть закрытый ключ" ;;
+  esac
+}
+
+# Сертификат мог остаться недоверенным, если прошлый запуск оборвался после
+# импорта, например на отменённом запросе пароля. find-identity -v его не
+# видит, и без этой проверки появился бы второй сертификат с тем же именем.
+# -c ищет подстроку, поэтому имя сверяется целиком по полю метки.
+if security find-certificate -a -c "$NAME" "$KEYCHAIN" 2>/dev/null | grep -qF "\"labl\"<blob>=\"$NAME\""; then
+  info "сертификат '$NAME' уже в связке ключей, но не доверен для подписи кода, довожу его"
+  security find-certificate -c "$NAME" -p "$KEYCHAIN" > "$WORK/cert.pem"
+  trust_and_verify
+  write_identity
+  info "готово"
+  exit 0
+fi
+
 info "создаю сертификат '$NAME'"
-openssl req -x509 -newkey rsa:2048 -nodes -days "$VALID_DAYS" \
+"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days "$VALID_DAYS" \
   -subj "/CN=$NAME" \
   -addext "basicConstraints=critical,CA:false" \
   -addext "keyUsage=critical,digitalSignature" \
@@ -67,22 +97,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -days "$VALID_DAYS" \
 
 # Пароль контейнера нужен только на время импорта: security не принимает
 # PKCS#12 без пароля, а сам файл живёт во временном каталоге секунды.
-P12_PASS="$(openssl rand -hex 16)"
-openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
+P12_PASS="$("$OPENSSL" rand -hex 16)"
+"$OPENSSL" pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
   -name "$NAME" -passout "pass:$P12_PASS" -out "$WORK/cert.p12"
 
 info "импортирую в связку ключей «Вход»"
 security import "$WORK/cert.p12" -k "$KEYCHAIN" -P "$P12_PASS" -T /usr/bin/codesign >/dev/null
 
-info "разрешаю сертификату подписывать код (macOS попросит пароль)"
-security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem"
-
-IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
-case "$IDENTITIES" in
-  *"\"$NAME\""*) ;;
-  *) fail "сертификат импортирован, но не годится для подписи. Откройте «Связку ключей», найдите '$NAME' и проверьте, что у него есть закрытый ключ" ;;
-esac
-
+trust_and_verify
 write_identity
 warn "сделайте резервную копию сертификата вне репозитория: «Связка ключей» → '$NAME' → Экспортировать (.p12). Новый сертификат вместо потерянного сбросит разрешения у всех, кто поставил приложение."
 info "готово"

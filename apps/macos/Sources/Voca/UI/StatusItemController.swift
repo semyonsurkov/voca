@@ -208,6 +208,9 @@ private struct MenuBarPopoverRoot: View {
             .environment(dictation)
             .vocaColorScheme(theme)
             .vocaLocale(l10n.language)
+            // Поведение панели ведёт контроллер, и Esc сам её больше не
+            // закрывает; без этого с клавиатуры панель было не убрать.
+            .onExitCommand { StatusItemController.shared.closePopover() }
     }
 }
 
