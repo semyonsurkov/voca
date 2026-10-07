@@ -10,4 +10,4 @@
 
 ## 3. Документы
 
-- [ ] 3.1 README и `docs/install.md`: установка из образа и из архива одинаково для администратора и обычного пользователя через предложение переноса, команды остаются запасным путём; `docs/security-threat-model.md` и `docs/security-data-map.md` описывают запись в папку программ и отправку прежней копии в Корзину; ADR 0007 о собственной реализации вместо LetsMove с индексом в `docs/adr/README.md`; проверка: ссылки в README открываются, `openspec validate move-to-applications-on-first-launch` проходит
+- [x] 3.1 README и `docs/install.md`: установка из образа и из архива одинаково для администратора и обычного пользователя через предложение переноса, команды остаются запасным путём; `docs/security-threat-model.md` и `docs/security-data-map.md` описывают запись в папку программ и отправку прежней копии в Корзину; ADR 0007 о собственной реализации вместо LetsMove с индексом в `docs/adr/README.md`; проверка: ссылки в README открываются, `openspec validate move-to-applications-on-first-launch` проходит
