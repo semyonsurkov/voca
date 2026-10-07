@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Раньше всего остального: перенесённое приложение перезапускается,
-        // и текущему экземпляру незачем ставить перехватчик и грузить модель.
+        // и текущему экземпляру незачем грузить модель и показывать онбординг.
         if AppRelocator.offerRelocationIfNeeded() { return }
 
         observeDockPresence()

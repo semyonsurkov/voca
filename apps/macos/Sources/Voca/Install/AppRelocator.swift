@@ -20,7 +20,7 @@ enum AppRelocator {
     /// тогда текущему экземпляру больше ничего делать не нужно.
     static func offerRelocationIfNeeded() -> Bool {
         let location = AppLocation.current()
-        logger.notice("Launch location: \(String(describing: location.kind), privacy: .public)")
+        logger.notice("Launch location: \(String(describing: location.kind), privacy: .public), destination \(AppLocation.destinationFolder.path, privacy: .public)")
         guard location.needsRelocation, !UserDefaults.standard.bool(forKey: declinedKey) else { return false }
 
         let folder = AppLocation.destinationFolder
@@ -30,7 +30,7 @@ enum AppRelocator {
             return false
         }
         do {
-            let destination = try install(location, into: folder)
+            guard let destination = try install(location, into: folder) else { return false }
             return relaunch(destination, detaching: location.kind)
         } catch {
             logger.error("Relocation failed: \(error.localizedDescription, privacy: .public)")
@@ -49,19 +49,55 @@ enum AppRelocator {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private static func install(_ location: AppLocation, into folder: URL) throws -> URL {
+    private static let bundleName = "Voca.app"
+
+    enum RelocationError: LocalizedError {
+        case foreignApp(URL)
+
+        var errorDescription: String? {
+            switch self {
+            case .foreignApp(let url):
+                "В \((url.path as NSString).abbreviatingWithTildeInPath) лежит другое приложение. Переименуйте или уберите его и откройте Voca снова."
+            }
+        }
+    }
+
+    private static func install(_ location: AppLocation, into folder: URL) throws -> URL? {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appendingPathComponent(location.bundle.lastPathComponent, isDirectory: true)
+        // Имя фиксированное: распакованный архив может называться «Voca 2.app»,
+        // и под своим именем копия легла бы рядом с прежней, а не вместо неё.
+        let destination = folder.appendingPathComponent(bundleName, isDirectory: true)
+        let existing = fileManager.fileExists(atPath: destination.path)
 
-        if fileManager.fileExists(atPath: destination.path) {
-            quitRunningCopy(at: destination)
-            try fileManager.trashItem(at: destination, resultingItemURL: nil)
+        // Путь к запущенному бандлу и к цели может быть записан по-разному
+        // (симлинк, фирмлинк тома данных). Если это один и тот же бандл, переносить
+        // нечего, а отправка «прежней копии» в Корзину убрала бы само приложение.
+        if existing, sameItem(destination, location.bundle) || location.removableOriginal.map({ sameItem(destination, $0) }) == true {
+            logger.notice("Already installed at \(destination.path, privacy: .public)")
+            return nil
         }
-        try fileManager.copyItem(at: location.bundle, to: destination)
-        removeQuarantine(from: destination)
+        if existing, Bundle(url: destination)?.bundleIdentifier != Bundle.main.bundleIdentifier {
+            throw RelocationError.foreignApp(destination)
+        }
 
-        // Исходник убирается только после удачного копирования и только в
+        // Новая копия сначала собирается под временным именем: если копирование
+        // оборвётся, прежняя установка останется рабочей.
+        let staging = folder.appendingPathComponent(".Voca-\(UUID().uuidString).app", isDirectory: true)
+        do {
+            try fileManager.copyItem(at: location.bundle, to: staging)
+            removeQuarantine(from: staging)
+            if existing {
+                quitRunningCopy(at: destination)
+                try fileManager.trashItem(at: destination, resultingItemURL: nil)
+            }
+            try fileManager.moveItem(at: staging, to: destination)
+        } catch {
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
+
+        // Исходник убирается только после удачной установки и только в
         // Корзину: если что-то пошло не так, человек его вернёт.
         if let original = location.removableOriginal {
             do {
@@ -72,6 +108,13 @@ enum AppRelocator {
         }
         logger.notice("Installed to \(destination.path, privacy: .public)")
         return destination
+    }
+
+    private static func sameItem(_ lhs: URL, _ rhs: URL) -> Bool {
+        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+        guard let left = try? lhs.resourceValues(forKeys: key).fileResourceIdentifier,
+              let right = try? rhs.resourceValues(forKeys: key).fileResourceIdentifier else { return false }
+        return left.isEqual(right)
     }
 
     private static func quitRunningCopy(at bundle: URL) {
@@ -102,7 +145,7 @@ enum AppRelocator {
     /// перехватчик клавиш и микрофон.
     private static func relaunch(_ destination: URL, detaching kind: AppLocation.Kind) -> Bool {
         var volume = ""
-        if case .diskImage(let url) = kind { volume = url.path }
+        if case .diskImage(let url) = kind, isMountedDiskImage(url) { volume = url.path }
         let script = """
         while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
         open "$2"
@@ -120,6 +163,26 @@ enum AppRelocator {
         }
         NSApp.terminate(nil)
         return true
+    }
+
+    /// Том только для чтения бывает и флешкой с защитой от записи, и сетевой
+    /// папкой. Отключается только то, что `hdiutil` знает как смонтированный образ.
+    private static func isMountedDiskImage(_ volume: URL) -> Bool {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = ["info", "-plist"]
+        process.standardOutput = pipe
+        guard (try? process.run()) != nil else { return false }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let images = plist["images"] as? [[String: Any]] else { return false }
+        let mountPoints = images
+            .flatMap { $0["system-entities"] as? [[String: Any]] ?? [] }
+            .compactMap { $0["mount-point"] as? String }
+        let target = volume.standardizedFileURL.path
+        return mountPoints.contains { URL(fileURLWithPath: $0).standardizedFileURL.path == target }
     }
 
     private static func showFailure(_ error: Error) {

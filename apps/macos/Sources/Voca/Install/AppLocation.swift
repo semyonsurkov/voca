@@ -30,7 +30,7 @@ struct AppLocation {
         let kind: Kind
         if path.contains("/Build/Products/") || path.contains("/DerivedData/") {
             kind = .buildProducts
-        } else if applicationFolders.contains(where: { path.hasPrefix($0.path + "/") }) {
+        } else if applicationFolders.contains(where: { path.hasPrefix($0.resolvingSymlinksInPath().path + "/") }) {
             kind = .applications
         } else if let volume = readOnlyVolume(containing: original ?? running) {
             kind = .diskImage(volume: volume)
@@ -41,7 +41,10 @@ struct AppLocation {
         let removable: URL?
         switch kind {
         case .elsewhere:
-            removable = Translocation.isTranslocated(running) ? original : running
+            // У временной копии без известного оригинала убирать нечего:
+            // сама копия исчезнет вместе с сеансом App Translocation.
+            let translocated = Translocation.isTranslocated(running) || running.path.contains("/AppTranslocation/")
+            removable = translocated ? original : running
         default:
             removable = nil
         }
@@ -58,7 +61,10 @@ struct AppLocation {
     static let systemApplications = URL(fileURLWithPath: "/Applications", isDirectory: true)
     static let userApplications = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Applications", isDirectory: true)
-    private static let applicationFolders = [systemApplications, userApplications]
+    /// Тот же `/Applications` через фирмлинк тома данных: так путь бандла
+    /// иногда приходит от Launch Services.
+    private static let dataVolumeApplications = URL(fileURLWithPath: "/System/Volumes/Data/Applications", isDirectory: true)
+    private static let applicationFolders = [systemApplications, userApplications, dataVolumeApplications]
 
     /// Общая папка, если в неё можно писать без пароля (так у администратора),
     /// иначе личная. Пароль администратора приложение не запрашивает.
