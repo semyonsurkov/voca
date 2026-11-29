@@ -54,6 +54,14 @@ targets:
       - path: Sources/Voca
         excludes:
           - "**/.DS_Store"
+      # Распознавание, захват звука и модели лежат отдельно от интерфейса и
+      # компилируются ещё и в движок. Отдельной библиотечной цели нет: цель
+      # библиотеки в Xcode не получает module map целей SPM на C (Cmlx,
+      # yyjson, _NumericsShims), и сборка падает на разборе модулей.
+      - path: Sources/VocaEngine
+        excludes:
+          - "**/.DS_Store"
+          - Transcription/GigaAM/OnnxRuntime-Bridging.h
       # Не optional: без parakeet-manifest.json приложение не может
       # проверить модель распознавания и отказывается работать, поэтому
       # отсутствие каталога должно ломать сборку, а не всплывать у человека.
@@ -83,7 +91,7 @@ targets:
         # экспортирует. Библиотеку кладёт scripts/build-macos.sh в vendor/,
         # в репозиторий она не коммитится, поэтому сборка в обход скрипта
         # споткнётся здесь на отсутствующем заголовке.
-        SWIFT_OBJC_BRIDGING_HEADER: Sources/Voca/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/VocaEngine/Transcription/GigaAM/OnnxRuntime-Bridging.h
         HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
         # XcodeGen подключает dylib как фреймворк и даёт линкеру только
         # путь поиска фреймворков, а -lonnxruntime.1 ищется среди библиотек.
@@ -93,6 +101,9 @@ targets:
         # без них пропавший значок строки меню молча становился пустым.
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        # Post-build script копирует движок в бандл: в песочнице Xcode скрипт
+        # не имеет права писать в TARGET_BUILD_DIR и сборка падает на cp.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
       configs:
         Debug:
           SWIFT_OPTIMIZATION_LEVEL: "-Onone"
@@ -101,6 +112,9 @@ targets:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"
     dependencies:
+      # Движок собирается вместе с приложением и кладётся внутрь бандла:
+      # обновление Voca обновляет и его.
+      - target: voca-asr
       - package: SpeechSwift
         product: ParakeetASR
       - package: SpeechSwift
@@ -113,6 +127,24 @@ targets:
       - framework: vendor/onnxruntime/lib/libonnxruntime.1.dylib
         embed: true
         codeSign: true
+    postBuildScripts:
+      # Скрипт стоит до подписи бандла, поэтому движок попадает под неё как
+      # обычный файл. Отдельная фаза Copy Files не годится: XcodeGen не умеет
+      # класть продукт цели-инструмента в Contents/MacOS.
+      - name: Вложить voca-asr в приложение
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          source="$BUILT_PRODUCTS_DIR/voca-asr"
+          destination="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/MacOS/voca-asr"
+          if [ ! -f "$source" ]; then
+            echo "error: не найден движок $source. Соберите цель voca-asr." >&2
+            exit 1
+          fi
+          if [ -f "$destination" ] && cmp -s "$source" "$destination"; then
+            exit 0
+          fi
+          install -m 755 "$source" "$destination"
 
   # Замер качества распознавания. Отдельная цель, а не часть приложения:
   # инструменту нужны те же модели, но не нужен интерфейс, история и звук.
@@ -121,17 +153,18 @@ targets:
     platform: macOS
     sources:
       - path: Tools/Benchmark
-      - path: Sources/Voca/Transcription/GigaAM
+      - path: Sources/VocaEngine/Transcription/GigaAM
         excludes:
           - OnnxRuntime-Bridging.h
           # Установщик модели живёт в приложении: ему нужны манифесты,
           # ошибки и перечисление моделей, а замеру нужен только сам
           # распознаватель по готовому каталогу.
           - GigaAMInstall.swift
-      - path: Sources/Voca/Audio/AudioFormat.swift
+      - path: Sources/VocaEngine/Audio/AudioFormat.swift
+      - path: Sources/VocaEngine/Audio/SpeechDetector.swift
       # Идентификаторы весов и параметры декодирования общие с приложением:
       # замер обязан мерить ту конфигурацию, которая стоит у людей.
-      - path: Sources/Voca/Transcription/RecognitionDefaults.swift
+      - path: Sources/VocaEngine/Transcription/RecognitionDefaults.swift
     dependencies:
       - package: SpeechSwift
         product: ParakeetASR
@@ -144,10 +177,44 @@ targets:
         PRODUCT_NAME: voca-benchmark
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_IDENTITY: "-"
-        SWIFT_OBJC_BRIDGING_HEADER: Sources/Voca/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/VocaEngine/Transcription/GigaAM/OnnxRuntime-Bridging.h
         HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
         LD_RUNPATH_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
+
+  # Движок без интерфейса для инструментов вне приложения: приходит файл WAV,
+  # уходит текст. Собирается из тех же исходников, что приложение, поэтому
+  # модели, проверка сумм и параметры декодирования совпадают.
+  voca-asr:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Tools/Engine
+      - path: Sources/VocaEngine
+        excludes:
+          - "**/.DS_Store"
+          - Transcription/GigaAM/OnnxRuntime-Bridging.h
+    dependencies:
+      - package: SpeechSwift
+        product: ParakeetASR
+      - package: SpeechSwift
+        product: NemotronStreamingASR
+      - package: SpeechSwift
+        product: Qwen3ASR
+      - framework: vendor/onnxruntime/lib/libonnxruntime.1.dylib
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: voca-asr
+        SWIFT_STRICT_CONCURRENCY: complete
+        CODE_SIGN_IDENTITY: "-"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/VocaEngine/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
+        # Внутри Voca.app движок лежит в Contents/MacOS и находит dylib в
+        # Contents/Frameworks; установка в ~/.local/bin кладёт библиотеку в
+        # ~/.local/lib/voca-asr; при запуске из сборки рядом лежит vendor.
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks @executable_path/../lib/voca-asr $(SRCROOT)/vendor/onnxruntime/lib"
 
   VocaCoreTests:
     type: bundle.unit-test
@@ -158,6 +225,10 @@ targets:
         excludes:
           - VocaApp.swift
           - "**/.DS_Store"
+      - path: Sources/VocaEngine
+        excludes:
+          - "**/.DS_Store"
+          - Transcription/GigaAM/OnnxRuntime-Bridging.h
     dependencies:
       - package: SpeechSwift
         product: ParakeetASR
@@ -175,15 +246,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_IDENTITY: "-"
-        # Тесты собирают те же исходники, поэтому им нужен тот же мост
-        # к C API onnxruntime, что и приложению.
-        SWIFT_OBJC_BRIDGING_HEADER: Sources/Voca/Transcription/GigaAM/OnnxRuntime-Bridging.h
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/VocaEngine/Transcription/GigaAM/OnnxRuntime-Bridging.h
         HEADER_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/include"
         # XcodeGen подключает dylib как фреймворк и даёт линкеру только
         # путь поиска фреймворков, а -lonnxruntime.1 ищется среди библиотек.
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/vendor/onnxruntime/lib"
 
 schemes:
+  voca-asr:
+    build:
+      targets:
+        voca-asr: all
   VocaBenchmark:
     build:
       targets:

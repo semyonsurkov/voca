@@ -1,0 +1,14 @@
+{
+  "algorithm": "sha256",
+  "directory": "gigaam-v4-streaming",
+  "files": {
+    "LICENSE": "d02ed0afc408cb4ed5eb34b233096ad8c3db8b6751cd9385276a6725dbf92925",
+    "v4_rnnt_dynamic.streaming.json": "9c697d4c70dc9a3ad41f608c36e9abafb167a768afc5b20a7e7550e135cd146b",
+    "v4_rnnt_dynamic_e2e_decoder.onnx": "9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012",
+    "v4_rnnt_dynamic_e2e_joint.onnx": "2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff",
+    "v4_rnnt_dynamic_e2e_tokenizer.model": "f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39",
+    "v4_rnnt_dynamic_stream_frontend.onnx": "ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570",
+    "v4_rnnt_dynamic_stream_step.onnx": "d925b49c1d2d0267de7c0ad1b203b2b0ac74e1192832531155f8fc0a69f350d6"
+  },
+  "model": "gigaam-streaming"
+}

@@ -8,7 +8,20 @@ struct VocaApp: App {
     @AppStorage("theme") private var theme: AppTheme = .auto
     @ObservedObject private var l10n = LocalizationManager.shared
 
-    private let dictation = DictationModel()
+    private let dictation: DictationModel
+
+    init() {
+        // Каталог манифестов задаёт приложение явно: `VocaEngine` не знает
+        // про `Bundle.main`, чтобы движок вне бандла не проверял модели по
+        // чужому каталогу. Строка идёт до создания `DictationModel` и до
+        // `AppDelegate.applicationDidFinishLaunching`, откуда запускается
+        // подготовка потоковой модели.
+        ModelIntegrity.manifestsDirectory = Bundle.main.resourceURL
+        // До первого обращения к GigaAM: ONNX Runtime иначе заводит базу
+        // телеметрии Microsoft в домашнем каталоге и временный журнал.
+        ONNXRuntimePrivacy.disableTelemetry()
+        dictation = DictationModel()
+    }
 
     var body: some Scene {
         Window("Voca", id: "main") {
@@ -65,11 +78,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HistoryMaintenance.purgeExpiredEntries(retention: Preferences.shared.historyRetention, in: context)
 
         Task { @MainActor in
-            await SpeechRecognizer.shared.prepare(Preferences.shared.recognitionModel)
+            let prefs = Preferences.shared
+            let streaming = StreamingTranscriber.shared
+            if prefs.liveStreaming, prefs.recognitionModel == .gigaamV4 {
+                await streaming.prepareGigaAM()
+                if streaming.gigaamState == .ready,
+                   prefs.liveStreaming, prefs.recognitionModel == .gigaamV4 { return }
+            }
+            await SpeechRecognizer.shared.prepare(prefs.recognitionModel)
             // Warm the streaming model too, otherwise the first hotkey
             // press pays for loading it (~600 MB) and appears to hang.
-            if Preferences.shared.liveStreaming {
-                await StreamingTranscriber.shared.prepare()
+            if prefs.liveStreaming, prefs.recognitionModel != .gigaamV4 {
+                await streaming.prepare()
             }
         }
 

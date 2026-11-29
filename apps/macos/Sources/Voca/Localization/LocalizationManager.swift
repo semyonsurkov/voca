@@ -31,20 +31,17 @@ final class LocalizationManager: ObservableObject {
     //
     // `LocalizedError.errorDescription` on plain (non-actor) error enums is a
     // nonisolated protocol requirement, so it can't read the MainActor
-    // `shared` singleton directly under Swift 6 strict concurrency. Mirror
-    // the active language into a lock-protected static instead — same
-    // pattern `GlobalHotkey` uses for its cross-thread state.
-    private nonisolated static let lock = NSLock()
-    private nonisolated(unsafe) static var storedLanguage = AppLanguage.ru
-
+    // `shared` singleton directly under Swift 6 strict concurrency. The active
+    // language therefore lives in `EngineLocale`, a lock-protected static that
+    // the app writes here and model/error code reads from any thread.
     private static func storeCurrentLanguage(_ lang: AppLanguage) {
-        lock.lock(); storedLanguage = lang; lock.unlock()
+        // Язык хранится в движке под замком: тот же `Locale` нужен строкам
+        // ошибок вне главного актора, и второе зеркало здесь пришлось бы
+        // держать синхронным вручную.
+        EngineLocale.set(Locale(identifier: lang.rawValue))
     }
 
     /// Safe to call from any thread/actor — the locale currently active for
     /// the interface, for model/error code that runs off the main actor.
-    nonisolated static var currentLocale: Locale {
-        lock.lock(); defer { lock.unlock() }
-        return Locale(identifier: storedLanguage.rawValue)
-    }
+    nonisolated static var currentLocale: Locale { EngineLocale.current }
 }

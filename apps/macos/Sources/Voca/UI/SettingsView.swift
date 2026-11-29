@@ -27,6 +27,7 @@ struct SettingsView: View {
     @State private var pendingRetention: HistoryRetention?
     @State private var pendingRetentionCount = 0
     @State private var confirmingStreamingDownload = false
+    @State private var confirmingGigaAMDownload = false
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var l10n = LocalizationManager.shared
     @AppStorage("theme") private var theme: AppTheme = .auto
@@ -70,13 +71,27 @@ struct SettingsView: View {
                 prefs.liveStreaming = true
                 // Через reload: он снимает запрет после расхождения сумм, а
                 // каталог модели к этому моменту уже удалён проверкой.
-                Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() }
+                let isGigaAM = confirmingGigaAMDownload
+                Task {
+                    if isGigaAM {
+                        await streaming.prepareGigaAM(allowDownload: true)
+                    } else {
+                        await streaming.reloadAfterIntegrityFailure()
+                    }
+                }
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Nemotron Streaming занимает примерно \(ByteCountFormatter.string(fromByteCount: StreamingTranscriber.approximateSizeBytes, countStyle: .file)). Загрузка идёт из интернета один раз, дальше модель работает без сети.")
+            let name = confirmingGigaAMDownload ? "GigaAM v4 Streaming" : "Nemotron Streaming"
+            let bytes = confirmingGigaAMDownload ? StreamingTranscriber.gigaamSizeBytes : StreamingTranscriber.approximateSizeBytes
+            Text("\(name) занимает примерно \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)). Загрузка идёт из интернета один раз, дальше модель работает без сети.")
         }
         .navigationTitle("Настройки")
+        .task(id: prefs.recognitionModel) {
+            if prefs.liveStreaming, prefs.recognitionModel == .gigaamV4 {
+                await streaming.prepareGigaAM()
+            }
+        }
         .onAppear {
             // System state is the source of truth — the cached AppStorage
             // bool can drift (e.g. user removed Voca from Login Items by hand).
@@ -363,11 +378,20 @@ struct SettingsView: View {
                     prefs.liveStreaming = false
                     return
                 }
-                guard StreamingTranscriber.shared.modelsAreCached else {
-                    confirmingStreamingDownload = true
+                let isGigaAM = prefs.recognitionModel == .gigaamV4
+                guard isGigaAM ? streaming.gigaamIsCached : streaming.modelsAreCached else {
+                    confirmStreamingDownload()
                     return
                 }
                 prefs.liveStreaming = true
+                if isGigaAM {
+                    if case .failed = streaming.gigaamState {
+                        confirmStreamingDownload()
+                    } else {
+                        Task { await streaming.prepareGigaAM() }
+                    }
+                    return
+                }
                 // После ошибки prepare() заперт или повторил бы тот же отказ:
                 // явное включение человеком снимает запрет, как кнопка рядом.
                 if case .failed = StreamingTranscriber.shared.state {
@@ -379,14 +403,19 @@ struct SettingsView: View {
         )
     }
 
+    private func confirmStreamingDownload() {
+        confirmingGigaAMDownload = prefs.recognitionModel == .gigaamV4
+        confirmingStreamingDownload = true
+    }
+
     @ViewBuilder
     private var streamingModelStatus: some View {
-        switch streaming.state {
+        switch prefs.recognitionModel == .gigaamV4 ? streaming.gigaamState : streaming.state {
         case .notDownloaded:
             HStack(spacing: 8) {
                 Label("Стриминговая модель не загружена", systemImage: "icloud.and.arrow.down")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Загрузить") { confirmingStreamingDownload = true }
+                Button("Загрузить") { confirmStreamingDownload() }
                     .controlSize(.small)
             }
         case .downloading:
@@ -412,7 +441,11 @@ struct SettingsView: View {
                 // Через reload, а не prepare: после расхождения контрольных
                 // сумм повторная загрузка заперта до явной просьбы человека.
                 Button("Загрузить заново") {
-                    Task { await StreamingTranscriber.shared.reloadAfterIntegrityFailure() }
+                    if prefs.recognitionModel == .gigaamV4 {
+                        confirmStreamingDownload()
+                    } else {
+                        Task { await streaming.reloadAfterIntegrityFailure() }
+                    }
                 }
                 .controlSize(.small)
             }

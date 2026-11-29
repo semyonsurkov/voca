@@ -50,8 +50,7 @@ final class Preferences: ObservableObject {
     @AppStorage("live_streaming") var liveStreaming: Bool = false
 
     // MARK: - Модель распознавания
-    /// Модель обычной диктовки. Модель живого ввода выбирается отдельно,
-    /// потому что потоковый режим поддерживают не все модели.
+    /// Выбор GigaAM включает её собственный движок живого ввода, если он готов.
     @AppStorage("recognition_model") var recognitionModelId: String = RecognitionModel.default.rawValue
 
     var recognitionModel: RecognitionModel {
@@ -113,24 +112,5 @@ enum AppTheme: String, CaseIterable {
         case .dark: return .dark
         case .light: return .light
         }
-    }
-}
-
-enum RecognitionLanguage: String, CaseIterable {
-    case auto, ru, en, de, fr, es
-
-    var displayName: String {
-        switch self {
-        case .auto: return "Авто"
-        case .ru: return "Русский"
-        case .en: return "English"
-        case .de: return "Deutsch"
-        case .fr: return "Français"
-        case .es: return "Español"
-        }
-    }
-
-    var languageCode: String? {
-        self == .auto ? nil : rawValue
     }
 }

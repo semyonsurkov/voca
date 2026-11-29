@@ -8,6 +8,7 @@
 #   ./scripts/model-manifest.sh qwen         только Qwen
 #   ./scripts/model-manifest.sh nemotron     только модель живого ввода
 #   ./scripts/model-manifest.sh gigaam       только GigaAM
+#   ./scripts/model-manifest.sh gigaam-streaming  только потоковый GigaAM
 #
 # Первую копию новой модели скачать нечем: приложение не берёт модель без
 # манифеста. Порядок такой: собрать отладочную конфигурацию, запустить её с
@@ -25,17 +26,17 @@ VOCA_MODELS="$HOME/Library/Application Support/Voca/models"
 WHICH="${1:-all}"
 
 generate() {
-  local name="$1" root="$2" relative="$3"
-  local dir="$root/$relative"
-  local output="$RESOURCES/$name-manifest.json"
+	local name="$1" root="$2" relative="$3"
+	local dir="$root/$relative"
+	local output="$RESOURCES/$name-manifest.json"
 
-  if [ ! -d "$dir" ]; then
-    echo "Модель не найдена: $dir" >&2
-    echo "Загрузите её (см. заголовок этого скрипта) и повторите." >&2
-    return 1
-  fi
+	if [ ! -d "$dir" ]; then
+		echo "Модель не найдена: $dir" >&2
+		echo "Загрузите её (см. заголовок этого скрипта) и повторите." >&2
+		return 1
+	fi
 
-  MODEL_DIR="$dir" MODEL_RELATIVE="$relative" MODEL_NAME="$name" OUTPUT="$output" python3 - <<'PYGEN'
+	MODEL_DIR="$dir" MODEL_RELATIVE="$relative" MODEL_NAME="$name" OUTPUT="$output" python3 - <<'PYGEN'
 import hashlib, json, os, pathlib
 
 root = pathlib.Path(os.environ["MODEL_DIR"]).resolve()
@@ -68,15 +69,20 @@ PYGEN
 }
 
 case "$WHICH" in
-  parakeet) generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s" ;;
-  qwen)     generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit" ;;
-  nemotron) generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit" ;;
-  gigaam)   generate gigaam "$VOCA_MODELS" "gigaam-v3" ;;
-  all)
-    generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s"
-    generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit"
-    generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit"
-    generate gigaam "$VOCA_MODELS" "gigaam-v3"
-    ;;
-  *) echo "Неизвестная модель '$WHICH'. Допустимые: parakeet, qwen, nemotron, gigaam, all" >&2; exit 1 ;;
+parakeet) generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s" ;;
+qwen) generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit" ;;
+nemotron) generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit" ;;
+gigaam) generate gigaam "$VOCA_MODELS" "gigaam-v4" ;;
+gigaam-streaming) generate gigaam-streaming "$VOCA_MODELS" "gigaam-v4-streaming" ;;
+all)
+	generate parakeet "$SPEECH_CACHE" "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s"
+	generate qwen "$SPEECH_CACHE" "mlx-community/Qwen3-ASR-0.6B-5bit"
+	generate nemotron "$SPEECH_CACHE" "aufklarer/Nemotron-3.5-ASR-Streaming-0.6B-MLX-5bit"
+	generate gigaam "$VOCA_MODELS" "gigaam-v4"
+	generate gigaam-streaming "$VOCA_MODELS" "gigaam-v4-streaming"
+	;;
+*)
+	echo "Неизвестная модель '$WHICH'. Допустимые: parakeet, qwen, nemotron, gigaam, gigaam-streaming, all" >&2
+	exit 1
+	;;
 esac

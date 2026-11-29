@@ -12,13 +12,16 @@ APP_DIR="$REPO_ROOT/apps/macos"
 DERIVED_DATA="$APP_DIR/build"
 PRODUCT="$DERIVED_DATA/Build/Products/$CONFIGURATION/Voca.app"
 
-fail() { printf '\033[31mОшибка:\033[0m %s\n' "$1" >&2; exit 1; }
+fail() {
+	printf '\033[31mОшибка:\033[0m %s\n' "$1" >&2
+	exit 1
+}
 info() { printf '\033[36m==>\033[0m %s\n' "$1"; }
 warn() { printf '\033[33mВнимание:\033[0m %s\n' "$1" >&2; }
 
 case "$CONFIGURATION" in
-  Release|Debug) ;;
-  *) fail "неизвестная конфигурация '$CONFIGURATION'. Допустимые: Release, Debug" ;;
+Release | Debug) ;;
+*) fail "неизвестная конфигурация '$CONFIGURATION'. Допустимые: Release, Debug" ;;
 esac
 
 # --- Предусловия -------------------------------------------------------------
@@ -37,8 +40,8 @@ command -v xcodebuild >/dev/null 2>&1 || fail "не найден xcodebuild. У�
 
 XCODE_PATH="$(xcode-select -p 2>/dev/null || true)"
 case "$XCODE_PATH" in
-  *CommandLineTools*) fail "xcode-select указывает на Command Line Tools, а нужен полный Xcode. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
-  "") fail "Xcode не выбран. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
+*CommandLineTools*) fail "xcode-select указывает на Command Line Tools, а нужен полный Xcode. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
+"") fail "Xcode не выбран. Выполните: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer" ;;
 esac
 
 # Наличия бинарника мало: при непринятой лицензии он есть, а сборка падает
@@ -69,33 +72,34 @@ SIGNING="$APP_DIR/Signing.xcconfig"
 
 # Имя сертификата содержит пробелы, поэтому режется только обрамление и
 # комментарий xcconfig, а не всё подряд.
-SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:]]*||p' "$SIGNING" \
-  | tail -1 \
-  | sed -e 's|//.*$||' -e 's|[[:space:]]*$||')"
+SIGN_IDENTITY="$(sed -n 's|^[[:space:]]*VOCA_SIGN_IDENTITY[[:space:]]*=[[:space:]]*||p' "$SIGNING" |
+	tail -1 |
+	sed -e 's|//.*$||' -e 's|[[:space:]]*$||')"
 if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
-  warn "сборка подписывается ad-hoc. macOS привязывает разрешения Универсального доступа и Мониторинга ввода к подписи, поэтому после каждой пересборки их придётся выдавать заново."
-  warn "постоянный самоподписанный сертификат создаёт ./scripts/signing-cert.sh"
+	warn "сборка подписывается ad-hoc. macOS привязывает разрешения Универсального доступа и Мониторинга ввода к подписи, поэтому после каждой пересборки их придётся выдавать заново."
+	warn "постоянный самоподписанный сертификат создаёт ./scripts/signing-cert.sh"
 # find-identity, а не find-certificate: сертификат без закрытого ключа
 # проверку наличия проходит, а подписать им нельзя, и xcodebuild падает позже
 # с невнятным «No signing certificate found». Вывод читается в переменную, а не
 # через конвейер: под pipefail ранний выход grep даёт ложный отказ. Имя
 # сравнивается вместе с кавычками, иначе «Voca» сойдётся с «Voca Dev Signing».
 else
-  SIGNING_IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+	SIGNING_IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
 fi
 
 if [ -n "${SIGNING_IDENTITIES+x}" ]; then
-  case "$SIGNING_IDENTITIES" in
-    *"\"$SIGN_IDENTITY\""*) info "подпись сертификатом '$SIGN_IDENTITY'" ;;
-    *)
-      fail "идентичность '$SIGN_IDENTITY' из Signing.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его командой ./scripts/signing-cert.sh или поставьте значение '-' для ad-hoc подписи" ;;
-  esac
+	case "$SIGNING_IDENTITIES" in
+	*"\"$SIGN_IDENTITY\""*) info "подпись сертификатом '$SIGN_IDENTITY'" ;;
+	*)
+		fail "идентичность '$SIGN_IDENTITY' из Signing.xcconfig не годится для подписи: сертификат не найден или к нему нет закрытого ключа. Создайте его командой ./scripts/signing-cert.sh или поставьте значение '-' для ad-hoc подписи"
+		;;
+	esac
 fi
 
 # --- Сборка ------------------------------------------------------------------
 
 info "генерирую проект Xcode"
-( cd "$APP_DIR" && xcodegen generate )
+(cd "$APP_DIR" && xcodegen generate)
 
 # ARCHS передаётся аргументом, а не только через project.yml: настройки проекта
 # не доходят до таргетов SPM, и срез x86_64 ломает сборку FluidAudio.
@@ -105,23 +109,27 @@ info "генерирую проект Xcode"
 # Плагин принадлежит ml-explore, версия пакета закреплена точно. Разбор в
 # docs/adr/0002.
 info "собираю конфигурацию $CONFIGURATION"
-( cd "$APP_DIR" && xcodebuild \
-    -project Voca.xcodeproj \
-    -scheme Voca \
-    -configuration "$CONFIGURATION" \
-    -derivedDataPath "$DERIVED_DATA" \
-    ARCHS=arm64 \
-    ONLY_ACTIVE_ARCH=YES \
-    -skipPackagePluginValidation \
-    build )
+(cd "$APP_DIR" && xcodebuild \
+	-project Voca.xcodeproj \
+	-scheme Voca \
+	-configuration "$CONFIGURATION" \
+	-derivedDataPath "$DERIVED_DATA" \
+	ARCHS=arm64 \
+	ONLY_ACTIVE_ARCH=YES \
+	-skipPackagePluginValidation \
+	build)
 
 [ -d "$PRODUCT" ] || fail "сборка прошла, но приложение не найдено по пути $PRODUCT"
 
 # Без манифеста приложение не может проверить модель распознавания и
 # отказывается работать, поэтому дефект ловится здесь, а не у человека.
-for manifest in parakeet qwen nemotron gigaam; do
-  [ -f "$PRODUCT/Contents/Resources/$manifest-manifest.json" ] || fail "в собранном приложении нет $manifest-manifest.json: проверьте каталог apps/macos/Resources"
+for manifest in parakeet qwen nemotron gigaam gigaam-streaming; do
+	[ -f "$PRODUCT/Contents/Resources/$manifest-manifest.json" ] || fail "в собранном приложении нет $manifest-manifest.json: проверьте каталог apps/macos/Resources"
 done
+
+# Движок лежит в бандле рядом с приложением: обновление Voca обновляет и его,
+# а клиенты вне приложения находят бинарник по этому пути.
+[ -x "$PRODUCT/Contents/MacOS/voca-asr" ] || fail "в собранном приложении нет Contents/MacOS/voca-asr: проверьте цель voca-asr и post-build script"
 
 # --- Итог --------------------------------------------------------------------
 

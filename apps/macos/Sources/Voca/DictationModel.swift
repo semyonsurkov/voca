@@ -291,7 +291,7 @@ final class DictationModel {
         // захвата открывается около секунды, и сигнал, приходящий через секунду
         // после нажатия, застаёт человека уже говорящим. В запись он при этом
         // не попадает вовсе, поэтому вырезать нечего.
-        FeedbackSounds.shared.playStart()
+        FeedbackSounds.shared.playStart(enabled: prefs.dictationSoundEffects)
         logger.notice("Dictation start")
 
         // Оба шага обязаны завершиться до открытия микрофона, иначе музыка и
@@ -304,7 +304,7 @@ final class DictationModel {
         textTarget = FocusedTextTarget.capture(in: capturedApp?.runningApp)
         inputRevision = GlobalHotkey.shared.foreignInputRevision
         typingDetached = false
-        await MediaPlaybackController.shared.pausePlayingMedia()
+        await MediaPlaybackController.shared.pausePlayingMedia(enabled: prefs.pauseMediaWhileDictating)
         if startCancelled {
             await MediaPlaybackController.shared.resumePausedMedia()
             return
@@ -320,12 +320,13 @@ final class DictationModel {
             model punctuates \(self.prefs.recognitionModel.punctuatesTranscript, privacy: .public)
             """
         )
-        // Модель, которая сама ставит пунктуацию, с живым вводом несовместима:
-        // поток печатается без знаков, уточняющий проход возвращает текст со
-        // знаками, и правка выходит больше самого текста. Такой текст
-        // вставляется разом после отпускания клавиш.
-        let liveTypingFits = prefs.liveStreaming && !prefs.recognitionModel.punctuatesTranscript
-        if liveTypingFits, StreamingTranscriber.shared.state == .ready {
+        // Поток GigaAM уже ставит знаки. Для остальных моделей сохраняется
+        // прежний маршрут, где пунктуация могла бы потребовать большой правки.
+        let useGigaAM = prefs.recognitionModel == .gigaamV4
+        let streaming = StreamingTranscriber.shared
+        let liveTypingFits = prefs.liveStreaming && (useGigaAM || !prefs.recognitionModel.punctuatesTranscript)
+        let streamingReady = useGigaAM ? streaming.gigaamState == .ready : streaming.state == .ready
+        if liveTypingFits, streamingReady {
             // Typing needs Accessibility, same grant as the ⌘V paste path.
             guard TextPaster.isAccessibilityGranted else {
                 logger.error("Dictation aborted: Accessibility not granted")
@@ -360,8 +361,9 @@ final class DictationModel {
                 if LiveTyper.insert(delta) { self.typedText = partial } else { self.typingDetached = true }
             }
             do {
-                try await StreamingTranscriber.shared.startSession()
+                try await streaming.startSession(microphoneUID: prefs.selectedMicrophoneUID, useGigaAM: useGigaAM)
             } catch {
+                streaming.onPartial = nil
                 logger.error("Live session failed to start: \(error.localizedDescription)")
                 await MediaPlaybackController.shared.resumePausedMedia()
                 setState(.error(message: error.localizedDescription))
@@ -386,7 +388,9 @@ final class DictationModel {
             // the key press is instant. prepare() only loads a model already
             // on disk; a missing one waits for the download in settings.
             logger.info("live streaming not ready — batch fallback for this dictation")
-            Task { await StreamingTranscriber.shared.prepare() }
+            Task {
+                if useGigaAM { await streaming.prepareGigaAM() } else { await streaming.prepare() }
+            }
         }
 
         await startBatchRecording()
@@ -435,7 +439,7 @@ final class DictationModel {
             let recording = try await recorder.stopRecording()
 
             didFinishRecording = true
-            FeedbackSounds.shared.playStop()
+            FeedbackSounds.shared.playStop(enabled: prefs.dictationSoundEffects)
             MediaPlaybackController.shared.resumePausedMediaAfterRecording()
 
             guard let recording else {
@@ -443,7 +447,11 @@ final class DictationModel {
                 return
             }
 
-            let text = try await TranscriptionService.shared.transcribe(recording: recording)
+            let text = try await TranscriptionService.shared.transcribe(
+                recording: recording,
+                model: prefs.recognitionModel,
+                language: prefs.recognitionLanguage,
+                terms: prefs.dictationTerms)
             lastTranscript = text
             setState(.done(text: text))
             logger.notice("Transcription done: \(text.count) characters")
@@ -456,14 +464,14 @@ final class DictationModel {
 
         } catch let error as TranscriptionError {
             if !didFinishRecording {
-                FeedbackSounds.shared.playStop()
+                FeedbackSounds.shared.playStop(enabled: prefs.dictationSoundEffects)
                 MediaPlaybackController.shared.resumePausedMediaAfterRecording()
             }
             logger.error("TranscriptionError: \(error.localizedDescription)")
             setState(error == .silentRecording ? .idle : .error(message: error.localizedDescription))
         } catch {
             if !didFinishRecording {
-                FeedbackSounds.shared.playStop()
+                FeedbackSounds.shared.playStop(enabled: prefs.dictationSoundEffects)
                 MediaPlaybackController.shared.resumePausedMediaAfterRecording()
             }
             logger.error("stopRecording error: \(error.localizedDescription)")
@@ -471,24 +479,17 @@ final class DictationModel {
         }
     }
 
-    /// Finish an experimental live-streaming session: flush the model, run a
-    /// batch correction pass over the captured audio for accuracy, then paste
-    /// and persist the corrected transcript.
+    /// Завершает живой ввод. Пакетный проход уточняет Nemotron или
+    /// восстанавливает запись после сбоя GigaAM.
     private func finishStreamingSession() async {
         stopTimer()
         setState(.transcribing)
         defer { isStreamingSession = false; textTarget = nil; typedText = "" }
 
-        let (streamingText, samples) = await StreamingTranscriber.shared.finishSession()
+        let (streamingText, samples, usedGigaAM, gigaamFailed) = await StreamingTranscriber.shared.finishSession()
         StreamingTranscriber.shared.onPartial = nil
-        FeedbackSounds.shared.playStop()
+        FeedbackSounds.shared.playStop(enabled: prefs.dictationSoundEffects)
         MediaPlaybackController.shared.resumePausedMediaAfterRecording()
-
-        // Re-run the whole clip through the standard pipeline (Parakeet v3 +
-        // normalisation), then reconcile the field once, straight to the
-        // corrected text: settling on the streaming text first would make the
-        // field churn twice for the same span.
-        setState(.transcribing)
 
         // Тон старта уже вырезан из захвата по своей позиции, поэтому здесь
         // длительность полезная целиком и обрезать в распознавании нечего.
@@ -505,7 +506,7 @@ final class DictationModel {
             )))
             return
         }
-        guard duration >= 0.5 else {
+        guard usedGigaAM || duration >= 0.5 else {
             logger.notice("Recording too short (\(duration, format: .fixed(precision: 2))s), discarded")
             setState(.idle)
             return
@@ -522,12 +523,13 @@ final class DictationModel {
             return
         }
         var corrected = streamingText
-        // Уточняющий проход не запускается, когда пакетная модель уже в
-        // отказе: он гарантированно провалится и добавит в журнал ещё одну
-        // ошибку про то же самое.
+        var needsGigaAMRecovery = gigaamFailed
+        // Nemotron пропускает уточнение при отказе пакетной модели. После сбоя
+        // GigaAM повторяем запись через v4: состояние распознавателя могло
+        // относиться к другой модели, а загрузка весов здесь не разрешена.
         let batchModelUsable: Bool
         if case .failed = SpeechRecognizer.shared.state { batchModelUsable = false } else { batchModelUsable = true }
-        if !samples.isEmpty, batchModelUsable {
+        if needsGigaAMRecovery || (!usedGigaAM && batchModelUsable) {
             let wav = RecordingResult.wavData(from: samples)
             let recording = RecordingResult(
                 audioData: wav,
@@ -536,9 +538,14 @@ final class DictationModel {
                 leadingTrimSeconds: 0
             )
             do {
-                let batch = try await TranscriptionService.shared.transcribe(recording: recording)
+                let batch = try await TranscriptionService.shared.transcribe(
+                    recording: recording,
+                    model: usedGigaAM ? .gigaamV4 : prefs.recognitionModel,
+                    language: prefs.recognitionLanguage,
+                    terms: prefs.dictationTerms)
                 if !batch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     corrected = batch
+                    needsGigaAMRecovery = false
                 }
             } catch {
                 // Not fatal — the streaming text stands in, but a correction
@@ -548,6 +555,17 @@ final class DictationModel {
         }
 
         let text = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
+        if needsGigaAMRecovery {
+            if !text.isEmpty {
+                lastTranscript = text
+                saveEntry(text: text, duration: duration)
+            }
+            let message = text.isEmpty
+                ? String(localized: "Сбой живого ввода. Не удалось распознать запись.", locale: LocalizationManager.currentLocale)
+                : String(localized: "Сбой живого ввода. В истории сохранена только часть записи.", locale: LocalizationManager.currentLocale)
+            setState(.error(message: message))
+            return
+        }
         if !canEditLiveTarget {
             // The user edited the field mid-dictation; touching it now would
             // delete their work, so the transcript only goes to history.
@@ -570,7 +588,18 @@ final class DictationModel {
         let typedCount = typedText.count
         let editSize = LiveTyper.editDistanceBudget(previous: typedText, to: text)
         let editIsSmall = typedCount == 0 || Double(editSize) / Double(typedCount) <= 0.34
-        if editIsSmall, typedText.isEmpty || textTarget?.ownsInsertedText(typedText) == true {
+        if usedGigaAM {
+            if text.hasPrefix(typedText) {
+                let tail = String(text.dropFirst(typedText.count))
+                if !tail.isEmpty, LiveTyper.insert(tail) { typedText = text }
+            }
+            if typedText != text, !text.isEmpty {
+                lastTranscript = text
+                saveEntry(text: text, duration: duration)
+                leaveForManualPaste(text)
+                return
+            }
+        } else if editIsSmall, typedText.isEmpty || textTarget?.ownsInsertedText(typedText) == true {
             typedText = LiveTyper.reconcile(previous: typedText, to: text)
         } else {
             // Стирание напечатанного целиком здесь пробовали: на живой
@@ -747,7 +776,7 @@ final class DictationModel {
         } else {
             recorder.forceStop()
         }
-        FeedbackSounds.shared.playStop()
+        FeedbackSounds.shared.playStop(enabled: prefs.dictationSoundEffects)
         MediaPlaybackController.shared.resumePausedMediaAfterRecording()
         setState(.idle)
     }

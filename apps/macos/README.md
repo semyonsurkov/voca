@@ -7,13 +7,16 @@
 ## Раскладка
 
 ```
-Sources/Voca/Audio           запись, звуковые сигналы, пауза музыки
+Sources/Voca                 интерфейс, горячая клавиша, вставка, история, настройки
 Sources/Voca/Hotkey          глобальная горячая клавиша через CGEvent tap
 Sources/Voca/Paste           вставка текста и живой ввод
-Sources/Voca/Transcription   распознавание, перечисление моделей, проверка целостности
 Sources/Voca/Sync            хранение истории, срок хранения, экспорт
 Sources/Voca/Settings        настройки и запись горячих клавиш
 Sources/Voca/UI              окна, меню, плавающая панель, онбординг
+Sources/VocaEngine/Audio     запись, звуковые сигналы, пауза музыки
+Sources/VocaEngine/Transcription  распознавание, перечисление моделей, проверка целостности
+Tools/Engine                 исполняемый файл voca-asr: пакетный режим и JSON-протокол
+Tools/Benchmark              замер качества распознавания
 Resources                    строки локализации и манифест модели
 ```
 

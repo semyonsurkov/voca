@@ -16,6 +16,10 @@ import Foundation
 @preconcurrency import ParakeetASR
 @preconcurrency import Qwen3ASR
 
+// Телеметрия ONNX Runtime выключается до загрузки GigaAM: замер не должен
+// оставлять ни базы телеметрии, ни временных журналов.
+ONNXRuntimePrivacy.disableTelemetry()
+
 /// Частота берётся из AudioFormat, а не заводится здесь: тип для того и
 /// существует, что она уже задавалась несколькими независимыми литералами,
 /// и расхождение с признаками GigaAM не поймала бы ни сборка, ни тест.
@@ -101,7 +105,7 @@ struct QwenModel: BenchmarkModel {
 
 struct GigaAMModel: BenchmarkModel {
     let name = "gigaam"
-    let recognizer: GigaAMRecognizer
+    let recognizer: GigaAMV4Recognizer
     func transcribe(_ samples: [Float]) throws -> String {
         try recognizer.transcribe(samples: samples, sampleRate: sampleRate)
     }
@@ -116,7 +120,7 @@ func makeModel(_ requested: String) async throws -> BenchmarkModel {
         return QwenModel(model: try await Qwen3ASRModel.fromPretrained(
             modelId: RecognitionDefaults.qwenModelId, progressHandler: { _, _ in }))
     case "gigaam":
-        return GigaAMModel(recognizer: try GigaAMRecognizer(modelDirectory: GigaAMLocation.modelDirectory.path))
+        return GigaAMModel(recognizer: try GigaAMV4Recognizer(modelDirectory: GigaAMLocation.modelDirectory))
     default:
         throw BenchmarkError.unknownModel(requested)
     }
