@@ -16,8 +16,8 @@ settings:
   base:
     PRODUCT_NAME: Voca
     # Версия релиза: её читают Info.plist и scripts/make-dmg.sh для имени образа.
-    MARKETING_VERSION: "0.0.2"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.0.3"
+    CURRENT_PROJECT_VERSION: "3"
     SWIFT_VERSION: 6.0
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     # Только Apple Silicon: распознавание идёт на Neural Engine, а модели
