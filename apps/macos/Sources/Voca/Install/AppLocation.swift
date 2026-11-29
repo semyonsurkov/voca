@@ -63,7 +63,8 @@ struct AppLocation {
         .appendingPathComponent("Applications", isDirectory: true)
     /// Тот же `/Applications` через фирмлинк тома данных: так путь бандла
     /// иногда приходит от Launch Services.
-    private static let dataVolumeApplications = URL(fileURLWithPath: "/System/Volumes/Data/Applications", isDirectory: true)
+    private static let dataVolumeApplications = URL(
+        fileURLWithPath: "/System/Volumes/Data/Applications", isDirectory: true)
     private static let applicationFolders = [systemApplications, userApplications, dataVolumeApplications]
 
     /// Общая папка, если в неё можно писать без пароля (так у администратора),
@@ -74,8 +75,9 @@ struct AppLocation {
 
     private static func readOnlyVolume(containing url: URL) -> URL? {
         guard url.path.hasPrefix("/Volumes/"),
-              let values = try? url.resourceValues(forKeys: [.volumeURLKey, .volumeIsReadOnlyKey]),
-              values.volumeIsReadOnly == true else { return nil }
+            let values = try? url.resourceValues(forKeys: [.volumeURLKey, .volumeIsReadOnlyKey]),
+            values.volumeIsReadOnly == true
+        else { return nil }
         return values.volume
     }
 }
@@ -86,8 +88,11 @@ struct AppLocation {
 /// macOS их не станет, исходный путь считается неизвестным: приложение
 /// скопирует себя из временной копии, а оригинал в «Загрузках» останется.
 private enum Translocation {
-    private typealias IsTranslocated = @convention(c) (CFURL, UnsafeMutablePointer<DarwinBoolean>, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> DarwinBoolean
-    private typealias OriginalPath = @convention(c) (CFURL, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFURL>?
+    private typealias IsTranslocated =
+        @convention(c) (CFURL, UnsafeMutablePointer<DarwinBoolean>, UnsafeMutablePointer<Unmanaged<CFError>?>?) ->
+        DarwinBoolean
+    private typealias OriginalPath =
+        @convention(c) (CFURL, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFURL>?
 
     /// Security.framework уже загружен AppKit, поэтому символ ищется во всех
     /// загруженных образах (`RTLD_DEFAULT`), без своего `dlopen`.
@@ -104,7 +109,8 @@ private enum Translocation {
 
     static func originalURL(of url: URL) -> URL? {
         guard isTranslocated(url),
-              let symbol = symbol("SecTranslocateCreateOriginalPathForURL") else { return nil }
+            let symbol = symbol("SecTranslocateCreateOriginalPathForURL")
+        else { return nil }
         let function = unsafeBitCast(symbol, to: OriginalPath.self)
         return function(url as CFURL, nil)?.takeRetainedValue() as URL?
     }

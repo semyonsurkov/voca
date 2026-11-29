@@ -5,7 +5,7 @@ enum ActiveApp {
     struct Info {
         let bundleIdentifier: String?
         let localizedName: String?
-        let runningApp: NSRunningApplication?   // held for activation at paste time
+        let runningApp: NSRunningApplication?  // held for activation at paste time
 
         var displayName: String {
             localizedName ?? bundleIdentifier ?? "Unknown"

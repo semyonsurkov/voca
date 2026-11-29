@@ -12,13 +12,14 @@ final class MicResampler: @unchecked Sendable {
 
     init?(from inputFormat: AVAudioFormat, targetSampleRate: Int) {
         guard inputFormat.channelCount > 0, inputFormat.sampleRate > 0,
-              let output = AVAudioFormat(
+            let output = AVAudioFormat(
                 commonFormat: .pcmFormatFloat32,
                 sampleRate: Double(targetSampleRate),
                 channels: 1,
                 interleaved: false
-              ),
-              let converter = AVAudioConverter(from: inputFormat, to: output) else { return nil }
+            ),
+            let converter = AVAudioConverter(from: inputFormat, to: output)
+        else { return nil }
         self.converter = converter
         self.outputFormat = output
         self.inputSampleRate = inputFormat.sampleRate
@@ -34,10 +35,11 @@ final class MicResampler: @unchecked Sendable {
     /// диагностики.
     func samples(from sampleBuffer: CMSampleBuffer) -> [Float]? {
         guard let description = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
-              asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0,
-              asbd.mBitsPerChannel == 32,
-              let raw = directSamples(from: sampleBuffer) else { return nil }
+            let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
+            asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+            asbd.mBitsPerChannel == 32,
+            let raw = directSamples(from: sampleBuffer)
+        else { return nil }
 
         let channels = max(1, Int(asbd.mChannelsPerFrame))
         let mono: [Float]
@@ -61,12 +63,14 @@ final class MicResampler: @unchecked Sendable {
 
     /// Пересчитывает моно-поток в частоту моделей через `AVAudioConverter`.
     private func resampled(_ mono: [Float], from sampleRate: Double) -> [Float]? {
-        guard let inputFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: sampleRate,
-            channels: 1,
-            interleaved: false
-        ), let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(mono.count)) else {
+        guard
+            let inputFormat = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: sampleRate,
+                channels: 1,
+                interleaved: false
+            ), let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(mono.count))
+        else {
             return nil
         }
         buffer.frameLength = AVAudioFrameCount(mono.count)

@@ -106,7 +106,7 @@ final class GlobalHotkeyTests: XCTestCase {
         let reads = ReadCount()
         let hotkey = GlobalHotkey(keyState: { _ in
             reads.value += 1
-            return reads.value != 1   // first poll glitches to "released", rest report held
+            return reads.value != 1  // first poll glitches to "released", rest report held
         })
         let stopped = expectation(description: "keys are still held")
         stopped.isInverted = true

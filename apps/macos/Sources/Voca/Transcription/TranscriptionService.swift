@@ -11,7 +11,7 @@ final class TranscriptionService {
     // MARK: - Junk phrases (port of useRecording.ts:227-239)
     private let junkPhrases: Set<String> = [
         "ok", "okay", "yes", "no", "sure", "hmm", "uh", "um",
-        "спасибо", "да", "нет", "ок", "угу", "ага", "хм"
+        "спасибо", "да", "нет", "ок", "угу", "ага", "хм",
     ]
     private let minTextLength = 5
 

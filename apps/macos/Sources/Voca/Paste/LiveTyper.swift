@@ -1,6 +1,6 @@
 import Carbon
-import os
 import CoreGraphics
+import os
 
 /// Types text into the focused field via synthetic keyboard events, and
 /// incrementally reconciles a growing/revised transcript with what was already
@@ -41,8 +41,9 @@ enum LiveTyper {
 
         var suffix = 0
         while suffix < old.count - prefix,
-              suffix < new.count - prefix,
-              old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
+            suffix < new.count - prefix,
+            old[old.count - 1 - suffix] == new[new.count - 1 - suffix]
+        {
             suffix += 1
         }
 
@@ -62,8 +63,9 @@ enum LiveTyper {
         // Longest common suffix, never overlapping the shared prefix.
         var suffix = 0
         while suffix < old.count - prefix,
-              suffix < new.count - prefix,
-              old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
+            suffix < new.count - prefix,
+            old[old.count - 1 - suffix] == new[new.count - 1 - suffix]
+        {
             suffix += 1
         }
 
@@ -85,9 +87,9 @@ enum LiveTyper {
     @discardableResult
     static func insert(_ string: String) -> Bool {
         guard !string.isEmpty,
-              let source,
-              let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
+            let source,
+            let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+            let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
         else { return false }
         logger.notice("Typing \(string.count) chars")
         let utf16 = Array(string.utf16)
@@ -121,7 +123,7 @@ enum LiveTyper {
         guard times > 0, let source else { return }
         for _ in 0..<times {
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
+                let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
             else { continue }
             post(down, up)
         }

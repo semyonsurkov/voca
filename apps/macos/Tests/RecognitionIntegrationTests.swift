@@ -24,7 +24,8 @@ final class RecognitionIntegrationTests: XCTestCase {
         var updates: [StreamingRecognitionUpdate] = []
         let chunkSize = 8_000
         for offset in stride(from: 0, to: audio.count, by: chunkSize) {
-            let chunk = CapturedAudioChunk(samples: Array(audio[offset..<min(offset + chunkSize, audio.count)]), sampleRate: 16_000, hostTime: nil)
+            let chunk = CapturedAudioChunk(
+                samples: Array(audio[offset..<min(offset + chunkSize, audio.count)]), sampleRate: 16_000, hostTime: nil)
             updates += try await engine.push(chunk)
         }
         updates += try await engine.finish()

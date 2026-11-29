@@ -34,9 +34,9 @@ struct GigaAMFeatures: Sendable {
 
     private let frequencyCount: Int
     private let window: [Float]
-    private let cosineTable: [Float]      // [fftSize × frequencyCount]
-    private let sineTable: [Float]        // [fftSize × frequencyCount]
-    private let filterbank: [Float]       // [frequencyCount × melCount]
+    private let cosineTable: [Float]  // [fftSize × frequencyCount]
+    private let sineTable: [Float]  // [fftSize × frequencyCount]
+    private let filterbank: [Float]  // [frequencyCount × melCount]
 
     init(_ config: GigaAMFeatureConfig) {
         self.config = config
@@ -99,7 +99,8 @@ struct GigaAMFeatures: Sendable {
         var real = [Float](repeating: 0, count: frames * frequencyCount)
         var imaginary = [Float](repeating: 0, count: frames * frequencyCount)
         Self.multiply(windowed, cosineTable, into: &real, rows: frames, inner: config.fftSize, columns: frequencyCount)
-        Self.multiply(windowed, sineTable, into: &imaginary, rows: frames, inner: config.fftSize, columns: frequencyCount)
+        Self.multiply(
+            windowed, sineTable, into: &imaginary, rows: frames, inner: config.fftSize, columns: frequencyCount)
 
         // Мощность: re² + im².
         var power = [Float](repeating: 0, count: frames * frequencyCount)
@@ -170,7 +171,8 @@ struct GigaAMFeatures: Sendable {
         inner: Int,
         columns: Int
     ) {
-        vDSP_mmul(left, 1, right, 1, &result, 1,
-                  vDSP_Length(rows), vDSP_Length(columns), vDSP_Length(inner))
+        vDSP_mmul(
+            left, 1, right, 1, &result, 1,
+            vDSP_Length(rows), vDSP_Length(columns), vDSP_Length(inner))
     }
 }

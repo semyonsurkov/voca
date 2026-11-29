@@ -2,7 +2,7 @@
 
 - Статус: принято
 - Дата: 2026-09-03
-- Контекст изменения: `openspec/changes/harden-macos-for-corporate-rollout`
+- Контекст изменения: [материалы корпоративной сборки](0012-harden-macos-for-corporate-rollout.md)
 
 ## Контекст
 

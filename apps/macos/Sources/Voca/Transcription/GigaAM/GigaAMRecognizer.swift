@@ -48,7 +48,9 @@ struct GigaAMModelConfig: Sendable, Equatable {
         if let layers = number("pred_rnn_layers") { config.predictionLayers = layers }
 
         if let windowLength = number("win_length"), windowLength != config.features.fftSize {
-            throw OnnxRuntimeError.failed("модель просит окно \(windowLength) при размере преобразования \(config.features.fftSize), расчёт признаков такого не умеет")
+            throw OnnxRuntimeError.failed(
+                "модель просит окно \(windowLength) при размере преобразования \(config.features.fftSize), расчёт признаков такого не умеет"
+            )
         }
         if value("center") == "true" {
             throw OnnxRuntimeError.failed("модель просит центрирование кадров, расчёт признаков такого не умеет")
@@ -101,9 +103,12 @@ final class GigaAMRecognizer {
         config = try GigaAMModelConfig.load("\(modelDirectory)/\(Self.modelName).yaml")
         features = GigaAMFeatures(config.features)
 
-        encoder = try OnnxSession(path: "\(modelDirectory)/\(Self.modelName)_encoder.onnx", options: options, handle: handle)
-        decoder = try OnnxSession(path: "\(modelDirectory)/\(Self.modelName)_decoder.onnx", options: options, handle: handle)
-        joint = try OnnxSession(path: "\(modelDirectory)/\(Self.modelName)_joint.onnx", options: options, handle: handle)
+        encoder = try OnnxSession(
+            path: "\(modelDirectory)/\(Self.modelName)_encoder.onnx", options: options, handle: handle)
+        decoder = try OnnxSession(
+            path: "\(modelDirectory)/\(Self.modelName)_decoder.onnx", options: options, handle: handle)
+        joint = try OnnxSession(
+            path: "\(modelDirectory)/\(Self.modelName)_joint.onnx", options: options, handle: handle)
 
         // Токенизатор ищется рядом с моделью: в yaml прописан путь с той
         // машины, где делали экспорт, и на любой другой он не существует.

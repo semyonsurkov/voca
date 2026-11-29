@@ -75,11 +75,13 @@ enum HistoryMaintenance {
 
     private static func expiredDescriptor(retention: HistoryRetention) -> FetchDescriptor<TranscriptEntry>? {
         guard retention != .forever else { return nil }
-        guard let cutoff = Calendar.current.date(
-            byAdding: .day,
-            value: -retention.rawValue,
-            to: Date()
-        ) else { return nil }
+        guard
+            let cutoff = Calendar.current.date(
+                byAdding: .day,
+                value: -retention.rawValue,
+                to: Date()
+            )
+        else { return nil }
         return FetchDescriptor<TranscriptEntry>(predicate: #Predicate { $0.createdAt < cutoff })
     }
 

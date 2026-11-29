@@ -16,8 +16,9 @@ enum AudioOutputRouteMonitor {
 
         while clock.now < deadline {
             if let state = outputState(),
-               state.isBluetooth,
-               state.sampleRate >= highQualitySampleRate {
+                state.isBluetooth,
+                state.sampleRate >= highQualitySampleRate
+            {
                 stableReadings += 1
                 if stableReadings >= requiredStableReadings { return }
             } else {
@@ -46,14 +47,16 @@ enum AudioOutputRouteMonitor {
             mElement: kAudioObjectPropertyElementMain
         )
 
-        guard AudioObjectGetPropertyData(
-            deviceID,
-            &uidAddress,
-            0,
-            nil,
-            &uidSize,
-            &uid
-        ) == noErr, let uid else { return nil }
+        guard
+            AudioObjectGetPropertyData(
+                deviceID,
+                &uidAddress,
+                0,
+                nil,
+                &uidSize,
+                &uid
+            ) == noErr, let uid
+        else { return nil }
 
         return uid.takeRetainedValue() as String
     }
@@ -67,14 +70,16 @@ enum AudioOutputRouteMonitor {
             mElement: kAudioObjectPropertyElementMain
         )
 
-        guard AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &defaultOutputAddress,
-            0,
-            nil,
-            &deviceIDSize,
-            &deviceID
-        ) == noErr, deviceID != kAudioObjectUnknown else { return nil }
+        guard
+            AudioObjectGetPropertyData(
+                AudioObjectID(kAudioObjectSystemObject),
+                &defaultOutputAddress,
+                0,
+                nil,
+                &deviceIDSize,
+                &deviceID
+            ) == noErr, deviceID != kAudioObjectUnknown
+        else { return nil }
 
         return deviceID
     }
@@ -90,14 +95,16 @@ enum AudioOutputRouteMonitor {
             mElement: kAudioObjectPropertyElementMain
         )
 
-        guard AudioObjectGetPropertyData(
-            deviceID,
-            &transportAddress,
-            0,
-            nil,
-            &transportTypeSize,
-            &transportType
-        ) == noErr else { return nil }
+        guard
+            AudioObjectGetPropertyData(
+                deviceID,
+                &transportAddress,
+                0,
+                nil,
+                &transportTypeSize,
+                &transportType
+            ) == noErr
+        else { return nil }
 
         var sampleRate: Float64 = 0
         var sampleRateSize = UInt32(MemoryLayout<Float64>.size)
@@ -107,14 +114,16 @@ enum AudioOutputRouteMonitor {
             mElement: kAudioObjectPropertyElementMain
         )
 
-        guard AudioObjectGetPropertyData(
-            deviceID,
-            &sampleRateAddress,
-            0,
-            nil,
-            &sampleRateSize,
-            &sampleRate
-        ) == noErr else { return nil }
+        guard
+            AudioObjectGetPropertyData(
+                deviceID,
+                &sampleRateAddress,
+                0,
+                nil,
+                &sampleRateSize,
+                &sampleRate
+            ) == noErr
+        else { return nil }
 
         return (AudioInputDevices.isBluetoothTransport(transportType), sampleRate)
     }

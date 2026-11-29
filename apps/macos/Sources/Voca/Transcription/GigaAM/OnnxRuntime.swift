@@ -44,8 +44,11 @@ enum OnnxRuntime {
         if let cached { return cached }
 
         guard let base = OrtGetApiBase(),
-              let api = base.pointee.GetApi(UInt32(ORT_API_VERSION)) else {
-            throw OnnxRuntimeError.failed("onnxruntime не отдал таблицу функций версии \(ORT_API_VERSION): библиотека в сборке старше, чем ждёт код")
+            let api = base.pointee.GetApi(UInt32(ORT_API_VERSION))
+        else {
+            throw OnnxRuntimeError.failed(
+                "onnxruntime не отдал таблицу функций версии \(ORT_API_VERSION): библиотека в сборке старше, чем ждёт код"
+            )
         }
 
         var environment: OpaquePointer?
@@ -121,7 +124,8 @@ final class OnnxSession {
                 throw OnnxRuntimeError.failed("onnxruntime не создал сессию для \(path)")
             }
 
-            try OnnxRuntime.check(api, api.pointee.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &createdMemoryInfo))
+            try OnnxRuntime.check(
+                api, api.pointee.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &createdMemoryInfo))
             guard createdMemoryInfo != nil else {
                 throw OnnxRuntimeError.failed("onnxruntime не отдал описание памяти")
             }
@@ -212,18 +216,22 @@ final class OnnxSession {
                 let buffer = UnsafeMutablePointer<Int64>.allocate(capacity: max(1, tensor.ints.count))
                 buffer.update(from: tensor.ints, count: tensor.ints.count)
                 intBuffers.append(buffer)
-                try OnnxRuntime.check(api, api.pointee.CreateTensorWithDataAsOrtValue(
-                    memoryInfo, buffer, tensor.ints.count * MemoryLayout<Int64>.size,
-                    &shape, shape.count,
-                    ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &value))
+                try OnnxRuntime.check(
+                    api,
+                    api.pointee.CreateTensorWithDataAsOrtValue(
+                        memoryInfo, buffer, tensor.ints.count * MemoryLayout<Int64>.size,
+                        &shape, shape.count,
+                        ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &value))
             } else {
                 let buffer = UnsafeMutablePointer<Float>.allocate(capacity: max(1, tensor.floats.count))
                 buffer.update(from: tensor.floats, count: tensor.floats.count)
                 floatBuffers.append(buffer)
-                try OnnxRuntime.check(api, api.pointee.CreateTensorWithDataAsOrtValue(
-                    memoryInfo, buffer, tensor.floats.count * MemoryLayout<Float>.size,
-                    &shape, shape.count,
-                    ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &value))
+                try OnnxRuntime.check(
+                    api,
+                    api.pointee.CreateTensorWithDataAsOrtValue(
+                        memoryInfo, buffer, tensor.floats.count * MemoryLayout<Float>.size,
+                        &shape, shape.count,
+                        ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &value))
             }
             values.append(value)
         }
@@ -231,10 +239,12 @@ final class OnnxSession {
         var outputs = [OpaquePointer?](repeating: nil, count: outputNames.count)
         var inputNames = inputNames
         var outputNames = outputNames
-        try OnnxRuntime.check(api, api.pointee.Run(
-            session, nil,
-            &inputNames, &values, values.count,
-            &outputNames, outputNames.count, &outputs))
+        try OnnxRuntime.check(
+            api,
+            api.pointee.Run(
+                session, nil,
+                &inputNames, &values, values.count,
+                &outputNames, outputNames.count, &outputs))
         defer { for output in outputs { api.pointee.ReleaseValue(output) } }
 
         return try outputs.map { try read($0) }

@@ -80,8 +80,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             let windowID = (notification.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let self, self.popover.isShown,
-                      let popoverWindow = self.popover.contentViewController?.view.window,
-                      ObjectIdentifier(popoverWindow) != windowID else { return }
+                    let popoverWindow = self.popover.contentViewController?.view.window,
+                    ObjectIdentifier(popoverWindow) != windowID
+                else { return }
                 self.popover.performClose(nil)
             }
         }

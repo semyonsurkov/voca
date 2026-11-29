@@ -20,7 +20,9 @@ enum AppRelocator {
     /// тогда текущему экземпляру больше ничего делать не нужно.
     static func offerRelocationIfNeeded() -> Bool {
         let location = AppLocation.current()
-        logger.notice("Launch location: \(String(describing: location.kind), privacy: .public), destination \(AppLocation.destinationFolder.path, privacy: .public)")
+        logger.notice(
+            "Launch location: \(String(describing: location.kind), privacy: .public), destination \(AppLocation.destinationFolder.path, privacy: .public)"
+        )
         guard location.needsRelocation, !UserDefaults.standard.bool(forKey: declinedKey) else { return false }
 
         let folder = AppLocation.destinationFolder
@@ -73,7 +75,10 @@ enum AppRelocator {
         // Путь к запущенному бандлу и к цели может быть записан по-разному
         // (симлинк, фирмлинк тома данных). Если это один и тот же бандл, переносить
         // нечего, а отправка «прежней копии» в Корзину убрала бы само приложение.
-        if existing, sameItem(destination, location.bundle) || location.removableOriginal.map({ sameItem(destination, $0) }) == true {
+        if existing,
+            sameItem(destination, location.bundle)
+                || location.removableOriginal.map({ sameItem(destination, $0) }) == true
+        {
             logger.notice("Already installed at \(destination.path, privacy: .public)")
             return nil
         }
@@ -113,19 +118,20 @@ enum AppRelocator {
     private static func sameItem(_ lhs: URL, _ rhs: URL) -> Bool {
         let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
         guard let left = try? lhs.resourceValues(forKeys: key).fileResourceIdentifier,
-              let right = try? rhs.resourceValues(forKeys: key).fileResourceIdentifier else { return false }
+            let right = try? rhs.resourceValues(forKeys: key).fileResourceIdentifier
+        else { return false }
         return left.isEqual(right)
     }
 
     private static func quitRunningCopy(at bundle: URL) {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             .filter { $0.bundleURL?.standardizedFileURL == bundle.standardizedFileURL }
-        running.forEach { $0.terminate() }
+        for app in running { app.terminate() }
         let deadline = Date().addingTimeInterval(previousCopyQuitTimeout)
         while running.contains(where: { !$0.isTerminated }), Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(quitPollInterval))
         }
-        running.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
+        for app in running where !app.isTerminated { app.forceTerminate() }
     }
 
     /// Метка карантина приезжает на копию вместе с атрибутами исходника.
@@ -147,13 +153,15 @@ enum AppRelocator {
         var volume = ""
         if case .diskImage(let url) = kind, isMountedDiskImage(url) { volume = url.path }
         let script = """
-        while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-        open "$2"
-        if [ -n "$3" ]; then hdiutil detach -quiet "$3"; fi
-        """
+            while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+            open "$2"
+            if [ -n "$3" ]; then hdiutil detach -quiet "$3"; fi
+            """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script, "sh", String(ProcessInfo.processInfo.processIdentifier), destination.path, volume]
+        process.arguments = [
+            "-c", script, "sh", String(ProcessInfo.processInfo.processIdentifier), destination.path, volume,
+        ]
         do {
             try process.run()
         } catch {
@@ -177,8 +185,10 @@ enum AppRelocator {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let images = plist["images"] as? [[String: Any]] else { return false }
-        let mountPoints = images
+            let images = plist["images"] as? [[String: Any]]
+        else { return false }
+        let mountPoints =
+            images
             .flatMap { $0["system-entities"] as? [[String: Any]] ?? [] }
             .compactMap { $0["mount-point"] as? String }
         let target = volume.standardizedFileURL.path

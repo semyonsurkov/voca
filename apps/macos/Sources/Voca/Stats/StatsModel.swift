@@ -46,7 +46,9 @@ final class StatsModel {
             errorMessage = nil
         } catch {
             logger.error("Failed to load statistics: \(error.localizedDescription)")
-            errorMessage = String(localized: "Не удалось загрузить статистику. Попробуйте ещё раз.", locale: LocalizationManager.shared.locale)
+            errorMessage = String(
+                localized: "Не удалось загрузить статистику. Попробуйте ещё раз.",
+                locale: LocalizationManager.shared.locale)
             return
         }
 
@@ -65,7 +67,8 @@ final class StatsModel {
             guard let app = entry.targetApp, !app.isEmpty else { continue }
             counts[app, default: 0] += 1
         }
-        topApps = counts
+        topApps =
+            counts
             .sorted { $0.value > $1.value }
             .prefix(5)
             .map { TopApp(name: $0.key, count: $0.value) }

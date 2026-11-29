@@ -10,7 +10,7 @@ enum TextPaster {
 
     /// Сколько ждать, пока целевое приложение станет активным, прежде чем
     /// отказаться от вставки.
-    private static let activationTimeout: UInt64 = 600_000_000   // 600 мс
+    private static let activationTimeout: UInt64 = 600_000_000  // 600 мс
     private static let activationPollInterval: UInt64 = 25_000_000  // 25 мс
     /// Пауза между ⌘V и возвратом буфера: приложение читает буфер обмена
     /// асинхронно, и вернуть содержимое раньше значит вставить чужое.
@@ -34,13 +34,15 @@ enum TextPaster {
             switch self {
             case .secureInputActive:
                 return String(
-                    localized: "Защищённый ввод активен, вставить сама Voca не может. Текст скопирован в буфер обмена, нажмите ⌘V.",
+                    localized:
+                        "Защищённый ввод активен, вставить сама Voca не может. Текст скопирован в буфер обмена, нажмите ⌘V.",
                     locale: locale
                 )
             case .targetUnavailable:
                 return String(localized: "Текст не попал в поле ввода. Он сохранён в истории.", locale: locale)
             case .clipboardWriteFailed:
-                return String(localized: "Не удалось записать текст в буфер обмена. Текст сохранён в истории.", locale: locale)
+                return String(
+                    localized: "Не удалось записать текст в буфер обмена. Текст сохранён в истории.", locale: locale)
             }
         }
     }
@@ -89,7 +91,8 @@ enum TextPaster {
             // прежнее содержимое не восстанавливается: человек вставит его
             // своей настоящей клавишей.
             let written = copyForManualPaste(text)
-            logger.notice("Paste refused: secure input is active, text left in the clipboard \(written, privacy: .public)")
+            logger.notice(
+                "Paste refused: secure input is active, text left in the clipboard \(written, privacy: .public)")
             throw written ? PasteFailure.secureInputActive : PasteFailure.clipboardWriteFailed
         }
         let revision = GlobalHotkey.shared.foreignInputRevision
@@ -129,12 +132,15 @@ enum TextPaster {
             // сомнение отменяет только Enter: ⌘V уже ушёл, и предложить
             // вставить текст вручную значило бы получить его дважды, когда
             // AX-дерево Chromium просто не успело обновиться.
-            let landed = try await Self.waitForPaste(text, in: target, occurrencesBefore: occurrencesBefore, revision: revision)
+            let landed = try await Self.waitForPaste(
+                text, in: target, occurrencesBefore: occurrencesBefore, revision: revision)
             if landed,
-               revision == GlobalHotkey.shared.foreignInputRevision,
-               target.isCurrent,
-               targetApp == nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
-               !LiveTyper.isSecureInputActive {
+                revision == GlobalHotkey.shared.foreignInputRevision,
+                target.isCurrent,
+                targetApp == nil
+                    || NSWorkspace.shared.frontmostApplication?.processIdentifier == targetApp?.processIdentifier,
+                !LiveTyper.isSecureInputActive
+            {
                 sendReturn()
             } else {
                 logger.notice("Auto-send skipped: the paste is not confirmed in the same field")
@@ -156,7 +162,8 @@ enum TextPaster {
         while true {
             if pasteLanded(text, in: target, occurrencesBefore: occurrencesBefore) { return true }
             guard waited < pasteConfirmTimeout,
-                  revision == GlobalHotkey.shared.foreignInputRevision else { return false }
+                revision == GlobalHotkey.shared.foreignInputRevision
+            else { return false }
             try await Task.sleep(nanoseconds: pasteConfirmPollInterval)
             waited += pasteConfirmPollInterval
         }

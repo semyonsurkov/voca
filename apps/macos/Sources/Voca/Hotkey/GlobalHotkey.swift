@@ -1,6 +1,6 @@
-import CoreGraphics
-import Carbon
 import AppKit
+import Carbon
+import CoreGraphics
 import os
 
 /// Push-to-talk global hotkey using CGEvent tap.
@@ -147,7 +147,8 @@ final class GlobalHotkey: @unchecked Sendable {
         // Listen to keyDown + keyUp + flagsChanged
         // leftMouseDown is included only to notice the user clicking into a
         // field mid-dictation; it is never consumed.
-        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
+        let mask: CGEventMask =
+            (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
@@ -185,7 +186,9 @@ final class GlobalHotkey: @unchecked Sendable {
         // a tap that never actually delivers events (TCC identity edge
         // cases, see GlobalHotkey doc comment). Log the real enabled state
         // instead of trusting tapCreate's return value alone.
-        logger.info("GlobalHotkey started (modifier-only=\(self.triggerKeyCode == nil), tapEnabled=\(CGEvent.tapIsEnabled(tap: tap)))")
+        logger.info(
+            "GlobalHotkey started (modifier-only=\(self.triggerKeyCode == nil), tapEnabled=\(CGEvent.tapIsEnabled(tap: tap)))"
+        )
         startHealthCheck()
     }
 
@@ -258,7 +261,10 @@ final class GlobalHotkey: @unchecked Sendable {
             var misses = 0
             while !Task.isCancelled {
                 guard !Task.isCancelled, let self else { return }
-                guard self.isHeld else { self.releaseMonitor = nil; return }
+                guard self.isHeld else {
+                    self.releaseMonitor = nil
+                    return
+                }
                 guard self.isWithinSyntheticInput else {
                     // Окно печати закрылось без подтверждённого отпускания —
                     // дальше снова доверяем обычным событиям flagsChanged.
@@ -290,7 +296,7 @@ final class GlobalHotkey: @unchecked Sendable {
             (.maskControl, CGKeyCode(kVK_Control), CGKeyCode(kVK_RightControl)),
             (.maskAlternate, CGKeyCode(kVK_Option), CGKeyCode(kVK_RightOption)),
             (.maskShift, CGKeyCode(kVK_Shift), CGKeyCode(kVK_RightShift)),
-            (.maskCommand, CGKeyCode(kVK_Command), CGKeyCode(kVK_RightCommand))
+            (.maskCommand, CGKeyCode(kVK_Command), CGKeyCode(kVK_RightCommand)),
         ]
         for (flag, left, right) in pairs where modifierFlags.contains(flag) {
             let leftHeld = keyState(left)
@@ -389,14 +395,14 @@ final class GlobalHotkey: @unchecked Sendable {
 
     // Device-dependent modifier bits (IOLLEvent NX_DEVICE*KEYMASK).
     private enum DeviceMask {
-        static let lctrl: UInt64  = 0x00000001
-        static let lshift: UInt64 = 0x00000002
-        static let rshift: UInt64 = 0x00000004
-        static let lcmd: UInt64   = 0x00000008
-        static let rcmd: UInt64   = 0x00000010
-        static let lalt: UInt64   = 0x00000020
-        static let ralt: UInt64   = 0x00000040
-        static let rctrl: UInt64  = 0x00002000
+        static let lctrl: UInt64 = 0x0000_0001
+        static let lshift: UInt64 = 0x0000_0002
+        static let rshift: UInt64 = 0x0000_0004
+        static let lcmd: UInt64 = 0x0000_0008
+        static let rcmd: UInt64 = 0x0000_0010
+        static let lalt: UInt64 = 0x0000_0020
+        static let ralt: UInt64 = 0x0000_0040
+        static let rctrl: UInt64 = 0x0000_2000
         static let all: UInt64 = lctrl | lshift | rshift | lcmd | rcmd | lalt | ralt | rctrl
     }
     /// All eight left/right device-modifier bits — isolates the side bits.
@@ -538,28 +544,30 @@ final class GlobalHotkey: @unchecked Sendable {
                 escapeArmed = false
                 Task { @MainActor in self.onCancel?() }
                 logger.notice("Hotkey CANCEL (escape)")
-                return nil   // consume — don't leak Esc into the frontmost app
+                return nil  // consume — don't leak Esc into the frontmost app
             }
             // Optional history-toggle combo — fires once per press (ignores
             // auto-repeat) and requires an exact modifier match.
             if let hKey = historyTriggerKeyCode, !historyModifierFlags.isEmpty,
-               pressedKeyCode == hKey,
-               event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                pressedKeyCode == hKey,
+                event.getIntegerValueField(.keyboardEventAutorepeat) == 0
+            {
                 let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
                 if event.flags.intersection(relevant) == historyModifierFlags.intersection(relevant) {
                     Task { @MainActor in self.onHistoryToggle?() }
                     logger.notice("Hotkey history toggle")
-                    return nil   // consume
+                    return nil  // consume
                 }
             }
             if let pKey = pasteLastTriggerKeyCode, !pasteLastModifierFlags.isEmpty,
-               pressedKeyCode == pKey,
-               event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                pressedKeyCode == pKey,
+                event.getIntegerValueField(.keyboardEventAutorepeat) == 0
+            {
                 let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskAlternate, .maskShift]
                 if event.flags.intersection(relevant) == pasteLastModifierFlags.intersection(relevant) {
                     Task { @MainActor in self.onPasteLast?() }
                     logger.notice("Hotkey paste last")
-                    return nil   // consume
+                    return nil  // consume
                 }
             }
             // Fn с другой клавишей это системное сочетание, а не диктовка:
@@ -582,7 +590,7 @@ final class GlobalHotkey: @unchecked Sendable {
             isHeld = true
             Task { @MainActor in self.onKeyDown?() }
             logger.notice("Hotkey START (key combo)")
-            return nil   // consume event
+            return nil  // consume event
 
         case .keyUp:
             guard let keyCode = triggerKeyCode else {
@@ -596,7 +604,7 @@ final class GlobalHotkey: @unchecked Sendable {
             isHeld = false
             Task { @MainActor in self.onKeyUp?() }
             logger.notice("Hotkey STOP (key combo)")
-            return nil   // consume event
+            return nil  // consume event
 
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // macOS disables a tap that's slow to respond (or via user
@@ -604,7 +612,8 @@ final class GlobalHotkey: @unchecked Sendable {
             // hotkey silently stops responding until the app restarts.
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
-                logger.notice("Hotkey tap disabled by system (\(String(describing: type), privacy: .public)), re-enabled")
+                logger.notice(
+                    "Hotkey tap disabled by system (\(String(describing: type), privacy: .public)), re-enabled")
             }
             // Отключение перехватчика съедает отпускание клавиш, если оно
             // случилось в это время. Без сброса приложение остаётся уверенным,
@@ -627,7 +636,7 @@ final class GlobalHotkey: @unchecked Sendable {
     // MARK: - Hotkey configuration
 
     struct HotkeyConfig: Codable {
-        var key: String = ""    // "" = modifier-only mode
+        var key: String = ""  // "" = modifier-only mode
         var ctrl: Bool = false
         var meta: Bool = false
         var alt: Bool = false
@@ -671,8 +680,9 @@ final class GlobalHotkey: @unchecked Sendable {
         /// Сохранённая настройка; `nil` при битой или пустой, тогда действует умолчание.
         static func decode(json: String) -> HotkeyConfig? {
             guard let data = json.data(using: .utf8),
-                  let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
-                  !config.isEmpty else { return nil }
+                let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+                !config.isEmpty
+            else { return nil }
             return config
         }
 
@@ -687,8 +697,9 @@ final class GlobalHotkey: @unchecked Sendable {
     /// the current (default ⌃⌥ modifier-only) configuration.
     func applyConfigJSON(_ json: String) {
         guard let data = json.data(using: .utf8),
-              let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
-              !config.isEmpty else {
+            let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+            !config.isEmpty
+        else {
             logger.warning("GlobalHotkey: некорректный или пустой JSON конфига — оставлен дефолт ⌃⌥")
             return
         }
@@ -703,15 +714,18 @@ final class GlobalHotkey: @unchecked Sendable {
         requiredDeviceMask = Self.deviceMask(
             ctrl: config.ctrl, meta: config.meta, alt: config.alt, shift: config.shift, side: requiredSide
         )
-        logger.info("Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt) fn=\(config.fn) side=\(config.side)")
+        logger.info(
+            "Hotkey reconfigured: key=\(config.key) ctrl=\(config.ctrl) meta=\(config.meta) alt=\(config.alt) fn=\(config.fn) side=\(config.side)"
+        )
     }
 
     /// Сочетание «Вставить последнюю»; пустая или битая настройка его выключает.
     func applyPasteLastConfigJSON(_ json: String) {
         guard let config = HotkeyConfig.decode(json: json),
-              !config.key.isEmpty,
-              let keyCode = keyCodeForString(config.key),
-              config.ctrl || config.meta || config.alt || config.shift else {
+            !config.key.isEmpty,
+            let keyCode = keyCodeForString(config.key),
+            config.ctrl || config.meta || config.alt || config.shift
+        else {
             pasteLastTriggerKeyCode = nil
             pasteLastModifierFlags = []
             logger.info("Paste-last hotkey disabled")
@@ -726,10 +740,11 @@ final class GlobalHotkey: @unchecked Sendable {
     /// JSON or a modifier-only combo disables it — history needs a real key.
     func applyHistoryConfigJSON(_ json: String) {
         guard let data = json.data(using: .utf8),
-              let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
-              !config.key.isEmpty,
-              let keyCode = keyCodeForString(config.key),
-              config.ctrl || config.meta || config.alt || config.shift else {
+            let config = try? JSONDecoder().decode(HotkeyConfig.self, from: data),
+            !config.key.isEmpty,
+            let keyCode = keyCodeForString(config.key),
+            config.ctrl || config.meta || config.alt || config.shift
+        else {
             historyTriggerKeyCode = nil
             historyModifierFlags = []
             logger.info("History hotkey disabled")

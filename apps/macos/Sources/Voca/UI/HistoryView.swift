@@ -1,6 +1,6 @@
-import SwiftUI
-import SwiftData
 import AppKit
+import SwiftData
+import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - Filter
@@ -14,9 +14,9 @@ private enum TimeFilter: String, CaseIterable {
     func cutoff(now: Date = Date()) -> Date? {
         let cal = Calendar.current
         switch self {
-        case .all:   return nil
+        case .all: return nil
         case .today: return cal.startOfDay(for: now)
-        case .week:  return cal.date(byAdding: .day, value: -7, to: now)
+        case .week: return cal.date(byAdding: .day, value: -7, to: now)
         case .month: return cal.date(byAdding: .month, value: -1, to: now)
         }
     }
@@ -64,10 +64,13 @@ struct HistoryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("История")
-        .alert("Удалить запись?", isPresented: Binding(
-            get: { toDelete != nil },
-            set: { if !$0 { toDelete = nil } }
-        )) {
+        .alert(
+            "Удалить запись?",
+            isPresented: Binding(
+                get: { toDelete != nil },
+                set: { if !$0 { toDelete = nil } }
+            )
+        ) {
             Button("Удалить", role: .destructive) {
                 if let entry = toDelete {
                     modelContext.delete(entry)
@@ -86,10 +89,13 @@ struct HistoryView: View {
         } message: {
             Text("Все \(entries.count) записей будут удалены с диска навсегда. Отменить это нельзя.")
         }
-        .alert("Не удалось выгрузить историю", isPresented: Binding(
-            get: { exportError != nil },
-            set: { if !$0 { exportError = nil } }
-        )) {
+        .alert(
+            "Не удалось выгрузить историю",
+            isPresented: Binding(
+                get: { exportError != nil },
+                set: { if !$0 { exportError = nil } }
+            )
+        ) {
             Button("Понятно", role: .cancel) { exportError = nil }
         } message: {
             Text(exportError ?? "")
@@ -104,7 +110,9 @@ struct HistoryView: View {
                 TextField("Поиск в истории", text: $search)
                     .textFieldStyle(.plain)
                 if !search.isEmpty {
-                    Button { search = "" } label: {
+                    Button {
+                        search = ""
+                    } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
@@ -221,12 +229,14 @@ struct HistoryView: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label(search.isEmpty ? "История пуста" : "Ничего не найдено",
-                  systemImage: search.isEmpty ? "clock" : "magnifyingglass")
+            Label(
+                search.isEmpty ? "История пуста" : "Ничего не найдено",
+                systemImage: search.isEmpty ? "clock" : "magnifyingglass")
         } description: {
-            Text(search.isEmpty
-                 ? "Начните диктовку — распознанный текст появится здесь."
-                 : "Измените запрос или выберите другой период.")
+            Text(
+                search.isEmpty
+                    ? "Начните диктовку — распознанный текст появится здесь."
+                    : "Измените запрос или выберите другой период.")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -443,12 +453,17 @@ private struct HistoryCard: View {
 
 // MARK: - Formatters (static, allocated once)
 
-private extension HistoryView {
-    static let timeFmt: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
+extension HistoryView {
+    fileprivate static let timeFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
     }()
-    static let dateFmt: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "d MMM"; f.locale = Locale(identifier: "ru_RU"); return f
+    fileprivate static let dateFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "d MMM"
+        f.locale = Locale(identifier: "ru_RU")
+        return f
     }()
 }
 

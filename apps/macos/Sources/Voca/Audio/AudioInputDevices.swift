@@ -72,14 +72,16 @@ enum AudioInputDevices {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        guard AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            0,
-            nil,
-            &size,
-            &deviceID
-        ) == noErr, deviceID != kAudioObjectUnknown else { return nil }
+        guard
+            AudioObjectGetPropertyData(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                0,
+                nil,
+                &size,
+                &deviceID
+            ) == noErr, deviceID != kAudioObjectUnknown
+        else { return nil }
         return deviceID
     }
 
@@ -96,26 +98,30 @@ enum AudioInputDevices {
             mElement: kAudioObjectPropertyElementMain
         )
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            0,
-            nil,
-            &size
-        ) == noErr else { return [] }
+        guard
+            AudioObjectGetPropertyDataSize(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                0,
+                nil,
+                &size
+            ) == noErr
+        else { return [] }
 
         let count = Int(size) / MemoryLayout<AudioDeviceID>.size
         guard count > 0 else { return [] }
 
         var devices = [AudioDeviceID](repeating: AudioDeviceID(kAudioObjectUnknown), count: count)
-        guard AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            0,
-            nil,
-            &size,
-            &devices
-        ) == noErr else { return [] }
+        guard
+            AudioObjectGetPropertyData(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                0,
+                nil,
+                &size,
+                &devices
+            ) == noErr
+        else { return [] }
         return devices
     }
 

@@ -52,7 +52,8 @@ final class AudioRecordingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         try RecordingResult.wavData(from: samples).write(to: url)
         let audio = try AVAudioFile(forReading: url)
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(samples.count)))
+        let buffer = try XCTUnwrap(
+            AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(samples.count)))
         try audio.read(into: buffer)
         XCTAssertEqual(audio.processingFormat.sampleRate, 16_000)
         XCTAssertEqual(buffer.frameLength, AVAudioFrameCount(samples.count))
@@ -71,12 +72,13 @@ final class AudioRecordingTests: XCTestCase {
     }
 
     func testResamplerConverts48kHzAudioTo16kHzMono() throws {
-        let sourceFormat = try XCTUnwrap(AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 48_000,
-            channels: 1,
-            interleaved: false
-        ))
+        let sourceFormat = try XCTUnwrap(
+            AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: 48_000,
+                channels: 1,
+                interleaved: false
+            ))
         let frameCount: AVAudioFrameCount = 4_800
         let source = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: frameCount))
         source.frameLength = frameCount

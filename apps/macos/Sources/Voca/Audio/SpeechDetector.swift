@@ -74,7 +74,10 @@ final class SpeechDetector {
     /// достаточная суммарная длительность. Одной доли мало по причине, описанной
     /// у `minVoicedSeconds`.
     private func evaluate(sampleRate: Int) {
-        guard totalFrames >= 10 else { hasSpeech = false; return }
+        guard totalFrames >= 10 else {
+            hasSpeech = false
+            return
+        }
         let ratio = Float(voicedFrames) / Float(totalFrames)
         let voicedSeconds = Float(voicedFrames * frameSize) / Float(sampleRate)
         hasSpeech = ratio >= minVoicedFrameRatio || voicedSeconds >= minVoicedSeconds

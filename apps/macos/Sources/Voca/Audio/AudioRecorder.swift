@@ -63,7 +63,9 @@ final class AudioRecorder {
         // Отброшенная запись должна объясняться числами: раньше в журнал уходило
         // только «Речь не обнаружена», и отличить тихий микрофон от неверного
         // порога было нечем.
-        logger.notice("Speech check: \(analysed.0.hasSpeech ? "speech" : "silence", privacy: .public), \(analysed.1, privacy: .public)")
+        logger.notice(
+            "Speech check: \(analysed.0.hasSpeech ? "speech" : "silence", privacy: .public), \(analysed.1, privacy: .public)"
+        )
         return analysed.0
     }
 

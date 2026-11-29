@@ -9,10 +9,10 @@ struct VocaLogo: View {
             .resizable()
             .interpolation(.high)
             .scaledToFit()
-        .frame(width: size, height: size)
-        .compositingGroup()
-        .shadow(color: VocaTheme.accent.opacity(size > 30 ? 0.22 : 0), radius: size * 0.12, y: size * 0.05)
-        .accessibilityHidden(true)
+            .frame(width: size, height: size)
+            .compositingGroup()
+            .shadow(color: VocaTheme.accent.opacity(size > 30 ? 0.22 : 0), radius: size * 0.12, y: size * 0.05)
+            .accessibilityHidden(true)
     }
 }
 

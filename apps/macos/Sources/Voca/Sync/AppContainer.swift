@@ -91,8 +91,9 @@ enum AppContainer {
     private static func adoptLegacyStoreIfNeeded() {
         let fm = FileManager.default
         guard fm.fileExists(atPath: legacyStoreURL.path),
-              !fm.fileExists(atPath: storeURL.path),
-              legacyStoreBelongsToVoca() else { return }
+            !fm.fileExists(atPath: storeURL.path),
+            legacyStoreBelongsToVoca()
+        else { return }
 
         for suffix in sqliteSidecarSuffixes {
             let source = URL(fileURLWithPath: legacyStoreURL.path + suffix)
@@ -101,7 +102,8 @@ enum AppContainer {
             do {
                 try fm.moveItem(at: source, to: destination)
             } catch {
-                logger.error("Failed to move \(source.lastPathComponent, privacy: .public): \(error.localizedDescription)")
+                logger.error(
+                    "Failed to move \(source.lastPathComponent, privacy: .public): \(error.localizedDescription)")
             }
         }
         logger.notice("History store adopted from the shared Application Support location")
@@ -152,7 +154,9 @@ enum AppContainer {
         do {
             try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
         } catch {
-            logger.error("Failed to set permissions on \(url.lastPathComponent, privacy: .public): \(error.localizedDescription)")
+            logger.error(
+                "Failed to set permissions on \(url.lastPathComponent, privacy: .public): \(error.localizedDescription)"
+            )
         }
     }
 }

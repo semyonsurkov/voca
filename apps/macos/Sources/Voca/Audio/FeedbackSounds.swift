@@ -25,7 +25,7 @@ final class FeedbackSounds {
         // reads as "starting", a soft falling one as "closing", matching the
         // gentle confirm/dismiss chimes in Wispr Flow-style dictation apps.
         startData = Self.synthesizeChime(notes: [(587, 0), (784, 0.055)], noteDuration: 0.11)
-        stopData  = Self.synthesizeChime(notes: [(784, 0), (523, 0.06)], noteDuration: 0.13)
+        stopData = Self.synthesizeChime(notes: [(784, 0), (523, 0.06)], noteDuration: 0.13)
     }
 
     /// Проигрывает стартовый сигнал и сразу возвращает, сколько секунд записи
@@ -119,11 +119,19 @@ final class FeedbackSounds {
         let dataSize = samples.count * blockAlign
         func le<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
 
-        data.append(contentsOf: "RIFF".utf8); le(UInt32(36 + dataSize))
+        data.append(contentsOf: "RIFF".utf8)
+        le(UInt32(36 + dataSize))
         data.append(contentsOf: "WAVE".utf8)
-        data.append(contentsOf: "fmt ".utf8); le(UInt32(16)); le(UInt16(1)); le(UInt16(channels))
-        le(UInt32(sampleRate)); le(UInt32(sampleRate * blockAlign)); le(UInt16(blockAlign)); le(UInt16(16))
-        data.append(contentsOf: "data".utf8); le(UInt32(dataSize))
+        data.append(contentsOf: "fmt ".utf8)
+        le(UInt32(16))
+        le(UInt16(1))
+        le(UInt16(channels))
+        le(UInt32(sampleRate))
+        le(UInt32(sampleRate * blockAlign))
+        le(UInt16(blockAlign))
+        le(UInt16(16))
+        data.append(contentsOf: "data".utf8)
+        le(UInt32(dataSize))
         for s in samples {
             le(s)
             le(s)

@@ -28,7 +28,7 @@ final class Preferences: ObservableObject {
 
     // MARK: - App
     @AppStorage("launch_at_login") var launchAtLogin: Bool = false
-    @AppStorage("show_flow_bar_always") var showFlowBarAlways: Bool = true   // always visible (Wispr Flow style)
+    @AppStorage("show_flow_bar_always") var showFlowBarAlways: Bool = true  // always visible (Wispr Flow style)
     @AppStorage("show_app_in_taskbar") var showAppInTaskbar: Bool = true
 
     // MARK: - Sound

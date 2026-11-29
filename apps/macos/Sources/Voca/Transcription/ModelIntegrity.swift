@@ -77,9 +77,9 @@ enum ModelIntegrity {
     /// scripts/model-manifest.sh.
     private static var bootstrapAllowed: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["VOCA_MODEL_MANIFEST_BOOTSTRAP"] == "1"
+            ProcessInfo.processInfo.environment["VOCA_MODEL_MANIFEST_BOOTSTRAP"] == "1"
         #else
-        false
+            false
         #endif
     }
 
@@ -91,7 +91,8 @@ enum ModelIntegrity {
             return .verified
         case .failure(let reason):
             if bootstrapAllowed {
-                logger.notice("Manifest bootstrap: skipping availability check for \(model.manifestName, privacy: .public)")
+                logger.notice(
+                    "Manifest bootstrap: skipping availability check for \(model.manifestName, privacy: .public)")
                 return .verified
             }
             return .manifestUnavailable(reason)
@@ -137,7 +138,8 @@ enum ModelIntegrity {
         }
         guard modelDirectory.path.hasSuffix(manifest.directory) else {
             if bootstrapAllowed {
-                logger.notice("Manifest bootstrap: directory mismatch accepted for \(model.manifestName, privacy: .public)")
+                logger.notice(
+                    "Manifest bootstrap: directory mismatch accepted for \(model.manifestName, privacy: .public)")
                 return .verified
             }
             return .manifestUnavailable("манифест снят с другой модели: \(manifest.model)")
@@ -174,10 +176,12 @@ enum ModelIntegrity {
     /// Файлы в каталоге модели, которых нет в манифесте. Точечные служебные
     /// пропускаются: их не кладёт ни модель, ни приложение.
     private static func unexpectedFiles(in directory: URL, manifest: Manifest) -> [String] {
-        guard let enumerator = FileManager.default.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey]
-        ) else { return [] }
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey]
+            )
+        else { return [] }
 
         var unexpected: [String] = []
         let base = directory.standardizedFileURL.path
@@ -186,7 +190,9 @@ enum ModelIntegrity {
             let path = url.standardizedFileURL.path
             guard path.hasPrefix(base) else { continue }
             let relative = String(path.dropFirst(base.count).drop(while: { $0 == "/" }))
-            guard !relative.isEmpty, !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { continue }
+            guard !relative.isEmpty, !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else {
+                continue
+            }
             if manifest.files[relative] == nil { unexpected.append(relative) }
         }
         return unexpected
@@ -203,7 +209,8 @@ enum ModelIntegrity {
             return .failure("файл контрольных сумм отсутствует в сборке")
         }
         guard let data = try? Data(contentsOf: url),
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else {
+            let manifest = try? JSONDecoder().decode(Manifest.self, from: data)
+        else {
             return .failure("файл контрольных сумм не читается")
         }
         guard manifest.algorithm == "sha256" else {

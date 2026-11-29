@@ -21,7 +21,7 @@ final class MediaPlaybackController {
         let runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let candidates = [
             (bundleIdentifier: "com.spotify.client", name: "Spotify"),
-            (bundleIdentifier: "com.apple.Music", name: "Music")
+            (bundleIdentifier: "com.apple.Music", name: "Music"),
         ].filter { runningBundleIDs.contains($0.bundleIdentifier) }.map(\.name)
 
         let players = await Task.detached(priority: .userInitiated) {
@@ -75,14 +75,14 @@ final class MediaPlaybackController {
     nonisolated private static func pausePlayingMediaSync(_ candidates: [String]) -> [String] {
         candidates.filter { player in
             let script = """
-            tell application "\(player)"
-                if player state is playing then
-                    pause
-                    return "paused"
-                end if
-            end tell
-            return "not playing"
-            """
+                tell application "\(player)"
+                    if player state is playing then
+                        pause
+                        return "paused"
+                    end if
+                end tell
+                return "not playing"
+                """
             return runAppleScriptSync(script) == "paused"
         }
     }

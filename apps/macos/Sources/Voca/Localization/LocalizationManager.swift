@@ -38,13 +38,16 @@ final class LocalizationManager: ObservableObject {
     private nonisolated(unsafe) static var storedLanguage = AppLanguage.ru
 
     private static func storeCurrentLanguage(_ lang: AppLanguage) {
-        lock.lock(); storedLanguage = lang; lock.unlock()
+        lock.lock()
+        storedLanguage = lang
+        lock.unlock()
     }
 
     /// Safe to call from any thread/actor — the locale currently active for
     /// the interface, for model/error code that runs off the main actor.
     nonisolated static var currentLocale: Locale {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         return Locale(identifier: storedLanguage.rawValue)
     }
 }

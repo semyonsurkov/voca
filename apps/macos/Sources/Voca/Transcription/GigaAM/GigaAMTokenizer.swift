@@ -58,7 +58,8 @@ struct GigaAMTokenizer: Sendable {
     func decode(_ ids: [Int]) -> String {
         var text = ""
         for id in ids where id >= 0 && id < pieces.count { text += pieces[id] }
-        return text
+        return
+            text
             .replacingOccurrences(of: "\u{2581}", with: " ")
             .trimmingCharacters(in: .whitespaces)
     }

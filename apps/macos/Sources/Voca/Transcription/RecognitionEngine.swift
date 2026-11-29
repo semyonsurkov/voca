@@ -1,7 +1,7 @@
 import AudioCommon
+import Foundation
 @preconcurrency import ParakeetASR
 @preconcurrency import Qwen3ASR
-import Foundation
 import os
 
 actor RecognitionEngine {
@@ -13,7 +13,8 @@ actor RecognitionEngine {
 
     /// `offline` грузит модель speech-swift из кэша без запроса к HuggingFace,
     /// его передают, когда все файлы манифеста уже на диске.
-    func load(_ candidate: RecognitionModel, offline: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
+    func load(_ candidate: RecognitionModel, offline: Bool, progress: @escaping @Sendable (Double) -> Void) async throws
+    {
         switch candidate {
         case .parakeetV3:
             model = try await ParakeetASRModel.fromPretrained(
@@ -101,7 +102,9 @@ actor RecognitionEngine {
         // notice, а не info: info в журнал не сохраняется, а эти числа нужны,
         // чтобы сравнивать модели по фактическим прогонам, а не по обещаниям.
         let rtf = duration > 0 ? elapsed / duration : 0
-        logger.notice("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))")
+        logger.notice(
+            "\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))"
+        )
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TranscriptionError.silentRecording }
@@ -110,7 +113,8 @@ actor RecognitionEngine {
         // вместо расшифровки, и отдать её в чужое поле ввода хуже, чем
         // сказать, что речи не слышно.
         if let context = candidate.contextPrompt(terms: terms),
-           Self.looksLikeEcho(of: context, in: trimmed) {
+            Self.looksLikeEcho(of: context, in: trimmed)
+        {
             logger.error("Model echoed the context hint instead of transcribing")
             throw TranscriptionError.silentRecording
         }
@@ -140,7 +144,9 @@ actor RecognitionEngine {
         let elapsed = CFAbsoluteTimeGetCurrent() - started
         let duration = Double(samples.count) / Double(AudioFormat.sampleRate)
         let rtf = duration > 0 ? elapsed / duration : 0
-        logger.notice("\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))")
+        logger.notice(
+            "\(candidate.rawValue, privacy: .public): \(elapsed, format: .fixed(precision: 2))s на \(duration, format: .fixed(precision: 2))s речи, RTF \(rtf, format: .fixed(precision: 3))"
+        )
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TranscriptionError.silentRecording }

@@ -1,0 +1,17 @@
+assert_lefthook_installed: true
+
+pre-commit:
+  jobs:
+    - name: swift-format
+      glob: "*.swift"
+      run: |
+        bash -eo pipefail -c '
+          for path do
+            git show ":$path" | xcrun swift-format lint --strict --assume-filename "$path" -
+          done
+        ' -- {staged_files}
+
+pre-push:
+  jobs:
+    - name: swift-format
+      run: xcrun swift-format lint --strict --recursive --parallel apps/macos/Sources apps/macos/Tests apps/macos/Tools

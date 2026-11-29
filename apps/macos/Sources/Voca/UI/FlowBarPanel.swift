@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 // MARK: - Panel sizes per state
 
@@ -89,9 +89,10 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
     private func restorePosition() {
         let stored = Preferences.shared.recordingOverlayPosition
         if let data = stored.data(using: .utf8),
-           let pos = try? JSONDecoder().decode(OverlayPosition.self, from: data),
-           let cx = pos.centerX, let y = pos.y,
-           let screen = NSScreen.main, screen.visibleFrame.contains(NSPoint(x: cx, y: y)) {
+            let pos = try? JSONDecoder().decode(OverlayPosition.self, from: data),
+            let cx = pos.centerX, let y = pos.y,
+            let screen = NSScreen.main, screen.visibleFrame.contains(NSPoint(x: cx, y: y))
+        {
             setFrameOrigin(NSPoint(x: cx - frame.width / 2, y: y))
         } else {
             // No saved position, or it falls outside the current screen
@@ -104,10 +105,11 @@ final class FlowBarPanel: NSPanel, NSWindowDelegate {
     private func placeAtBottomCenter() {
         guard let screen = NSScreen.main else { return }
         let work = screen.visibleFrame
-        setFrameOrigin(NSPoint(
-            x: work.midX - frame.width / 2,
-            y: work.minY + 24
-        ))
+        setFrameOrigin(
+            NSPoint(
+                x: work.midX - frame.width / 2,
+                y: work.minY + 24
+            ))
     }
 
     func savePosition() {

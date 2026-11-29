@@ -37,7 +37,7 @@ Parakeet, Qwen и GigaAM выбираются для диктовки, Nemotron 
 
 ## Рантайм GigaAM (вне speech-swift)
 
-`speech-swift` не экспортирует GigaAM, поэтому инференс для неё написан свой, поверх C API onnxruntime напрямую. Декодер, признаки и токенизатор перенесены из открытого проекта «Писарь» (см. `openspec/changes/add-gigaam-recognition/design.md`).
+`speech-swift` не экспортирует GigaAM, поэтому инференс для неё написан свой, поверх C API onnxruntime напрямую. Декодер, признаки и токенизатор перенесены из открытого проекта «Писарь» (см. `docs/adr/materials/add-gigaam-recognition/design.md`).
 
 | Компонент | Версия | Лицензия | Источник |
 |---|---|---|---|

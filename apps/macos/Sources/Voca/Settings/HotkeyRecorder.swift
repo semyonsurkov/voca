@@ -1,6 +1,6 @@
-import SwiftUI
 import AppKit
 import Carbon
+import SwiftUI
 
 /// Which hotkey a `HotkeyRecorder` edits. Dictation is push-to-talk (allows a
 /// modifier-only combo with left/right side); history is a deliberate key
@@ -174,15 +174,16 @@ struct HotkeyRecorder: View {
                 return nil
             }
             // Key combos are matched side-agnostically, so side stays "any".
-            commit(CapturedHotkey(
-                key: label,
-                ctrl: mods.contains(.control),
-                meta: mods.contains(.command),
-                alt: mods.contains(.option),
-                shift: mods.contains(.shift),
-                fn: false,
-                side: "any"
-            ))
+            commit(
+                CapturedHotkey(
+                    key: label,
+                    ctrl: mods.contains(.control),
+                    meta: mods.contains(.command),
+                    alt: mods.contains(.option),
+                    shift: mods.contains(.shift),
+                    fn: false,
+                    side: "any"
+                ))
             return nil
 
         case .flagsChanged:
@@ -200,17 +201,18 @@ struct HotkeyRecorder: View {
                     pendingKeyCodes = []
                     return event
                 }
-                commit(CapturedHotkey(
-                    key: "",
-                    ctrl: pendingModifiers.contains(.control),
-                    meta: pendingModifiers.contains(.command),
-                    alt: pendingModifiers.contains(.option),
-                    shift: pendingModifiers.contains(.shift),
-                    fn: pendingModifiers.contains(.function),
-                    // У Fn нет боковых вариантов, а боковое сравнение битов
-                    // её не видит и сработало бы от одного левого ⌃.
-                    side: pendingModifiers.contains(.function) ? "any" : side(from: pendingKeyCodes)
-                ))
+                commit(
+                    CapturedHotkey(
+                        key: "",
+                        ctrl: pendingModifiers.contains(.control),
+                        meta: pendingModifiers.contains(.command),
+                        alt: pendingModifiers.contains(.option),
+                        shift: pendingModifiers.contains(.shift),
+                        fn: pendingModifiers.contains(.function),
+                        // У Fn нет боковых вариантов, а боковое сравнение битов
+                        // её не видит и сработало бы от одного левого ⌃.
+                        side: pendingModifiers.contains(.function) ? "any" : side(from: pendingKeyCodes)
+                    ))
             }
             return event
 
@@ -231,7 +233,8 @@ struct HotkeyRecorder: View {
 
     private func commit(_ captured: CapturedHotkey) {
         guard let data = try? JSONEncoder().encode(captured),
-              let json = String(data: data, encoding: .utf8) else { return }
+            let json = String(data: data, encoding: .utf8)
+        else { return }
         binding.save(json)
         binding.apply(json)
         // GlobalHotkey.HotkeyConfig only has a decoding initializer — round
@@ -264,7 +267,7 @@ struct HotkeyRecorder: View {
     // MARK: - Modifier side keycodes
 
     private static let rightKeyCodes: Set<UInt16> = [54, 60, 61, 62]  // ⌘ ⇧ ⌥ ⌃ (right)
-    private static let leftKeyCodes: Set<UInt16> = [55, 56, 58, 59]   // ⌘ ⇧ ⌥ ⌃ (left)
+    private static let leftKeyCodes: Set<UInt16> = [55, 56, 58, 59]  // ⌘ ⇧ ⌥ ⌃ (left)
 
     // MARK: - Key code → label (mirrors GlobalHotkey's supported key set)
 

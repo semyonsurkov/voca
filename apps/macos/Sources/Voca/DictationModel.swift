@@ -1,7 +1,7 @@
-import Foundation
-import SwiftUI
 import AppKit
+import Foundation
 import SwiftData
+import SwiftUI
 import os
 
 /// Main orchestrator for the dictation flow.
@@ -133,7 +133,8 @@ final class DictationModel {
             queue: nil
         ) { [weak self] notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.bundleIdentifier != selfBundle else { return }
+                app.bundleIdentifier != selfBundle
+            else { return }
             Task { @MainActor [weak self] in self?.lastNonVocaApp = app }
         }
 
@@ -155,9 +156,9 @@ final class DictationModel {
     }
 
     deinit {
-        observers.forEach {
-            NotificationCenter.default.removeObserver($0)
-            NSWorkspace.shared.notificationCenter.removeObserver($0)
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
     }
 
@@ -174,9 +175,11 @@ final class DictationModel {
             let locale = LocalizationManager.currentLocale
             switch self {
             case .accessibility:
-                return String(localized: "Горячая клавиша не работает: нет доступа к Универсальному доступу.", locale: locale)
+                return String(
+                    localized: "Горячая клавиша не работает: нет доступа к Универсальному доступу.", locale: locale)
             case .inputMonitoring:
-                return String(localized: "Горячая клавиша не работает: нет доступа к Мониторингу ввода.", locale: locale)
+                return String(
+                    localized: "Горячая клавиша не работает: нет доступа к Мониторингу ввода.", locale: locale)
             }
         }
 
@@ -263,7 +266,9 @@ final class DictationModel {
         }
 
         guard state == .idle, !startInFlight else {
-            logger.notice("Start ignored: state \(self.state.logLabel, privacy: .public), start in flight \(self.startInFlight, privacy: .public)")
+            logger.notice(
+                "Start ignored: state \(self.state.logLabel, privacy: .public), start in flight \(self.startInFlight, privacy: .public)"
+            )
             return
         }
         startInFlight = true
@@ -278,7 +283,8 @@ final class DictationModel {
 
         let selfBundle = Bundle.main.bundleIdentifier
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == selfBundle,
-           let last = lastNonVocaApp {
+            let last = lastNonVocaApp
+        {
             capturedApp = ActiveApp.Info(
                 bundleIdentifier: last.bundleIdentifier,
                 localizedName: last.localizedName,
@@ -331,10 +337,13 @@ final class DictationModel {
                 logger.error("Dictation aborted: Accessibility not granted")
                 TextPaster.requestAccessibility()
                 await MediaPlaybackController.shared.resumePausedMedia()
-                setState(.error(message: String(
-                    localized: "Нет доступа к Accessibility — живой ввод недоступен. Разреши Voca в System Settings → Privacy → Accessibility.",
-                    locale: LocalizationManager.shared.locale
-                )))
+                setState(
+                    .error(
+                        message: String(
+                            localized:
+                                "Нет доступа к Accessibility — живой ввод недоступен. Разреши Voca в System Settings → Privacy → Accessibility.",
+                            locale: LocalizationManager.shared.locale
+                        )))
                 return
             }
             // Secure input (a password field has focus) silently swallows
@@ -453,7 +462,6 @@ final class DictationModel {
 
             await deliver(text, into: destination, autoSend: true)
 
-
         } catch let error as TranscriptionError {
             if !didFinishRecording {
                 FeedbackSounds.shared.playStop()
@@ -477,7 +485,11 @@ final class DictationModel {
     private func finishStreamingSession() async {
         stopTimer()
         setState(.transcribing)
-        defer { isStreamingSession = false; textTarget = nil; typedText = "" }
+        defer {
+            isStreamingSession = false
+            textTarget = nil
+            typedText = ""
+        }
 
         let (streamingText, samples) = await StreamingTranscriber.shared.finishSession()
         StreamingTranscriber.shared.onPartial = nil
@@ -499,10 +511,13 @@ final class DictationModel {
             // Пустой захват это отказ оборудования, а не короткая запись, и
             // молчать о нём нельзя: человек говорил, а в поле ничего не пришло.
             logger.error("Live capture produced no audio")
-            setState(.error(message: String(
-                localized: "Микрофон не передал звук. Проверьте устройство ввода в настройках звука и попробуйте ещё раз.",
-                locale: LocalizationManager.currentLocale
-            )))
+            setState(
+                .error(
+                    message: String(
+                        localized:
+                            "Микрофон не передал звук. Проверьте устройство ввода в настройках звука и попробуйте ещё раз.",
+                        locale: LocalizationManager.currentLocale
+                    )))
             return
         }
         guard duration >= 0.5 else {
@@ -553,7 +568,10 @@ final class DictationModel {
             // delete their work, so the transcript only goes to history.
             logger.notice("Live typing detached, field left untouched")
             typedText = ""
-            guard !text.isEmpty else { setState(.idle); return }
+            guard !text.isEmpty else {
+                setState(.idle)
+                return
+            }
             lastTranscript = text
             saveEntry(text: text, duration: duration)
             leaveForManualPaste(text)
@@ -581,7 +599,10 @@ final class DictationModel {
             // Поле остаётся как напечаталось, точный текст уходит в историю.
             logger.notice("Correction too large (\(editSize) of \(typedCount)), field left as typed")
         }
-        guard !text.isEmpty else { setState(.idle); return }
+        guard !text.isEmpty else {
+            setState(.idle)
+            return
+        }
 
         if prefs.autoSend, typedText == text {
             try? await Task.sleep(for: .milliseconds(80))
@@ -693,14 +714,15 @@ final class DictationModel {
     /// partials are dropped and the final text only goes to history.
     private var canEditLiveTarget: Bool {
         guard !typingDetached,
-              inputRevision == GlobalHotkey.shared.foreignInputRevision,
-              !LiveTyper.isSecureInputActive,
-              let textTarget else { return false }
+            inputRevision == GlobalHotkey.shared.foreignInputRevision,
+            !LiveTyper.isSecureInputActive,
+            let textTarget
+        else { return false }
         return typedText.isEmpty ? textTarget.hasOriginalSelection : textTarget.ownsInsertedText(typedText)
     }
 
     private func detachLiveTyping() {
-        guard (isStreamingSession || startInFlight), !typingDetached else { return }
+        guard isStreamingSession || startInFlight, !typingDetached else { return }
         typingDetached = true
         logger.notice("Live typing detached: the person took the field over")
     }
@@ -730,7 +752,10 @@ final class DictationModel {
 
     /// Escape during recording — discard audio, no transcription, no paste.
     func cancelRecording() async {
-        if startInFlight { startCancelled = true; return }
+        if startInFlight {
+            startCancelled = true
+            return
+        }
         guard state == .recording else { return }
         logger.notice("Dictation cancelled")
         logger.notice("Recording discarded")

@@ -18,14 +18,17 @@ struct FocusedTextTarget {
             return nil
         }
         let range = selection(in: element)
-        logger.debug("Target captured in \(app.localizedName ?? "app", privacy: .public), selection \(range?.location ?? -1)+\(range?.length ?? -1)")
+        logger.debug(
+            "Target captured in \(app.localizedName ?? "app", privacy: .public), selection \(range?.location ?? -1)+\(range?.length ?? -1)"
+        )
         return Self(processIdentifier: app.processIdentifier, element: element, initialSelection: range)
     }
 
     var isCurrent: Bool {
         let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard frontmost == processIdentifier else {
-            Self.logger.debug("Target check: frontmost pid \(frontmost ?? -1) differs from captured \(processIdentifier)")
+            Self.logger.debug(
+                "Target check: frontmost pid \(frontmost ?? -1) differs from captured \(processIdentifier)")
             return false
         }
         guard let focused = Self.focusedElement(in: processIdentifier) else {
@@ -58,7 +61,9 @@ struct FocusedTextTarget {
 
     private static func role(of element: AXUIElement) -> String? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success else { return nil }
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success else {
+            return nil
+        }
         return value as? String
     }
 
@@ -70,19 +75,23 @@ struct FocusedTextTarget {
         }
         let same = initialSelection.location == current.location && initialSelection.length == current.length
         if !same {
-            Self.logger.debug("Target check: caret moved from \(initialSelection.location)+\(initialSelection.length) to \(current.location)+\(current.length)")
+            Self.logger.debug(
+                "Target check: caret moved from \(initialSelection.location)+\(initialSelection.length) to \(current.location)+\(current.length)"
+            )
         }
         return same
     }
 
     func ownsInsertedText(_ text: String) -> Bool {
         guard isCurrent, let initialSelection, let selection = Self.selection(in: element),
-              selection.length == 0,
-              selection.location == initialSelection.location + text.utf16.count else { return false }
+            selection.length == 0,
+            selection.location == initialSelection.location + text.utf16.count
+        else { return false }
         guard !text.isEmpty else { return initialSelection.length == 0 }
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
-              let content = value as? String else { return false }
+            let content = value as? String
+        else { return false }
         let utf16 = Array(content.utf16)
         let start = initialSelection.location
         let end = start + text.utf16.count
@@ -109,7 +118,8 @@ struct FocusedTextTarget {
         guard needle.unicodeScalars.count >= Self.minLettersForOccurrenceCheck else { return nil }
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
-              let content = value as? String else { return nil }
+            let content = value as? String
+        else { return nil }
         let window = max(Self.minOccurrenceWindow, Self.occurrenceWindowPerChar * text.utf16.count)
         let tail = String(decoding: content.utf16.suffix(window), as: UTF16.self)
         return Self.lettersAndDigits(tail).components(separatedBy: needle).count - 1
@@ -126,7 +136,8 @@ struct FocusedTextTarget {
     private static func selection(in element: AXUIElement) -> CFRange? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+            let value, CFGetTypeID(value) == AXValueGetTypeID()
+        else { return nil }
         var range = CFRange()
         guard AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
         return range
@@ -146,7 +157,8 @@ struct FocusedTextTarget {
         enableManualAccessibility(application)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+            let value, CFGetTypeID(value) == AXUIElementGetTypeID()
+        else { return nil }
         return (value as! AXUIElement)
     }
 

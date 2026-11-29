@@ -166,7 +166,9 @@ final class MicCapture: NSObject, @unchecked Sendable {
 
     /// Открывает раздел настроек с доступом к микрофону.
     static func openMicrophoneSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else { return }
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else {
+            return
+        }
         NSWorkspace.shared.open(url)
     }
 
@@ -190,7 +192,9 @@ final class MicCapture: NSObject, @unchecked Sendable {
         // Тип устройства на macOS у всех одинаковый, поэтому признак встроенного
         // берётся по идентификатору. Само имя приватное: у гарнитуры оно обычно
         // содержит имя владельца, а .notice пишется на диск.
-        logger.notice("Capturing from \(device.localizedName, privacy: .private), built-in \(device.uniqueID == Self.builtInDeviceUID, privacy: .public)")
+        logger.notice(
+            "Capturing from \(device.localizedName, privacy: .private), built-in \(device.uniqueID == Self.builtInDeviceUID, privacy: .public)"
+        )
 
         let session = AVCaptureSession()
         session.beginConfiguration()
@@ -213,7 +217,7 @@ final class MicCapture: NSObject, @unchecked Sendable {
             AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true,
             AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false
+            AVLinearPCMIsNonInterleaved: false,
         ]
         output.setSampleBufferDelegate(self, queue: sampleQueue)
         guard session.canAddOutput(output) else {
@@ -248,7 +252,8 @@ final class MicCapture: NSObject, @unchecked Sendable {
         // устройство, которым может оказаться микрофон гарнитуры.
         let candidates = [microphoneUID, nil].map { AudioInputDevices.preferredCaptureDeviceUID(selected: $0) }
         if !silenceFallbackDone,
-           let device = candidates.lazy.compactMap({ $0 }).compactMap({ AVCaptureDevice(uniqueID: $0) }).first {
+            let device = candidates.lazy.compactMap({ $0 }).compactMap({ AVCaptureDevice(uniqueID: $0) }).first
+        {
             overrodeDevice = true
             return device
         }
@@ -337,9 +342,13 @@ final class MicCapture: NSObject, @unchecked Sendable {
             let locale = LocalizationManager.currentLocale
             switch self {
             case .noMicrophone:
-                return String(localized: "Микрофон не найден. Проверьте устройство ввода в настройках звука.", locale: locale)
+                return String(
+                    localized: "Микрофон не найден. Проверьте устройство ввода в настройках звука.", locale: locale)
             case .permissionDenied:
-                return String(localized: "Нет доступа к микрофону. Откройте «Конфиденциальность и безопасность» → «Микрофон» и включите Voca.", locale: locale)
+                return String(
+                    localized:
+                        "Нет доступа к микрофону. Откройте «Конфиденциальность и безопасность» → «Микрофон» и включите Voca.",
+                    locale: locale)
             case .deviceUnavailable(let name):
                 return String(localized: "Микрофон «\(name)» занят другим приложением или недоступен.", locale: locale)
             }
@@ -389,7 +398,8 @@ extension MicCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
     /// Только с `sampleQueue`.
     private func convert(_ sampleBuffer: CMSampleBuffer) -> [Float]? {
         guard let description = CMSampleBufferGetFormatDescription(sampleBuffer),
-              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee else { return nil }
+            let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee
+        else { return nil }
         let inputFormat = AVAudioFormat(cmAudioFormatDescription: description)
 
         if !loggedFormat {
@@ -402,7 +412,9 @@ extension MicCapture: AVCaptureAudioDataOutputSampleBufferDelegate {
                 \(asbd.mBitsPerChannel) bit, float \(isFloat)
                 """
             )
-            if asbd.mSampleRate != Double(targetSampleRate) || asbd.mChannelsPerFrame != 1 || !isFloat || asbd.mBitsPerChannel != 32 {
+            if asbd.mSampleRate != Double(targetSampleRate) || asbd.mChannelsPerFrame != 1 || !isFloat
+                || asbd.mBitsPerChannel != 32
+            {
                 logger.notice("Capture output differs from requested format; resampling")
             }
         }

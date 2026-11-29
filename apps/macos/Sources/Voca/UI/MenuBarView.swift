@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 struct MenuBarView: View {
     @Environment(DictationModel.self) private var dictation
@@ -55,7 +55,9 @@ struct MenuBarView: View {
                 Image(systemName: "arrow.up.right.square")
                     .foregroundStyle(openWindowHovered ? VocaTheme.textPrimary : .secondary)
                     .frame(width: 26, height: 26)
-                    .background(.quaternary.opacity(openWindowHovered ? 1 : 0), in: RoundedRectangle(cornerRadius: VocaTheme.radiusSM))
+                    .background(
+                        .quaternary.opacity(openWindowHovered ? 1 : 0),
+                        in: RoundedRectangle(cornerRadius: VocaTheme.radiusSM))
             }
             .buttonStyle(.plain)
             .onHover { openWindowHovered = $0 }
@@ -94,9 +96,13 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(dictation.isRecording ? "Остановить запись" : dictationButtonLabel)
                         .font(VocaTheme.fontBodyMedium)
-                    Text(dictation.isRecording ? dictation.timerDisplay : "Удерживайте \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey))")
-                        .font(VocaTheme.fontCaption)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        dictation.isRecording
+                            ? dictation.timerDisplay
+                            : "Удерживайте \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey))"
+                    )
+                    .font(VocaTheme.fontCaption)
+                    .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -105,10 +111,12 @@ struct MenuBarView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(CompactRecordButtonStyle(
-            isRecording: dictation.isRecording,
-            isHovered: recordHovered
-        ))
+        .buttonStyle(
+            CompactRecordButtonStyle(
+                isRecording: dictation.isRecording,
+                isHovered: recordHovered
+            )
+        )
         .disabled(dictation.isTranscribing)
         .onHover { recordHovered = $0 }
         .padding(VocaTheme.space3)
@@ -282,6 +290,8 @@ private struct CompactRecordButtonStyle: ButtonStyle {
             .foregroundStyle(VocaTheme.textPrimary)
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
             .opacity(isEnabled ? 1 : 0.48)
-            .animation(reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick), value: configuration.isPressed || isHovered)
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: VocaTheme.motionQuick),
+                value: configuration.isPressed || isHovered)
     }
 }

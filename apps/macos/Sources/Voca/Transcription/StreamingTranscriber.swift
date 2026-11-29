@@ -126,7 +126,9 @@ final class StreamingTranscriber: ObservableObject {
             // Пригодность манифеста выясняется до загрузки: через потоковую
             // модель идёт та же речь, что и через пакетную, поэтому она
             // проверяется тем же способом.
-            if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(for: ModelIntegrity.StreamingModel()) {
+            if case .manifestUnavailable(let reason) = ModelIntegrity.manifestAvailability(
+                for: ModelIntegrity.StreamingModel())
+            {
                 throw TranscriptionError.modelManifestUnavailable(reason)
             }
 

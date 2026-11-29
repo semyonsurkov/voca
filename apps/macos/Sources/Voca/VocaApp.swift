@@ -1,6 +1,6 @@
-import SwiftUI
-import SwiftData
 import AppKit
+import SwiftData
+import SwiftUI
 
 @main
 struct VocaApp: App {
@@ -170,10 +170,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let windowID = (notification.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let window = NSApp.windows.first(where: { ObjectIdentifier($0) == windowID }),
-                      Self.isAppWindow(window),
-                      window.occlusionState.contains(.visible),
-                      Preferences.shared.showAppInTaskbar,
-                      NSApp.activationPolicy() != .regular else { return }
+                    Self.isAppWindow(window),
+                    window.occlusionState.contains(.visible),
+                    Preferences.shared.showAppInTaskbar,
+                    NSApp.activationPolicy() != .regular
+                else { return }
                 NSApp.setActivationPolicy(.regular)
                 // Страховка, ещё не подтверждённая запуском: у активного
                 // приложения строка меню при смене политики может остаться
@@ -190,7 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let closingID = (notification.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let closing = NSApp.windows.first(where: { ObjectIdentifier($0) == closingID }),
-                      Self.isAppWindow(closing) else { return }
+                    Self.isAppWindow(closing)
+                else { return }
                 // На willClose закрываемое окно ещё видимо, поэтому оно
                 // исключается из проверки явно.
                 Self.syncDockPresence(excluding: closing)

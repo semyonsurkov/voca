@@ -2,7 +2,7 @@
 
 - Статус: принято
 - Дата: 2026-09-03
-- Контекст изменения: `openspec/changes/add-model-choice-with-qwen`
+- Контекст изменения: `docs/adr/0009-add-model-choice-with-qwen.md`
 
 ## Контекст
 

@@ -52,10 +52,11 @@ final class SpeechRecognizer: ObservableObject {
 
     nonisolated func installedSizeBytes(_ candidate: RecognitionModel) -> Int64? {
         guard let directory = try? cacheDirectory(for: candidate),
-              let enumerator = FileManager.default.enumerator(
+            let enumerator = FileManager.default.enumerator(
                 at: directory,
                 includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
-              ) else { return nil }
+            )
+        else { return nil }
         var total: Int64 = 0
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
@@ -148,7 +149,9 @@ final class SpeechRecognizer: ObservableObject {
         leadingTrimSeconds: TimeInterval = 0
     ) async throws -> String {
         let engine = try await pipeline(candidate)
-        return try await engine.transcribe(audioData: audioData, model: candidate, language: language, terms: terms, leadingTrimSeconds: leadingTrimSeconds)
+        return try await engine.transcribe(
+            audioData: audioData, model: candidate, language: language, terms: terms,
+            leadingTrimSeconds: leadingTrimSeconds)
     }
 
     // MARK: - Внутреннее
@@ -165,7 +168,8 @@ final class SpeechRecognizer: ObservableObject {
         await previous?.unload()
     }
 
-    private func pipeline(_ candidate: RecognitionModel, allowDownload: Bool = false) async throws -> RecognitionEngine {
+    private func pipeline(_ candidate: RecognitionModel, allowDownload: Bool = false) async throws -> RecognitionEngine
+    {
         if let model, loadedModel == candidate { return model }
         // Сюда попадаем либо когда модели нет, либо когда выбрана другая.
         // Во втором случае прежнюю надо выгрузить до загрузки новой.

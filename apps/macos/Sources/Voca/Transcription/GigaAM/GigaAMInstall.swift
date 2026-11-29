@@ -12,7 +12,8 @@ enum GigaAMInstall {
     /// Архив с весами. Версия закреплена ссылкой на конкретный релиз, потому
     /// что «последняя» ломала бы проверку контрольной суммы при каждом
     /// обновлении на той стороне.
-    static let archiveURL = URL(string: "https://github.com/moznoazachem/giga-pisar-cli/releases/download/v1.0/gigaam-v3-onnx-int8.tar.gz")!
+    static let archiveURL = URL(
+        string: "https://github.com/moznoazachem/giga-pisar-cli/releases/download/v1.0/gigaam-v3-onnx-int8.tar.gz")!
     /// Сумма архива целиком. Файлы внутри дополнительно сверяются с манифестом
     /// после распаковки.
     static let archiveSHA256 = "e5a75ab56ab6d3f3a70ab17dd1ce858fe8180597963839dc806014447483224c"
@@ -56,13 +57,16 @@ enum GigaAMInstall {
             // Человеку сумма не нужна, а чинится расхождение обновлением
             // archiveSHA256, поэтому фактическое значение идёт в журнал:
             // иначе его пришлось бы считать отдельной командой руками.
-            logger.error("сумма архива GigaAM не совпала: ожидалась \(archiveSHA256, privacy: .public), получена \(actual, privacy: .public)")
+            logger.error(
+                "сумма архива GigaAM не совпала: ожидалась \(archiveSHA256, privacy: .public), получена \(actual, privacy: .public)"
+            )
             // Не modelIntegrityFailed: его текст обещает, что модель удалена и
             // её надо загрузить заново, а здесь ничего не устанавливалось и
             // повторная загрузка даст тот же результат. Сумма закреплена в
             // коде, поэтому расхождение означает пересобранный релиз на той
             // стороне, и чинится оно обновлением archiveSHA256.
-            throw TranscriptionError.localModelUnavailable("скачанный архив GigaAM не совпал с ожидаемой суммой, установка не выполнена")
+            throw TranscriptionError.localModelUnavailable(
+                "скачанный архив GigaAM не совпал с ожидаемой суммой, установка не выполнена")
         }
 
         let unpacked = temporary.appendingPathComponent("unpacked", isDirectory: true)
@@ -72,9 +76,11 @@ enum GigaAMInstall {
         // Внутри архива один каталог верхнего уровня, но его имя относится
         // к сборке весов, а не к нашему устройству каталогов, поэтому берётся
         // не имя, а содержимое.
-        guard let inner = try FileManager.default
-            .contentsOfDirectory(at: unpacked, includingPropertiesForKeys: nil)
-            .first(where: { $0.hasDirectoryPath }) else {
+        guard
+            let inner = try FileManager.default
+                .contentsOfDirectory(at: unpacked, includingPropertiesForKeys: nil)
+                .first(where: { $0.hasDirectoryPath })
+        else {
             throw TranscriptionError.localModelUnavailable("в архиве GigaAM нет каталога с весами")
         }
 
@@ -91,7 +97,9 @@ enum GigaAMInstall {
     /// Архив весит больше двухсот мегабайт, поэтому качается сразу в файл.
     /// Ход загрузки приходит из делегата: без него единственная альтернатива
     /// это собирать архив в памяти целиком.
-    private static func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    private static func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Double) -> Void)
+        async throws
+    {
         let reporter = DownloadProgress(report: progress)
         let session = URLSession(configuration: .default, delegate: reporter, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -104,7 +112,8 @@ enum GigaAMInstall {
             // Файл уже лежит во временном каталоге и передан нам во владение:
             // на успешном пути он уезжает moveItem, здесь его убираем сами.
             try? FileManager.default.removeItem(at: temporary)
-            throw TranscriptionError.localModelUnavailable("не удалось скачать архив GigaAM: ответ \(http.statusCode) от \(url.host ?? "источника")")
+            throw TranscriptionError.localModelUnavailable(
+                "не удалось скачать архив GigaAM: ответ \(http.statusCode) от \(url.host ?? "источника")")
         }
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
@@ -121,12 +130,16 @@ enum GigaAMInstall {
             self.report = report
         }
 
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                        didFinishDownloadingTo location: URL) {}
+        func urlSession(
+            _ session: URLSession, downloadTask: URLSessionDownloadTask,
+            didFinishDownloadingTo location: URL
+        ) {}
 
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                        didWriteData: Int64, totalBytesWritten: Int64,
-                        totalBytesExpectedToWrite: Int64) {
+        func urlSession(
+            _ session: URLSession, downloadTask: URLSessionDownloadTask,
+            didWriteData: Int64, totalBytesWritten: Int64,
+            totalBytesExpectedToWrite: Int64
+        ) {
             guard totalBytesExpectedToWrite > 0 else { return }
             let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
             // Доклад раз в процент: чаще обновлять интерфейс незачем.
@@ -145,7 +158,8 @@ enum GigaAMInstall {
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw TranscriptionError.localModelUnavailable("архив GigaAM не распаковался (код \(process.terminationStatus))")
+            throw TranscriptionError.localModelUnavailable(
+                "архив GigaAM не распаковался (код \(process.terminationStatus))")
         }
     }
 }

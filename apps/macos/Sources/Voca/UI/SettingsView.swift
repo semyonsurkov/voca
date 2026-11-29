@@ -1,6 +1,6 @@
-import SwiftUI
-import SwiftData
 import AVFoundation
+import SwiftData
+import SwiftUI
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "Основные"
@@ -48,10 +48,13 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(VocaTheme.contentBackground)
-        .alert("Удалить записи старше срока?", isPresented: Binding(
-            get: { pendingRetention != nil },
-            set: { if !$0 { pendingRetention = nil } }
-        )) {
+        .alert(
+            "Удалить записи старше срока?",
+            isPresented: Binding(
+                get: { pendingRetention != nil },
+                set: { if !$0 { pendingRetention = nil } }
+            )
+        ) {
             Button("Удалить", role: .destructive) {
                 guard let retention = pendingRetention else { return }
                 prefs.historyRetention = retention
@@ -74,7 +77,9 @@ struct SettingsView: View {
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Nemotron Streaming занимает примерно \(ByteCountFormatter.string(fromByteCount: StreamingTranscriber.approximateSizeBytes, countStyle: .file)). Загрузка идёт из интернета один раз, дальше модель работает без сети.")
+            Text(
+                "Nemotron Streaming занимает примерно \(ByteCountFormatter.string(fromByteCount: StreamingTranscriber.approximateSizeBytes, countStyle: .file)). Загрузка идёт из интернета один раз, дальше модель работает без сети."
+            )
         }
         .navigationTitle("Настройки")
         .onAppear {
@@ -116,10 +121,13 @@ struct SettingsView: View {
             pageContainer(title: "Основные") {
                 settingsGroup {
                     settingRow("Язык интерфейса") {
-                        Picker("", selection: Binding(
-                            get: { l10n.language },
-                            set: { l10n.setLanguage($0) }
-                        )) {
+                        Picker(
+                            "",
+                            selection: Binding(
+                                get: { l10n.language },
+                                set: { l10n.setLanguage($0) }
+                            )
+                        ) {
                             ForEach(AppLanguage.allCases, id: \.self) { item in
                                 Text(item.displayName).tag(item)
                             }
@@ -149,7 +157,8 @@ struct SettingsView: View {
                                 Text(device.name).tag(device.uid)
                             }
                             if !prefs.microphoneUID.isEmpty,
-                               !inputDevices.contains(where: { $0.uid == prefs.microphoneUID }) {
+                                !inputDevices.contains(where: { $0.uid == prefs.microphoneUID })
+                            {
                                 Text("Не подключён").tag(prefs.microphoneUID)
                             }
                         }
@@ -206,7 +215,8 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .padding(14)
                     if GlobalHotkey.HotkeyConfig.decode(json: prefs.recordingHotkey)?.fn == true,
-                       let keyboardSettings = URL(string: Self.keyboardSettingsURL) {
+                        let keyboardSettings = URL(string: Self.keyboardSettingsURL)
+                    {
                         rowDivider
                         // Нажатие 🌐 macOS по умолчанию отдаёт эмодзи или своей
                         // диктовке, и они всплывали бы поверх каждой записи.
@@ -258,12 +268,14 @@ struct SettingsView: View {
                             .textFieldStyle(.roundedBorder)
                             .lineLimit(2...4)
                             .disabled(!termsWork)
-                        Text(termsWork
-                             ? "Через запятую"
-                             : "\(prefs.recognitionModel.displayName) не поддерживает термины")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            termsWork
+                                ? "Через запятую"
+                                : "\(prefs.recognitionModel.displayName) не поддерживает термины"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(14)
                 }

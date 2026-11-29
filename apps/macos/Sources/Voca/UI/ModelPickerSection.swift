@@ -27,10 +27,13 @@ struct ModelPickerSection: View {
             footer
         }
         .task { await refreshSizes() }
-        .alert("Загрузить модель?", isPresented: Binding(
-            get: { pendingDownload != nil },
-            set: { if !$0 { pendingDownload = nil } }
-        )) {
+        .alert(
+            "Загрузить модель?",
+            isPresented: Binding(
+                get: { pendingDownload != nil },
+                set: { if !$0 { pendingDownload = nil } }
+            )
+        ) {
             Button("Загрузить") {
                 guard let model = pendingDownload else { return }
                 pendingDownload = nil
@@ -46,10 +49,13 @@ struct ModelPickerSection: View {
         } message: {
             Text(downloadPrompt)
         }
-        .alert("Удалить модель?", isPresented: Binding(
-            get: { pendingDeletion != nil },
-            set: { if !$0 { pendingDeletion = nil } }
-        )) {
+        .alert(
+            "Удалить модель?",
+            isPresented: Binding(
+                get: { pendingDeletion != nil },
+                set: { if !$0 { pendingDeletion = nil } }
+            )
+        ) {
             Button("Удалить", role: .destructive) {
                 guard let model = pendingDeletion else { return }
                 pendingDeletion = nil
@@ -178,7 +184,8 @@ struct ModelPickerSection: View {
     }
 
     private func refreshSizes() async {
-        let (sizes, complete) = await Task.detached(priority: .utility) { () -> ([RecognitionModel: Int64], Set<RecognitionModel>) in
+        let (sizes, complete) = await Task.detached(priority: .utility) {
+            () -> ([RecognitionModel: Int64], Set<RecognitionModel>) in
             var sizes: [RecognitionModel: Int64] = [:]
             var complete: Set<RecognitionModel> = []
             for model in RecognitionModel.allCases {
@@ -207,14 +214,16 @@ struct ModelPickerSection: View {
 
     private var downloadPrompt: String {
         guard let model = pendingDownload else { return "" }
-        return "\(model.displayName) занимает примерно \(Self.format(model.approximateSizeBytes)). Загрузка идёт из интернета один раз, дальше модель работает без сети."
+        return
+            "\(model.displayName) занимает примерно \(Self.format(model.approximateSizeBytes)). Загрузка идёт из интернета один раз, дальше модель работает без сети."
     }
 
     private var deletionPrompt: String {
         guard let model = pendingDeletion else { return "" }
         let size = installedSizes[model].map(Self.format) ?? Self.format(model.approximateSizeBytes)
         if prefs.recognitionModel == model {
-            return "\(model.displayName) выбрана для диктовки. После удаления распознавание перестанет работать, пока вы не выберете другую модель или не загрузите эту заново. Освободит \(size)."
+            return
+                "\(model.displayName) выбрана для диктовки. После удаления распознавание перестанет работать, пока вы не выберете другую модель или не загрузите эту заново. Освободит \(size)."
         }
         return "Освободит \(size). Загрузить заново можно в любой момент."
     }

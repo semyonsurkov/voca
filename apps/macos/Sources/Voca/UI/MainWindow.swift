@@ -184,4 +184,3 @@ private struct MainSidebarRow: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
-

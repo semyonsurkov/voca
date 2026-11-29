@@ -65,10 +65,11 @@ func loadRecordings(from directory: URL) throws -> [Recording] {
             FileHandle.standardError.write(Data("нет эталона для \(audio.lastPathComponent), запись пропущена\n".utf8))
             continue
         }
-        recordings.append(Recording(
-            name: audio.deletingPathExtension().lastPathComponent,
-            audio: audio,
-            reference: text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        recordings.append(
+            Recording(
+                name: audio.deletingPathExtension().lastPathComponent,
+                audio: audio,
+                reference: text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
     return recordings
 }
@@ -110,11 +111,13 @@ struct GigaAMModel: BenchmarkModel {
 func makeModel(_ requested: String) async throws -> BenchmarkModel {
     switch requested {
     case "parakeet":
-        return ParakeetModel(model: try await ParakeetASRModel.fromPretrained(
-            modelId: RecognitionDefaults.parakeetModelId, progressHandler: { _, _ in }))
+        return ParakeetModel(
+            model: try await ParakeetASRModel.fromPretrained(
+                modelId: RecognitionDefaults.parakeetModelId, progressHandler: { _, _ in }))
     case "qwen":
-        return QwenModel(model: try await Qwen3ASRModel.fromPretrained(
-            modelId: RecognitionDefaults.qwenModelId, progressHandler: { _, _ in }))
+        return QwenModel(
+            model: try await Qwen3ASRModel.fromPretrained(
+                modelId: RecognitionDefaults.qwenModelId, progressHandler: { _, _ in }))
     case "gigaam":
         return GigaAMModel(recognizer: try GigaAMRecognizer(modelDirectory: GigaAMLocation.modelDirectory.path))
     default:
@@ -140,14 +143,15 @@ enum BenchmarkError: LocalizedError {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard arguments.count >= 2 else {
-    print("""
-    Замер качества распознавания.
+    print(
+        """
+        Замер качества распознавания.
 
-      voca-benchmark <каталог набора> <модель> [<модель> ...]
+          voca-benchmark <каталог набора> <модель> [<модель> ...]
 
-    Рядом с каждым `имя.wav` в каталоге должен лежать `имя.txt` с эталонной
-    расшифровкой. Модели: parakeet, qwen, gigaam.
-    """)
+        Рядом с каждым `имя.wav` в каталоге должен лежать `имя.txt` с эталонной
+        расшифровкой. Модели: parakeet, qwen, gigaam.
+        """)
     exit(2)
 }
 
@@ -197,7 +201,8 @@ do {
             // Дополняется вручную: padding(toLength:) меряет в кодовых единицах
             // UTF-16, а count в символах, и на составных символах они расходятся.
             let label = recording.name + String(repeating: " ", count: max(0, 24 - recording.name.count))
-            print("  \(label)  " + String(format: "WER %5.1f%%  %.2fs на %.2fs речи", rate * 100, elapsed, audioSeconds))
+            print(
+                "  \(label)  " + String(format: "WER %5.1f%%  %.2fs на %.2fs речи", rate * 100, elapsed, audioSeconds))
             if rate > 0 {
                 print("      эталон:  \(recording.reference)")
                 print("      получено: \(text)")
@@ -206,14 +211,20 @@ do {
 
         let averageWER = totalReferenceWords > 0 ? totalErrors / Double(totalReferenceWords) : 0
         summary.append((model.name, averageWER, totalTime, totalAudio))
-        print(String(format: "  итого: WER %.1f%%, RTF %.3f\n", averageWER * 100, totalAudio > 0 ? totalTime / totalAudio : 0))
+        print(
+            String(
+                format: "  итого: WER %.1f%%, RTF %.3f\n", averageWER * 100, totalAudio > 0 ? totalTime / totalAudio : 0
+            ))
     }
 
     print("── сводка ───────────────────────────────")
     for row in summary.sorted(by: { $0.wer < $1.wer }) {
         let label = row.model + String(repeating: " ", count: max(0, 10 - row.model.count))
-        print("  \(label) " + String(format: "WER %5.1f%%   RTF %.3f", row.wer * 100,
-                                      row.audio > 0 ? row.seconds / row.audio : 0))
+        print(
+            "  \(label) "
+                + String(
+                    format: "WER %5.1f%%   RTF %.3f", row.wer * 100,
+                    row.audio > 0 ? row.seconds / row.audio : 0))
     }
 } catch {
     // Без этого обрамления ошибка на верхнем уровне падает трапом рантайма,

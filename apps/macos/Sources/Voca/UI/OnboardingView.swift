@@ -1,7 +1,7 @@
-import SwiftUI
 import AVFoundation
-import CoreGraphics
 import ApplicationServices
+import CoreGraphics
+import SwiftUI
 
 // MARK: - Permission status helpers
 
@@ -112,12 +112,14 @@ struct OnboardingView: View {
                 onTap: requestInputMonitoring
             )
 
-            Text("После выдачи разрешений клавиша \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey)) заработает сама, перезапуск не нужен")
-                .font(VocaTheme.fontCaption)
-                .foregroundStyle(VocaTheme.textMuted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, VocaTheme.space2)
+            Text(
+                "После выдачи разрешений клавиша \(GlobalHotkey.HotkeyConfig.label(forJSON: recordingHotkey)) заработает сама, перезапуск не нужен"
+            )
+            .font(VocaTheme.fontCaption)
+            .foregroundStyle(VocaTheme.textMuted)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, VocaTheme.space2)
 
             Text("Разрешения: \(grantedCount) из 3")
                 .font(VocaTheme.fontCaptionMedium)
